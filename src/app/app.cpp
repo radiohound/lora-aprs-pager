@@ -38,6 +38,7 @@ static void rxApply();
 #include <soc/gpio_struct.h>
 #include <soc/gpio_sig_map.h>
 #include "chase.h"
+#include "headingup.h"
 #include "txbackoff.h"
 #include "repeater.h"
 #include "rsthist.h"
@@ -310,6 +311,7 @@ static int stView = 0;
 static bool sortByDistance = true;          // S key: nearest first, or most recently heard first
 static char selCall[10] = "";               // selected station (kept by call sign so it survives re-sorting)
 static Chase chase;                          // what the map follows (me unless a station is chosen) and "keep screen on" (chase.h)
+static HeadingUp heading;                    // the direction of travel, for the heading-up map (headingup.h)
 static const int LIST_W = 130;
 // The four views of the L key, named: shown as a pop-up when you switch.
 //   LIST+MAP      list of heard stations on the left, map on the right, station icons on the map
@@ -357,6 +359,18 @@ static std::vector<CT> cache;
 static const size_t MAXC = 20;                       // 20 x 128 KB = 2.5 MB of the ~7.6 MB free PSRAM
 static uint32_t tick = 0;
 static int misses = 0;
+
+// ---- Heading-up map: the tiles are drawn north-up into a square off-screen picture, which is then turned onto the screen ----
+static const int ROT_SZ = 532;                       // at least the diagonal of the full 480 x 222 map, so no corner is ever empty (about 566 KB of PSRAM)
+static lgfx::LGFX_Sprite rotMap(&tft);
+static bool rotTried = false, rotOk = false;
+static uint32_t rotMs = 0;                           // time the last turn took (PW prints it)
+static bool rotMapReady() {                          // made the first time it is needed
+  if (!rotTried) { rotTried = true; rotMap.setPsram(true); rotMap.setColorDepth(16); rotOk = rotMap.createSprite(ROT_SZ, ROT_SZ) != nullptr; }
+  return rotOk;
+}
+// Turned only while the map follows me: after panning or scrolling the list it is north-up, so the pan directions stay true.
+static bool headingUpActive() { return S.headingUp && heading.have && chase.followingMe() && !chase.paused && fbOk; }
 
 static lgfx::LGFX_Sprite *loadTile(int z, int x, int y) {
   String base = root + "/" + String(z) + "/" + String(x) + "/" + String(y);
@@ -568,8 +582,8 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF };
-struct MainMenu { bool on = false; int sel = 0, n = 0; char label[9][32]; MenuAct act[9]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING };
+struct MainMenu { bool on = false; int sel = 0, n = 0; char label[10][32]; MenuAct act[10]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static RstHist rstHist;                                          // restart history, kept in flash (rsthist.h)
 static void drawRestarts(lgfx::LovyanGFX &D) {
@@ -598,7 +612,7 @@ static void drawHelp(lgfx::LovyanGFX &D) {
       "M           messages          Enter   phone setup",
       "L           next view: list + map, map, map only, full list",
       "S           list order: nearest first or newest first",
-      "C           centre the map on me",
+      "C           centre the map on me    H   heading up / north up",
       "B           beacon now        T   auto-beacon on/off",
       "Knob turn   pan left-right, pan up-down, zoom, or move the list",
       "Knob press  next knob mode (an icon shows which)",
@@ -622,10 +636,11 @@ static void drawHelp(lgfx::LovyanGFX &D) {
     D.setCursor(230, 196); D.print("lora-aprs-pager");
   }
 }
-static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 9) { strncpy(mainMenu.label[mainMenu.n], t, 31); mainMenu.label[mainMenu.n][31] = 0; mainMenu.act[mainMenu.n++] = a; } }
+static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 10) { strncpy(mainMenu.label[mainMenu.n], t, 31); mainMenu.label[mainMenu.n][31] = 0; mainMenu.act[mainMenu.n++] = a; } }
 static void drawMainMenu(lgfx::LovyanGFX &D) {
   bool info = mainMenu.info1[0] != 0; int top = info ? (mainMenu.info3[0] ? 58 : 48) : 22;
-  int h = top + 4 + mainMenu.n * 17, w = info ? 340 : 260, x = (480 - w) / 2, y = (222 - h) / 2;
+  int rowH = mainMenu.n > 9 ? 16 : 17;                          // ten rows under the battery lines just fit the 222 px
+  int h = top + 4 + mainMenu.n * rowH, w = info ? 340 : 260, x = (480 - w) / 2, y = (222 - h) / 2;
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014);                          // the heading sits on a dark blue band, with a line under it before the choices
   D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
@@ -633,8 +648,8 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
   if (info) { D.setTextColor(TFT_WHITE); D.setCursor(x + 8, y + 19); D.print(mainMenu.info1); D.setCursor(x + 8, y + 31); D.print(mainMenu.info2);
                 if (mainMenu.info3[0]) { D.setTextColor(0xC618); D.setCursor(x + 8, y + 43); D.print(mainMenu.info3); } }
   for (int i = 0; i < mainMenu.n; i++) {
-    int yy = y + top + i * 17; bool sel = i == mainMenu.sel;
-    D.fillRect(x + 2, yy, w - 4, 16, sel ? TFT_YELLOW : TFT_BLACK);
+    int yy = y + top + i * rowH; bool sel = i == mainMenu.sel;
+    D.fillRect(x + 2, yy, w - 4, rowH - 1, sel ? TFT_YELLOW : TFT_BLACK);
     D.setTextColor(sel ? TFT_BLACK : TFT_WHITE); D.setCursor(x + 10, yy + 4); D.print(mainMenu.label[i]);
   }
 }
@@ -652,13 +667,33 @@ static void render() {
   if (stView == 3) { drawFullList(D, W, H); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }    // full list: no map at all
   double cx, cy; toPx(clat, clon, z, cx, cy);
   double ox = cx - xc, oy = cy - H / 2.0;
-  int tx0 = (int)floor((ox + x0) / 256.0), tx1 = (int)floor((ox + W - 1) / 256.0);
-  int ty0 = (int)floor(oy / 256.0), ty1 = (int)floor((oy + H - 1) / 256.0);
+  bool turned = headingUpActive() && rotMapReady();
+  // the part of the north-up world to draw: the map area itself, or, turned, a square around the centre as wide as the area's diagonal
+  lgfx::LovyanGFX &T = turned ? (lgfx::LovyanGFX &)rotMap : D;
+  double tox = turned ? cx - ROT_SZ / 2.0 : ox, toy = turned ? cy - ROT_SZ / 2.0 : oy;     // world pixel at T's top left
+  int side = (int)ceil(sqrt((double)(W - x0) * (W - x0) + (double)H * H)) + 2; if (side > ROT_SZ) side = ROT_SZ;
+  int ax0 = turned ? (ROT_SZ - side) / 2 : x0, ax1 = turned ? ax0 + side : W, ay0 = turned ? (ROT_SZ - side) / 2 : 0, ay1 = turned ? ay0 + side : H;
+  int tx0 = (int)floor((tox + ax0) / 256.0), tx1 = (int)floor((tox + ax1 - 1) / 256.0);
+  int ty0 = (int)floor((toy + ay0) / 256.0), ty1 = (int)floor((toy + ay1 - 1) / 256.0);
   for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
-    int dx = (int)floor(tx * 256.0 - ox), dy = (int)floor(ty * 256.0 - oy);
+    int dx = (int)floor(tx * 256.0 - tox), dy = (int)floor(ty * 256.0 - toy);
     lgfx::LGFX_Sprite *s = (tx < 0 || ty < 0 || tx >= nmax || ty >= nmax) ? nullptr : getTile(z, tx, ty);
-    if (s) s->pushSprite(&D, dx, dy); else D.fillRect(dx, dy, 256, 256, 0x2104);   // dark grey = no tile here
+    if (s) s->pushSprite(&T, dx, dy); else T.fillRect(dx, dy, 256, 256, 0x2104);   // dark grey = no tile here
   }
+  if (turned) {
+    uint32_t r0 = millis();
+    D.setClipRect(x0, 0, W - x0, H);
+    rotMap.setPivot(ROT_SZ / 2.0f, ROT_SZ / 2.0f);
+    rotMap.pushRotateZoom(&fb, (float)xc, H / 2.0f, (float)-heading.deg, 1.0f, 1.0f);
+    D.clearClipRect();
+    rotMs = millis() - r0;
+  }
+  // where a point of the north-up map is on the screen
+  auto toScreen = [&](double sx, double sy, int &px, int &py) {
+    double a = sx - ox, b = sy - oy;
+    if (turned) headingUpRotate(heading.deg, xc, H / 2.0, a, b);
+    px = (int)a; py = (int)b;
+  };
   uint32_t tTiles = millis() - t0;
   // station markers (not in the clean-map view). Stations too close to show separately are fanned out around the middle of the group:
   // each keeps a small dot at its true position with a thin line to its icon, and the labels are stacked so none covers another.
@@ -667,7 +702,7 @@ static void render() {
   int mx = 0, my = 0; bool hasMe = false;
   if (gps.fix.valid) {
     double sx, sy; toPx(gps.fix.lat, gps.fix.lon, z, sx, sy);
-    mx = (int)(sx - ox); my = (int)(sy - oy);
+    toScreen(sx, sy, mx, my);
     hasMe = mx > x0 - 8 && mx < W + 8 && my > -8 && my < H + 8;
   }
   int lx[49], ly[49], lw[49], nl = 0;                          // label boxes placed so far (left, top, width; all 11 px high), mine first
@@ -679,7 +714,7 @@ static void render() {
     for (auto &st : stations) {
       if (!st.used || st.noPos) continue;
       double sx, sy; toPx(st.lat, st.lon, z, sx, sy);
-      int x = (int)(sx - ox), y = (int)(sy - oy);
+      int x, y; toScreen(sx, sy, x, y);
       if (x < x0 - 60 || x > W + 60 || y < -10 || y > H + 10) continue;
       mk[nm++] = {&st, x, y, x, y};
     }
@@ -751,6 +786,13 @@ static void render() {
     }
     D.setCursor(x0 + 2, 2); D.printf(" %s%s ", t, chase.paused ? "  PAUSED" : "");
   }
+  if (turned) {                                             // north arrow: where north is now (red tip with an N)
+    int nx = x0 + 15, ny = 28; double a = -heading.deg * M_PI / 180.0, ux = sin(a), uy = -cos(a);   // unit vector towards north on the screen
+    D.fillCircle(nx, ny, 13, TFT_BLACK); D.drawCircle(nx, ny, 13, TFT_WHITE);
+    D.fillTriangle(nx + (int)(11 * ux), ny + (int)(11 * uy), nx - (int)(4 * uy), ny + (int)(4 * ux), nx + (int)(4 * uy), ny - (int)(4 * ux), TFT_RED);
+    D.fillTriangle(nx - (int)(11 * ux), ny - (int)(11 * uy), nx - (int)(4 * uy), ny + (int)(4 * ux), nx + (int)(4 * uy), ny - (int)(4 * ux), TFT_WHITE);
+    D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); D.setCursor(nx - 2, ny + 15); D.print("N");
+  }
   if (chase.keepScreen) drawUiIcon(D, UI_LOCK, W - ICON_COL_W / 2, 164);
   {
     int ix = W - ICON_COL_W / 2;
@@ -794,6 +836,9 @@ void setup() {
 #ifdef FORCE_GPSOFF
   S.gpsPowerOff = true;                     // test builds only: GPS power off between searches, on without the phone page
 #endif
+#ifdef FORCE_HEADINGUP
+  S.headingUp = true;                       // test builds only: heading-up map on without the keyboard or phone page
+#endif
   M.setCall(S.call); msgLoad(); M.restoreTimers(millis()); M.startIds(esp_random());
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   rtcRead();                                // the time the RTC chip kept, until GPS gives a better one
@@ -826,6 +871,11 @@ void setup() {
   root = base + "/" + region;
 
   // GPS on Serial1 (38400 baud), keyboard, and the radio (receive only)
+  // The GPS sends each second's messages in a burst (about 500 to 600 bytes, 3840 a second on the line). The default 256 byte buffer fills in under
+  // a tenth of a second, so data is lost if drawing or reading map tiles keeps the loop busy longer. With the heading-up map on, 7 % of the GPS
+  // lines were bad in one drive (1.6 % in an earlier north-up one; the cause is not proven). Set before the port is first opened; it is kept
+  // when the port is closed and opened again.
+  Serial1.setRxBufferSize(2048);
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   gpsSendWake();   // wake the GPS if a restart caught it in backup mode (harmless if it is awake)
   delay(300);
@@ -868,7 +918,7 @@ static void saveSettings(const PagerSettings &x) {
   p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
+  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 static PagerSettings loadSettings() {
   PagerSettings x; Preferences p; p.begin("pgr-aprs", true);
@@ -1458,13 +1508,20 @@ static void openMainMenu() {
   else if (nOrd && selCall[0]) { char t[32]; snprintf(t, sizeof t, "Follow %s", selCall); mmAdd(t, MA_FOLLOW_STATION); }     // the station selected in the list
   mmAdd(chase.keepScreen ? "Screen is kept on: turn off" : "Keep screen on...", chase.keepScreen ? MA_KEEP_OFF : MA_KEEP_ASK);
   mmAdd(autoBeacon ? "Auto-beacon is ON: turn off" : "Auto-beacon is OFF: turn on", MA_AUTO);
+  mmAdd(S.headingUp ? "Map: heading up -> north up" : "Map: north up -> heading up", MA_HEADING);
   mmAdd("Help, restart history", MA_HELP); mmAdd("Power off", MA_POWEROFF_ASK); mmAdd("Close menu", MA_CLOSE);
   dirty = true;
+}
+static void toggleHeadingUp() {
+  S.headingUp = !S.headingUp; dirty = true;
+  { Preferences p; p.begin("pgr-aprs", false); p.putString("headup", S.headingUp ? "1" : "0"); p.end(); }   // only this one: S may hold values a test build forced
+  say(!S.headingUp ? "Map: north up" : heading.have ? "Map: heading up" : "Map: heading up once you are moving");
 }
 static void mainMenuAct(MenuAct a) {
   mainMenu.on = false; dirty = true;
   switch (a) {
     case MA_MESSAGES: ui.open(); break;
+    case MA_HEADING: toggleHeadingUp(); break;
     case MA_HELP: helpOn = true; helpPage = 0; break;
     case MA_SETUP: startSetup(); drawSetup(); break;
     case MA_BEACON: if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); break;
@@ -1627,6 +1684,8 @@ void loop() {
     if (demoMode) { Serial1.read(); continue; }                // demo: the real GPS is ignored
     char gc = (char)Serial1.read(); unsigned long badBefore = gps.bad; bool gpsUpdate = gps.feed(gc);
     if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
+    { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
+      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg) && headingUpActive()) dirty = true; } }
     if (!gpsUpdate) continue;
     if (gps.fix.valid) gpsEverFix = true;
     // only redraw when my dot would move at least a pixel at this zoom, or the fix appeared/vanished
@@ -1656,6 +1715,7 @@ void loop() {
         } else if (cmd[0] == 'V') { int v = atoi(cmd + 1); if (v >= 0 && v <= 3) { stView = v; if (stView != 0 && mode == M_LIST) mode = M_PANX; dirty = true; } }
         else if (cmd[0] == 'C') { strncpy(selCall, cmd + 1, 9); selCall[9] = 0; lastKnobAt = millis(); dirty = true; }
         else if (cmd[0] == 'X') { ui.close(); mainMenu.on = false; helpOn = false; dirty = true; }
+        else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
         else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 2); dirty = true; }
         else if (cmd[0] == 'D') { double la, lo; if (sscanf(cmd + 1, "%lf,%lf", &la, &lo) == 2) { loadDemo(la, lo); clat = la; clon = lo; dirty = true; Serial.println("demo mode on: simulated stations, nothing is transmitted until RST"); } }
         else if (cmd[0] == 'P') {
@@ -1699,6 +1759,7 @@ void loop() {
             Serial.println();
             rstHistPrint();
             Serial.printf("motion reports ignored because of our own buzz: %u\n", (unsigned)motionBuzzIgnored);
+            Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
             Serial.printf("GPS power off between searches: %s\n", S.gpsPowerOff ? "on" : "off");
             Serial.printf("slow processor setting %s; GPS lines at 80+ MHz: %lu good, %lu bad; below 80 MHz: %lu good, %lu bad\n", S.slow40 ? "on" : "off",
                           (unsigned long)nmeaOk[0], (unsigned long)nmeaBad[0], (unsigned long)nmeaOk[1], (unsigned long)nmeaBad[1]);
@@ -1734,7 +1795,7 @@ void loop() {
       else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
                            w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H') { cmd[0] = (char)c; cmdN = 1; }
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'U') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
@@ -1814,6 +1875,7 @@ void loop() {
       else if (ch == 't') { autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); haptic.play(H_CLICK); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); }
       else if (ch == 'b') { if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); }
       else if (ch == 'c') centerOnGps();
+      else if (ch == 'h') { haptic.play(H_CLICK); toggleHeadingUp(); }
       // L: next view; entering the full list starts on the latest station and follows new packets
       else if (ch == 'l') { stView = (stView + 1) % 4; if (stView == 3) { lastKnobAt = 0; if (lastHeardCall[0]) { strncpy(selCall, lastHeardCall, 9); selCall[9] = 0; } } if (stView != 0 && mode == M_LIST) mode = M_PANX; haptic.play(H_CLICK); say(VIEW_NAME[stView]); }
       else if (ch == 's') { sortByDistance = !sortByDistance; haptic.play(H_TICK); say(sortByDistance ? "list: nearest first" : "list: most recent first"); }

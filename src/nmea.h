@@ -12,7 +12,8 @@ inline uint32_t nmeaEpoch(int y, int mo, int d, int h, int mi, int sec) {
   long days = (long)era * 146097 + (long)doe - 719468;
   return (uint32_t)(days * 86400L + h * 3600L + mi * 60L + sec);
 }
-struct NmeaFix { bool valid = false; double lat = 0, lon = 0; int sats = 0; uint32_t epoch = 0; };   // epoch: UTC from the last valid RMC, 0 = unknown
+struct NmeaFix { bool valid = false; double lat = 0, lon = 0; int sats = 0; uint32_t epoch = 0;       // epoch: UTC from the last valid RMC, 0 = unknown
+                 double speedKmh = 0, courseDeg = -1; uint32_t velSeq = 0; };                           // from RMC; courseDeg < 0 = none; velSeq counts readings
 
 class NmeaParser {
 public:
@@ -47,6 +48,8 @@ private:
     int hh = (f[1][0] - '0') * 10 + f[1][1] - '0', mi = (f[1][2] - '0') * 10 + f[1][3] - '0', ss = (f[1][4] - '0') * 10 + f[1][5] - '0';
     int dd = (f[9][0] - '0') * 10 + f[9][1] - '0', mo = (f[9][2] - '0') * 10 + f[9][3] - '0', yy = (f[9][4] - '0') * 10 + f[9][5] - '0';
     if (hh > 23 || mi > 59 || ss > 60 || dd < 1 || dd > 31 || mo < 1 || mo > 12) return false;
+    fix.speedKmh = f[7][0] ? atof(f[7]) * 1.852 : 0.0;             // knots
+    fix.courseDeg = f[8][0] ? atof(f[8]) : -1.0; fix.velSeq++;
     fix.epoch = nmeaEpoch(2000 + yy, mo, dd, hh, mi, ss); return false;      // a time update is not a position update
   }
   bool parse(char *s) {

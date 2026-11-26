@@ -53,6 +53,10 @@ firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmi
   (tested walking, not yet driving). A beacon sent while
   the screen is off uses the last fix, so it can be a little old. Measured on one pager with a power analyser: it **sleeps at about 19.5 mA** with the screen off and the radio receiving (about 65 mA before the power work, read from the fuel gauge); GPS searches add to that (see [Battery life](#battery-life)). Two options, off by default and still being tested, reduce it further. USB disables
   the sleep, so the serial port stays up.
+- **Heading-up map (new, being tested; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
+  you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
+  map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); when you stop, the last direction is held. While you pan or
+  scroll the list, or follow another station, the map is north-up.
 - **Help screen.** Backspace, then **Help**: the keys and knob actions, and a QR code for the map SD card guide (turn the knob for the second page).
 - **Mic-E** position packets (used by many handheld and mobile radios) are decoded, including blanked-digit position ambiguity; checked against
   301 real packets with an independent decoder.

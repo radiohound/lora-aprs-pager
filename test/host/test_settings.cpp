@@ -5,7 +5,7 @@
 static int fails = 0;
 static void expect(bool c, const char *w) { if (!c) { fails++; printf("FAIL: %s\n", w); } }
 using M = std::map<std::string, std::string>;
-static M good() { return {{"call","k6atv-6"},{"path","wide1-1"},{"table","/"},{"sym","["},{"comment","T-LoRa Pager"},{"txdbm","20"},{"moving","60"},{"stationary","10"},{"movem","150"},{"auto","0"},{"haptic","1"},{"bright","160"},{"tz","-8"},{"dst","1"},{"baticon","1"},{"dim","60"},{"off","300"},{"gpssl","1"},{"gpsmv","60"},{"gpsst","5"},{"gpsmo","0"},{"gpsbk","60"},{"rxd","0"},{"slow40","0"},{"gpsoff","0"}}; }
+static M good() { return {{"call","k6atv-6"},{"path","wide1-1"},{"table","/"},{"sym","["},{"comment","T-LoRa Pager"},{"txdbm","20"},{"moving","60"},{"stationary","10"},{"movem","150"},{"auto","0"},{"haptic","1"},{"bright","160"},{"tz","-8"},{"dst","1"},{"baticon","1"},{"dim","60"},{"off","300"},{"gpssl","1"},{"gpsmv","60"},{"gpsst","5"},{"gpsmo","0"},{"gpsbk","60"},{"rxd","0"},{"slow40","0"},{"gpsoff","0"},{"headup","0"}}; }
 static bool parse(const M &m, PagerSettings &s, std::string &err) { return settingsParse([&](const char *k, std::string &v) { auto i = m.find(k); if (i == m.end()) return false; v = i->second; return true; }, s, err); }
 int main() {
   PagerSettings s; std::string err;
@@ -36,7 +36,7 @@ int main() {
       PagerSettings d2; expect(!d2.gpsMotion && d2.gpsBackstopMin == 60, "defaults: motion wake off, 60 min backstop"); }
     PagerSettings d; expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 5, "defaults: GPS sleeps, 60 s moving, 5 min still"); }
   { // a pager saved by the first release has none of the later settings: they must read as defaults and everything else must load
-    M old = good(); for (const char *k : {"tz", "dst", "baticon", "dim", "off", "gpssl", "gpsmv", "gpsst", "gpsmo", "gpsbk", "rxd", "slow40", "gpsoff"}) old.erase(k);
+    M old = good(); for (const char *k : {"tz", "dst", "baticon", "dim", "off", "gpssl", "gpsmv", "gpsst", "gpsmo", "gpsbk", "rxd", "slow40", "gpsoff", "headup"}) old.erase(k);
     PagerSettings t; std::string e;
     bool ok = settingsParse([&](const char *k, std::string &v) { auto i = old.find(k); if (i != old.end()) { v = i->second; return true; } return settingsLaterDefault(k, v); }, t, e);
     expect(ok && std::string(t.call) == "K6ATV-6" && t.gpsSleep && t.gpsMoveSec == 60 && t.gpsStillMin == 5 && t.offSec == 300 && t.dimSec == 60 && t.utcOffset == -8 && t.usDst && t.batIcon, "settings saved by an older version load with the defaults for the new ones");
@@ -55,12 +55,15 @@ int main() {
     std::string j4 = settingsToJson(u4); expect(j4.find("\"slow40\":1,") != std::string::npos, "JSON carries it");
     PagerSettings d4; expect(!d4.slow40, "slow processor is off by default"); }
   { M m5 = good(); m5["gpsoff"] = "1"; PagerSettings u5; std::string e5; expect(parse(m5, u5, e5) && u5.gpsPowerOff, "GPS power off setting parsed");
-    std::string j5 = settingsToJson(u5); expect(j5.find("\"gpsoff\":1}") != std::string::npos, "JSON carries it, and is not cut off");
+    std::string j5 = settingsToJson(u5); expect(j5.find("\"gpsoff\":1,") != std::string::npos, "JSON carries it");
     PagerSettings d5; expect(!d5.gpsPowerOff, "GPS power off is off by default"); }
   { PagerSettings d6; expect(d6.moveMetres == 200, "moved distance defaults to 200 m");
     PagerSettings a1; a1.moveMetres = 150; settingsUpgradeMove(a1, false); expect(a1.moveMetres == 200, "an old saved 150 m becomes 200");
     PagerSettings a2; a2.moveMetres = 150; settingsUpgradeMove(a2, true); expect(a2.moveMetres == 150, "150 chosen since then is kept");
     PagerSettings a3; a3.moveMetres = 300; settingsUpgradeMove(a3, false); expect(a3.moveMetres == 300, "another saved distance is kept"); }
+  { M m7 = good(); m7["headup"] = "1"; PagerSettings u7; std::string e7; expect(parse(m7, u7, e7) && u7.headingUp, "heading-up setting parsed");
+    std::string j7 = settingsToJson(u7); expect(j7.find("\"headup\":1}") != std::string::npos, "JSON carries it, and is not cut off");
+    PagerSettings d7; expect(!d7.headingUp, "heading-up is off by default"); }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }
