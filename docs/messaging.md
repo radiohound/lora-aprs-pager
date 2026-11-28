@@ -153,7 +153,7 @@ short reference to an earlier message (its number and direction, "yours" or "min
 message 12 quoted from its own store. Saves roughly 20-60 bytes per quote; at SF12 about 1 symbol, roughly 33 ms, per payload byte
 (my estimate from the symbol count, not measured), so a 30-character quote saves about 0.8 s of airtime, plus fewer retries.
 - **Readable by others:** the token is plain text, so clients that do not understand it just show "re:12 OK on my way".
-- **Capability:** use the compact form only with stations known to understand it. Our firmware sends the experimental tocall `APZPGR` (no registered one yet),
+- **Capability:** use the compact form only with stations known to understand it. Our firmware sends the experimental tocall `APZPGR` (no registered one yet; `APLAB2` has been requested),
   which the station table sees in each station's beacons. Otherwise send a short text fragment of the quote, or none.
 - **T-Deck:** needs extra code in Walter's fork to resolve references; not checked whether that fork stores message numbers.
   The stock firmware just shows the token.

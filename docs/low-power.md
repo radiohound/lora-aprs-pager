@@ -11,7 +11,8 @@ normal settings, and about **11.9 mA** with the GPS supply switched off between 
 With that option, the 40 MHz option and the haptic driver disabled between buzzes, it sleeps at about **10.9 mA** (estimated average
 about 13 mA with the pager still by a window). GPS searches add to this. **Before any power-saving changes** it used about **65 mA** (fuel gauge), roughly 23 hours on the 1500 mAh cell.
 **We are still looking into ways to reduce power.** Estimated battery life is below; the measurements are in
-"Power analyser measurements" near the end.
+"Power analyser measurements" near the end, including what is still unexplained (about 4.6 to 4.8 mA) and what the gyroscope would cost
+(about 1.5 mA; the firmware does not use it).
 
 These are the main things that were drawing power in that 65 mA starting point, and what stopping each one saved in our experiments. Much of
 it was not the processor, the GPS or the radio doing their jobs:
@@ -102,7 +103,7 @@ Small or no gain here (power analyser): the amplifier control, keyboard supply a
 ## How we measured
 
 **Power analyser (2026-11-25/26).** A Nordic PPK2 in source mode at 3.7 V in place of the battery (the case opened, the keyboard not
-connected, an SD card and antennas fitted, no USB). Exports at 10,000 or 100,000 samples a second. The automatic test builds below mark their
+connected, an SD card and antennas fitted, no USB; some runs on 2026-11-28 had it connected, as noted there). Exports at 10,000 or 100,000 samples a second. The automatic test builds below mark their
 steps with the backlight, and `tools/analyze_powertest.py` and `tools/analyze_leaktest.py` cut a recording into steps; the leak test numbers
 each step in flashes (long = 5, short = 1) and the script checks them. One pager, indoors; differences between recordings made at different
 times also include differences in GPS reception.
@@ -311,7 +312,11 @@ From their `variants/esp32s3/tlora-pager` and `src/sleep.cpp` (read 2026-11-23, 
   state during deep sleep, or the +/-1 mAh error. Not resolved, so we do not treat 6 mA as exact.
 * **Real listening configuration.** The 6 mA figure has the GPS off and the radio in standby. Receiving adds about 6 mA, and the GPS
   duty cycle adds more. The measured result of the real build is below.
-* **About 5.5 mA remains with the GPS supply off and the radio asleep** and has not been traced (see the leak tests below).
+* **About 4.8 to 5 mA remains with the GPS supply off and the radio asleep** (keyboard connected; it was 5.5 mA with the keyboard
+  disconnected and the haptic driver still enabled) and has not been traced. Three rounds of leak tests did not find it (see below). Finding
+  it may need parts of the board measured separately.
+* **Deep sleep with the processor's pins released read about 23.5 mA** at the end of the third leak test (25 mA in the second), far above
+  light sleep. Not explained.
 * **40 MHz with the GPS supply option** has had one 13 hour battery run with the pager still (see "Power analyser measurements"); neither has been tested while moving.
 * **Radio, GPS and beacons on battery** have been tested on one pager in runs of up to about an hour, including a 40 minute drive (27
   beacons sent, none failed; the 26 in the compared period were all heard). Longer runs are still to be done.
@@ -344,9 +349,12 @@ USB serial commands (115200 baud). Open the port without setting DTR or RTS, whi
 For real numbers, use the menu: with USB unplugged and the screen off for a few minutes, wake it and read the screen-off battery line
 in the Backspace menu.
 
-**Automatic test builds** (`pio run -e powertest -t upload`, or `-e leaktest`): each runs once, 60 s after start-up, only without USB power.
+**Automatic test builds** (`pio run -e powertest -t upload`, `-e leaktest` or `-e gyropower`): each runs once, 60 s after start-up, only without USB power.
 `powertest` steps through sleep, 80/40/20 MHz awake, GPS on, and three short status transmissions under the saved call sign. `leaktest`
-changes one circuit or pin at a time with the radio and GPS asleep. Never connect USB while an analyser is wired in place of the battery.
+changes one circuit or pin at a time with the radio and GPS asleep (the code is now round 3; to analyse a recording of round 2, use
+`tools/analyze_leaktest.py` and `src/app/leaktest.h` from the earlier commit in the git history). `gyropower` takes about 23 minutes (a start-up
+minute, then seven 3 minute blocks); `tools/analyze_gyropower.py` measures a recording that includes both end markers (`--selftest` checks the
+script), and the USB command `Z` prints how many readings arrived in each block. Never connect USB while an analyser is wired in place of the battery.
 Flash the normal build again afterwards.
 
 The experiment code that produced the earlier tables (a self-running test that stepped through the savings while the screen was off,
@@ -418,6 +426,65 @@ about **13 mA** on average with the pager still (about 4.7 days from 1500 mAh, 4
 **Earlier fuel gauge comparison** (2026-11-25, 20 minute runs, pager still): 21 mA with the SD card switched off and 21 mA with it left
 powered, searching 6% and 4% of the time. That fits the analyser's 0.4 mA. How the 2026-11-24 build read as low as 14 mA has not been
 established; it also had the radio and GPS wake faults described above, so it is not certain that everything in it was working.
+
+## Where the sleep current goes (what adds up, and what does not)
+
+For the lowest sleep measured with the radio receiving, **10.9 mA** (keyboard disconnected, both power options, 2026-11-27):
+
+| Part | About | How it is known |
+|---|---|---|
+| Radio receiving | 6.1 mA | analyser: radio asleep against receiving |
+| Wakes once a second | 0.14 mA | analyser, on the normal settings |
+| Motion sensor's tilt and movement detectors | 0.07 mA | data sheet; our test could not measure it reliably |
+| **Not traced** | **about 4.6 mA** | what is left |
+
+The larger measurements agree: with the GPS supply off and the radio asleep the leak test read 5.52 mA, and 5.52 + 6.1 = 11.6 mA, close to the
+11.9 mA measured with that option. One smaller gap is not explained: disabling the haptic driver between buzzes should have saved about
+0.47 mA, but sleep fell about 1 mA between the two runs (separate recordings). With the pager still, the 13 mA average estimate is the 10.9 mA
+sleep, about 1.6 mA of GPS searching (6% of the time) and about 0.5 mA of beacons; it was built from these figures, so it does not check them.
+Candidates for the untraced part, none measured: the processor and its memories in light sleep, the sleeping display panel, other chips on the
+always-on supply, the power converters, or a signal line that still leaks.
+
+## The gyroscope's cost (2026-11-28)
+
+`env:gyropower`, automatic: the screen and SD card off, GPS supply off, the radio receiving, the motion detectors on, 40 MHz light sleep, all
+the same throughout; blocks of 3 minutes with the gyroscope off and on in turn. "On" is the motion chip's **game rotation vector 25 times a
+second**, its readings collected each time the processor wakes (about once a second), so the figure is the chip **and** the processor's extra
+work (the test does not separate them). The data sheet gives 1.07 mA for the chip in this mode. Averages, the first 20 s of each block left out:
+
+| Run | Gyro off | Gyro on | Added |
+|---|---|---|---|
+| Keyboard disconnected (three on blocks) | 11.37, 11.35, 11.34 mA | 12.84, 12.82, 12.81 mA | **1.475, 1.473, 1.473 mA** |
+| Keyboard connected (one off and one on block) | 10.98 mA | 12.46 mA | **1.48 mA** |
+
+The first run was stopped a little early: its last off block had only about 14 s of usable data (the three on blocks were complete).
+**With the keyboard connected the pager used about 0.39 mA less**, gyroscope off or on. One run each; why is not known. All the analyser
+figures before this day were taken with the keyboard disconnected; whether the same difference applies to the normal firmware has not been
+checked, so they have not been corrected.
+
+The application does not use the gyroscope. The idea tried in test builds is to let it notice turns while the GPS sleeps, for turn beacons. The
+plan, **not built**: on while travelling, off after the pager has sat still for several minutes, so it would add nothing to the still figures.
+
+## Leak test, round 3 (2026-11-28)
+
+Keyboard connected, radio asleep, GPS supply off, haptic driver disabled. 28 s a step, each compared with the baseline before it. The
+baseline began at **4.75 to 4.79 mA** and from the sixth step on was **4.96 to 5.04 mA** (see the note on the audio lines). All 22 step
+numbers read back.
+
+| Change | Against the baseline |
+|---|---|
+| **Motion chip reset, no firmware running** (its boot loader answered: confirmed) | **+0.27 and +0.28 mA**: running Bosch's firmware used *less* |
+| Five audio lines (I2S: 18, 11, 10, 45, 17) pulled low / high, before the baseline rose | -0.03 / +0.02 mA |
+| Clock chip's 32 kHz output off | 0.00 mA, **but it was already off** (control register 2 read 0x07 before the test), so this tested nothing |
+| Display chip-select and data/command lines pulled high or low | +0.03 to +0.06 mA |
+| Shared MISO line pulled low / high | 0.00 / +0.08 mA |
+| Clock and NFC interrupt lines pulled high; unused UART0 pins pulled high | +0.04 / -0.02 mA |
+
+**No new saving was found.** About the audio lines: the baseline rose by about 0.2 mA after they had been pulled and released. Our likely
+explanation, not proven, is that the test did not put them back as they started but left them floating; in the last, combined step, pulling them
+low again gave back about 0.23 mA. As the application leaves them (never touched) the baseline was already low, so nothing was changed. The
+motion chip result suggests that with motion wake switched off, when the application never loads the sensor's firmware, loading it might save
+power; that has not been tested from a normal start, and nothing was changed.
 
 ## Result of the earlier build (2026-11-24)
 

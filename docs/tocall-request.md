@@ -1,16 +1,12 @@
-# Registering a tocall (draft, not yet submitted)
+# Tocall: `APLAB2`, requested
 
-The pager transmits as the experimental `APZPGR`. A registered code goes in the APRS device-ID list at https://github.com/aprsorg/aprs-deviceid
-(`tocalls.yaml`) by pull request. As of 2026-11-23 `APLPG?` is not taken (the neighbours are `APLP0?`, `APLP1?`, `APLPIK` and `APLPS?`).
-The `?` stands for a version or variant character, so the pager would transmit as, for example, `APLPG0`.
+`APLAB2` was requested for the pager in [aprsorg/aprs-deviceid issue #438](https://github.com/aprsorg/aprs-deviceid/issues/438)
+(opened 2026-11-24 UTC). On 2026-11-28 the issue was open and `APLAB2` was not yet in the registry's `tocalls.yaml`.
 
-Draft entry (same layout as the neighbouring entries; fill in the contact before submitting):
+Until it is listed, the pager transmits as the experimental `APZPGR`. **Do not submit another request.**
 
-     - tocall: APLPG?
-       vendor: Walter Dunckel, K6ATV
-       model: LoRa APRS Pager (T-LoRa Pager tracker, map and messenger)
-       class: tracker
-       os: embedded
-       contact: <contact email or URL>
+When it is listed:
 
-When it is accepted, change `TOCALL` in `src/app/app.cpp` to `"APLPG0"` and update the README.
+1. change `TOCALL` in `src/app/app.cpp` to `"APLAB2"`;
+2. update the README and `docs/messaging.md`;
+3. replace this note with a line saying so.

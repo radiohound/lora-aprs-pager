@@ -171,7 +171,8 @@ The two options are in the phone setup, **off by default and still being tested*
 
 The 10.9 mA reading has both on, and the haptic driver off between buzzes (the firmware now always does that; it was not part of the 19.5 mA
 reading). In the 13 hour battery run with both on there were no restarts or crashes and 95% of GPS searches got a fix. Moving, using the screen,
-messages, weak reception, cold and battery age all shorten these times. With the screen on the pager draws about 70 mA dimmed and 96 mA bright
+messages, weak reception, cold and battery age all shorten these times. The firmware does not use the motion sensor's gyroscope; keeping it on
+would add about 1.5 mA (measured, see the power notes). With the screen on the pager draws about 70 mA dimmed and 96 mA bright
 (read during start-up).
 
 To save power now: let the screen time out (shorter is better), keep USB unplugged, lower the brightness, beacon less often, and use
@@ -260,7 +261,8 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; the LilyGO menu cannot be kept alongside this application (it needs a
-two-app flash layout); the tocall is the experimental `APZPGR` (a registered one is to be requested); vector maps are a later phase.
+two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
+vector maps are a later phase.
 
 
 ## Releases
@@ -269,8 +271,8 @@ two-app flash layout); the tocall is the experimental `APZPGR` (a registered one
 > GPS wake-up, and message acknowledgements). To get those, build from source.
 
 The latest release is **v0.1.0-alpha.2** (about 24 mA with the screen off instead of about 65 mA; the first was v0.1.0-alpha.1). Both are testing releases, meant for people who are comfortable building firmware and who hold an amateur radio licence.
-Bug reports are welcome. Not done yet is listed above; the registered tocall (the pager currently transmits as the experimental `APZPGR`, see
-`docs/tocall-request.md`) is one of the first things to change.
+Bug reports are welcome. Not done yet is listed above; changing to the registered tocall once it is listed (the pager currently transmits as the
+experimental `APZPGR`, see `docs/tocall-request.md`) is one of the first things to do.
 
 ## Licence
 
