@@ -65,7 +65,7 @@ firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmi
 - **Haptic feedback** on knob clicks, new messages, acks and errors.
 - **Screenshots over USB** for documentation (`tools/screenshot.py`). The firmware also answers a few one-letter test commands on USB serial
   (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus,
-  `D<lat>,<lon>` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart), and `P...` commands for power
+  `D<lat>,<lon>[,zoom]` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart), and `P...` commands for power
   testing (see [docs/low-power.md](docs/low-power.md)). Send them only from your own computer.
 
 The firmware only **reads** the SD card. Settings and messages live in the pager's own flash.

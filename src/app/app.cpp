@@ -175,12 +175,12 @@ static void loadDemo(double lat, double lon) {
   struct D { const char *call; char table, sym; double dx, dy; int rssi; double snr; const char *path, *via, *comment; int count, ageS; };
   static const D demo[] = {
     {"N0DEMO-1", 'L', '&', 1800, 1200, -78,  4.5, "WIDE1-1",            "",         "LoRa iGate and digipeater", 42, 20},
-    {"N0DEMO-2", '/', '[',  -400,  350, -62,  7.0, "N0DEMO-1*,WIDE1",   "N0DEMO-1", "walking the park", 17, 95},
+    {"N0DEMO-2", '/', '[',   635,  -125, -62,  7.0, "N0DEMO-1*,WIDE1",   "N0DEMO-1", "walking the park", 17, 95},
     {"N0DEMO-3", '/', '>', 2500, -900, -91, -3.5, "N0DEMO-1*,WIDE1",   "N0DEMO-1", "driving, 38 km/h", 9, 300},
     {"N0DEMO-4", '/', '-', -1500, -600, -85,  2.0, "WIDE1-1",            "",         "home station", 63, 40},
-    {"N0DEMO-5", '/', 'b',   45,   35, -54,  9.5, "WIDE1-1",            "",         "bike ride", 5, 12},
-    {"N0DEMO-6", '/', 'k',   95,  -40, -57,  8.0, "N0DEMO-4*,WIDE1",   "N0DEMO-4", "supply truck", 3, 150},
-    {"N0DEMO-7", '/', '#',  -55,   80, -49, 10.5, "WIDE1-1",            "",         "digipeater", 120, 5},
+    {"N0DEMO-5", '/', 'b',   -55,  -605, -54,  9.5, "WIDE1-1",            "",         "bike ride", 5, 12},
+    {"N0DEMO-6", '/', 'k',  -720,  -210, -57,  8.0, "N0DEMO-4*,WIDE1",   "N0DEMO-4", "supply truck", 3, 150},
+    {"N0DEMO-7", '/', '#',   530,   445, -49, 10.5, "WIDE1-1",            "",         "digipeater", 120, 5},
     {"N0DEMO-8", '/', 'O', -3000, 2200, -108, -12.5, "N0DEMO-1*,N0DEMO-4*", "N0DEMO-4", "balloon, 1520 m", 2, 1500},
   };
   memset(stations, 0, sizeof stations);
@@ -1724,7 +1724,8 @@ void loop() {
         else if (cmd[0] == 'Q') gpsScreenOpen(atoi(cmd + 1) != 0);    // Q1 = GPS screen, Q0 = back to the map
         else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
         else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 2); dirty = true; }
-        else if (cmd[0] == 'D') { double la, lo; if (sscanf(cmd + 1, "%lf,%lf", &la, &lo) == 2) { loadDemo(la, lo); clat = la; clon = lo; dirty = true; Serial.println("demo mode on: simulated stations, nothing is transmitted until RST"); } }
+        else if (cmd[0] == 'D') { double la, lo; int dz = 0; if (sscanf(cmd + 1, "%lf,%lf,%d", &la, &lo, &dz) >= 2) { for (int i = 0; i < NZ; i++) if (ZOOMS[i] == dz) zi = i;      // optional zoom (G would pause following, and the demo never ends a pause)
+           loadDemo(la, lo); clat = la; clon = lo; dirty = true; Serial.println("demo mode on: simulated stations, nothing is transmitted until RST"); } }
         else if (cmd[0] == 'P') {
           if (cmd[1] == 'S') { pwrSd = cmd[2] == '1'; }
           else if (cmd[1] == 'D') { pwrPanel = cmd[2] == '1'; }
