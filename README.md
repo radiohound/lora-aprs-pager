@@ -3,7 +3,7 @@
 A LoRa APRS tracker, station map and messenger for the **LilyGO T-LoRa Pager (433 MHz)**, written from scratch.
 It listens on 433.775 MHz, draws the stations it hears on a map from your own SD card, beacons your position, and sends and receives
 APRS messages with acknowledgements, all on the pager's own screen, rotary knob and keyboard. The map can turn so the way you are moving is at
-the top (heading-up). Setup is done from a phone.
+the top (heading-up), and a GPS screen shows the satellites in the sky and their signals. Setup is done from a phone.
 
 > **Status: working, and in active development.** Offline maps, heard stations, beaconing, two-way messaging, following your own position and
 > low-power operation with the screen off, and more, have been tested on a LilyGO T-LoRa Pager. So far that is one unit (the SX1262
@@ -16,7 +16,8 @@ the top (heading-up). Setup is done from a phone.
 *Illustration: a photo of the pager with a demo screen (simulated stations) and status icons placed into it, including the unread-message envelope.*
 
 *The screenshots with stations and with the full list show **demo data**: simulated stations (`N0DEMO-1` to `-8`) around the summit of Mount Diablo, produced by the
-firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). The other screenshots are real.*
+firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
+were replaced with sample values (the summit of Mount Diablo); the rest of it is a real reading. The other screenshots are real.*
 
 ## What it does
 
@@ -59,12 +60,17 @@ firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmi
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
   the last direction is held. It is north-up until a first direction is known, and while you pan or scroll the list, or follow another station.
   Tried so far on drives with one pager, in a test build with the screen kept on: it turned correctly and quickly enough.
+- **GPS screen.** Press **G**, or choose **GPS satellites** in the menu. On the left, a map of the sky: north up, the horizon on the rim, straight
+  overhead in the middle. On the right: no fix (with how long it has been searching) or a 2D / 3D fix, satellites in view, heard and in use, HDOP
+  (how well the satellites in use are spread across the sky; it is not a distance), position, altitude, speed and course, and signal bars for up to
+  16 of the satellites heard, the strongest. On the sky map the letter says the system (G GPS, E Galileo, C BeiDou, R GLONASS); under the bars the
+  colour of the number does. A filled marker or bar is a satellite used in the fix. Without a fix, the last known position is shown in grey.
 - **Help screen.** Backspace, then **Help**: the keys and knob actions, and a QR code for the map SD card guide (turn the knob for the second page).
 - **Mic-E** position packets (used by many handheld and mobile radios) are decoded, including blanked-digit position ambiguity; checked against
   301 real packets with an independent decoder.
 - **Haptic feedback** on knob clicks, new messages, acks and errors.
 - **Screenshots over USB** for documentation (`tools/screenshot.py`). The firmware also answers a few one-letter test commands on USB serial
-  (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus,
+  (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus and the GPS screen, `Q1` / `Q0` GPS screen on / off, `U<degrees>` test the heading-up map (`U-1` off),
   `D<lat>,<lon>[,zoom]` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart), and `P...` commands for power
   testing (see [docs/low-power.md](docs/low-power.md)). Send them only from your own computer.
 
@@ -80,6 +86,8 @@ The firmware only **reads** the SD card. Settings and messages live in the pager
 | Writing a message: the call sign and the text (`:)` typed with Alt+Shift) | Message list |
 | ![Setup](docs/screenshots/setup.png) | |
 | Phone setup: scan the left code to join the pager's hotspot, the right one to open the page | |
+| ![Heading-up map](docs/screenshots/demo-heading-up.png) | ![GPS screen](docs/screenshots/gps-screen.png) |
+| Heading-up (demo data): the compass shows where north is | GPS screen (position and altitude replaced with sample values) |
 
 ## Controls
 
@@ -96,6 +104,7 @@ The rotary knob works everywhere on its own; the keyboard types text and gives s
 | `M` | messages |
 | `C` | centre on me |
 | `H` | map heading-up / north-up (kept after a restart) |
+| `G` | GPS screen; `G`, `Backspace`, `Enter` or a knob press closes it |
 | `T` | auto-beacon on / off (off at every power-on unless set in setup) |
 | `B` | send one beacon now |
 | `Backspace` | main menu: messages, phone setup, beacon now, auto-beacon, help, power off |
@@ -224,10 +233,10 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 
 The parsers and engines are plain C++ and are tested on a PC:
 
-    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup; do
+    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
-They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the settings validation, the messaging engine
+They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine
 (including a message and its ack going through two engines), the emoticon matcher, and the keyboard map and text entry (key sequences with the real key numbers).
 
 ## Layout
@@ -240,6 +249,7 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
+| `src/gsv.h`, `src/app/gpsscreen.h` | the satellite sentences (plain C++), and the GPS screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
 | `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py` |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
