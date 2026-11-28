@@ -1668,6 +1668,9 @@ static void pxRun() {
 #ifdef LEAK_TEST
 #include "leaktest.h"
 #endif
+#ifdef GYRO_POWER
+#include "gyropower.h"
+#endif
 
 void loop() {
   esp_task_wdt_reset(); pstage(5);
@@ -1677,6 +1680,9 @@ void loop() {
 #endif
 #ifdef LEAK_TEST
   leakTestTick();
+#endif
+#ifdef GYRO_POWER
+  gyroPowerTick();
 #endif
   plogRtc.autoOn = autoBeacon ? 1 : 0; if (millis() > 1800000UL) plogRtc.autoRestores = 0;
   if (root == "") { delay(1000); return; }
@@ -1722,6 +1728,9 @@ void loop() {
         else if (cmd[0] == 'C') { strncpy(selCall, cmd + 1, 9); selCall[9] = 0; lastKnobAt = millis(); dirty = true; }
         else if (cmd[0] == 'X') { ui.close(); mainMenu.on = false; helpOn = false; gpsScreen = false; dirty = true; }
         else if (cmd[0] == 'Q') gpsScreenOpen(atoi(cmd + 1) != 0);    // Q1 = GPS screen, Q0 = back to the map
+#ifdef GYRO_POWER
+        else if (cmd[0] == 'Z') gpPrint();
+#endif
         else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
         else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 2); dirty = true; }
         else if (cmd[0] == 'D') { double la, lo; int dz = 0; if (sscanf(cmd + 1, "%lf,%lf,%d", &la, &lo, &dz) >= 2) { for (int i = 0; i < NZ; i++) if (ZOOMS[i] == dz) zi = i;      // optional zoom (G would pause following, and the demo never ends a pause)
@@ -1803,7 +1812,7 @@ void loop() {
       else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
                            w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'U') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'Z' || c == 'U') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
