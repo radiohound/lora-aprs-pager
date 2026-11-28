@@ -2,7 +2,8 @@
 
 A LoRa APRS tracker, station map and messenger for the **LilyGO T-LoRa Pager (433 MHz)**, written from scratch.
 It listens on 433.775 MHz, draws the stations it hears on a map from your own SD card, beacons your position, and sends and receives
-APRS messages with acknowledgements, all on the pager's own screen, rotary knob and keyboard. Setup is done from a phone.
+APRS messages with acknowledgements, all on the pager's own screen, rotary knob and keyboard. The map can turn so the way you are moving is at
+the top (heading-up). Setup is done from a phone.
 
 > **Status: working, and in active development.** Offline maps, heard stations, beaconing, two-way messaging, following your own position and
 > low-power operation with the screen off, and more, have been tested on a LilyGO T-LoRa Pager. So far that is one unit (the SX1262
@@ -53,10 +54,11 @@ firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmi
   (tested walking, not yet driving). A beacon sent while
   the screen is off uses the last fix, so it can be a little old. Measured on one pager with a power analyser: it **sleeps at about 19.5 mA** with the screen off and the radio receiving (about 65 mA before the power work, read from the fuel gauge); GPS searches add to that (see [Battery life](#battery-life)). Two options, off by default and still being tested, reduce it further. USB disables
   the sleep, so the serial port stays up.
-- **Heading-up map (new, being tested; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
+- **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
-  map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); when you stop, the last direction is held. While you pan or
-  scroll the list, or follow another station, the map is north-up.
+  map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
+  the last direction is held. It is north-up until a first direction is known, and while you pan or scroll the list, or follow another station.
+  Tried so far on drives with one pager, in a test build with the screen kept on: it turned correctly and quickly enough.
 - **Help screen.** Backspace, then **Help**: the keys and knob actions, and a QR code for the map SD card guide (turn the knob for the second page).
 - **Mic-E** position packets (used by many handheld and mobile radios) are decoded, including blanked-digit position ambiguity; checked against
   301 real packets with an independent decoder.
@@ -93,6 +95,7 @@ The rotary knob works everywhere on its own; the keyboard types text and gives s
 | `S` | station list order: nearest first / most recent first |
 | `M` | messages |
 | `C` | centre on me |
+| `H` | map heading-up / north-up (kept after a restart) |
 | `T` | auto-beacon on / off (off at every power-on unless set in setup) |
 | `B` | send one beacon now |
 | `Backspace` | main menu: messages, phone setup, beacon now, auto-beacon, help, power off |
@@ -221,10 +224,10 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 
 The parsers and engines are plain C++ and are tested on a PC:
 
-    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty; do
+    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
-They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the settings validation, the messaging engine
+They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the settings validation, the messaging engine
 (including a message and its ack going through two engines), the emoticon matcher, and the keyboard map and text entry (key sequences with the real key numbers).
 
 ## Layout
@@ -236,6 +239,7 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `src/messaging.h`, `src/msg_ui.h`, `src/emoticons.h` | messaging engine, its screens, emoticon matching |
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
+| `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
 | `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py` |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
