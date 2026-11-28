@@ -13,7 +13,8 @@ inline uint32_t nmeaEpoch(int y, int mo, int d, int h, int mi, int sec) {
   return (uint32_t)(days * 86400L + h * 3600L + mi * 60L + sec);
 }
 struct NmeaFix { bool valid = false; double lat = 0, lon = 0; int sats = 0; uint32_t epoch = 0;       // epoch: UTC from the last valid RMC, 0 = unknown
-                 double speedKmh = 0, courseDeg = -1; uint32_t velSeq = 0; };                           // from RMC; courseDeg < 0 = none; velSeq counts readings
+                 double speedKmh = 0, courseDeg = -1; uint32_t velSeq = 0;
+                 double hdop = 0, altM = 0; bool haveAlt = false; };                                    // from GGA; altitude above sea level                           // from RMC; courseDeg < 0 = none; velSeq counts readings
 
 class NmeaParser {
 public:
@@ -60,7 +61,10 @@ private:
     while (k < 15) { f[k++] = p; char *c = strchr(p, ','); if (!c) break; *c = 0; p = c + 1; }
     if (k < 8) return false;
     int q = atoi(f[6]); fix.sats = atoi(f[7]);
-    if (q == 0 || !f[2][0] || !f[4][0]) { fix.valid = false; return true; }
+    fix.hdop = k > 8 ? atof(f[8]) : 0;
+    if (q == 0 || !f[2][0] || !f[4][0]) { fix.valid = false; fix.haveAlt = false; return true; }
+    fix.haveAlt = k > 10 && f[9][0] && f[9][0] != ',';               // the field after it ("M") shows the altitude field was complete
+    if (fix.haveAlt) fix.altM = atof(f[9]);
     fix.lat = coord(f[2], f[3]); fix.lon = coord(f[4], f[5]); fix.valid = true;
     return true;
   }

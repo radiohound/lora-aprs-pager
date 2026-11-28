@@ -20,6 +20,7 @@ static void rxApply();
 #include <RadioLib.h>
 #include "aprs.h"
 #include "nmea.h"
+#include "gsv.h"
 #include "inputs.h"
 #include "keymap.h"
 #include "geo.h"
@@ -582,8 +583,8 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING };
-struct MainMenu { bool on = false; int sel = 0, n = 0; char label[10][32]; MenuAct act[10]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_GPS };
+struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][32]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static RstHist rstHist;                                          // restart history, kept in flash (rsthist.h)
 static void drawRestarts(lgfx::LovyanGFX &D) {
@@ -598,6 +599,8 @@ static void drawRestarts(lgfx::LovyanGFX &D) {
     if (rstIsCrash(e.reason)) D.printf("  stage %u", e.stage);
   }
 }
+static bool gpsEverFix = false;                                      // any GPS fix since start-up
+#include "gpsscreen.h"
 static bool helpOn = false; static int helpPage = 0;       // Help screen: page 0 = keys, page 1 = QR code for the SD card guide
 static const char *HELP_URL = "https://github.com/radiohound/lora-aprs-pager";
 static void drawHelp(lgfx::LovyanGFX &D) {
@@ -611,7 +614,7 @@ static void drawHelp(lgfx::LovyanGFX &D) {
       "Backspace   menu: follow, keep screen on, setup, power off",
       "M           messages          Enter   phone setup",
       "L           next view: list + map, map, map only, full list",
-      "S           list order: nearest first or newest first",
+      "S           list order: nearest/newest   G   GPS satellites",
       "C           centre the map on me    H   heading up / north up",
       "B           beacon now        T   auto-beacon on/off",
       "Knob turn   pan left-right, pan up-down, zoom, or move the list",
@@ -636,10 +639,10 @@ static void drawHelp(lgfx::LovyanGFX &D) {
     D.setCursor(230, 196); D.print("lora-aprs-pager");
   }
 }
-static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 10) { strncpy(mainMenu.label[mainMenu.n], t, 31); mainMenu.label[mainMenu.n][31] = 0; mainMenu.act[mainMenu.n++] = a; } }
+static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 11) { strncpy(mainMenu.label[mainMenu.n], t, 31); mainMenu.label[mainMenu.n][31] = 0; mainMenu.act[mainMenu.n++] = a; } }
 static void drawMainMenu(lgfx::LovyanGFX &D) {
   bool info = mainMenu.info1[0] != 0; int top = info ? (mainMenu.info3[0] ? 58 : 48) : 22;
-  int rowH = mainMenu.n > 9 ? 16 : 17;                          // ten rows under the battery lines just fit the 222 px
+  int rowH = mainMenu.n > 10 ? 14 : mainMenu.n > 9 ? 16 : 17;   // eleven rows under the battery lines just fit the 222 px
   int h = top + 4 + mainMenu.n * rowH, w = info ? 340 : 260, x = (480 - w) / 2, y = (222 - h) / 2;
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014);                          // the heading sits on a dark blue band, with a line under it before the choices
@@ -660,6 +663,7 @@ static void render() {
   int z = ZOOMS[zi], W = tft.width(), H = tft.height(), nmax = 1 << z;
   int x0 = (stView == 0) ? LIST_W : 0;                // map area is x0 .. W-1
   int xc = x0 + (W - x0) / 2;                         // map centre on screen
+  if (gpsScreen) { drawGpsScreen(D); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }   // no map behind it
   buildOrder();
   if (stView != 2 && nOrd && (selCall[0] == 0 || strcmp(stations[order[selIndex()]].call, selCall) != 0)) {
     strncpy(selCall, stations[order[0]].call, 9); selCall[9] = 0;     // nothing selected yet: take the first
@@ -939,7 +943,6 @@ static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool as
 static bool setupMode = false;
 static bool pwrPanel = true, pwrSd = true;                  // true = this saving is active
 static bool pwrGps = true, pwrSleep = true;                 // pwrSleep: light sleep between events while the screen is off
-static bool gpsEverFix = false;                                      // any GPS fix since start-up
 static uint32_t nmeaOk[2] = {0, 0}, nmeaBad[2] = {0, 0};           // GPS lines read, [0] at 80 MHz or more, [1] below (PW prints them)
 static uint32_t gpsWinBytes = 0;                                       // characters the GPS has sent during this wake-up (for the GPS window log)
 static uint32_t lastGpsByte = 0;                                  // when the GPS last sent a character (light sleep waits until it has been quiet a moment)
@@ -1509,6 +1512,7 @@ static void openMainMenu() {
   mmAdd(chase.keepScreen ? "Screen is kept on: turn off" : "Keep screen on...", chase.keepScreen ? MA_KEEP_OFF : MA_KEEP_ASK);
   mmAdd(autoBeacon ? "Auto-beacon is ON: turn off" : "Auto-beacon is OFF: turn on", MA_AUTO);
   mmAdd(S.headingUp ? "Map: heading up -> north up" : "Map: north up -> heading up", MA_HEADING);
+  mmAdd("GPS satellites", MA_GPS);
   mmAdd("Help, restart history", MA_HELP); mmAdd("Power off", MA_POWEROFF_ASK); mmAdd("Close menu", MA_CLOSE);
   dirty = true;
 }
@@ -1522,6 +1526,7 @@ static void mainMenuAct(MenuAct a) {
   switch (a) {
     case MA_MESSAGES: ui.open(); break;
     case MA_HEADING: toggleHeadingUp(); break;
+    case MA_GPS: gpsScreenOpen(true); break;
     case MA_HELP: helpOn = true; helpPage = 0; break;
     case MA_SETUP: startSetup(); drawSetup(); break;
     case MA_BEACON: if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); break;
@@ -1683,6 +1688,7 @@ void loop() {
     lastGpsByte = millis(); gpsWinBytes++;
     if (demoMode) { Serial1.read(); continue; }                // demo: the real GPS is ignored
     char gc = (char)Serial1.read(); unsigned long badBefore = gps.bad; bool gpsUpdate = gps.feed(gc);
+    satFeed(gc);
     if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
       if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg) && headingUpActive()) dirty = true; } }
@@ -1714,7 +1720,8 @@ void loop() {
           }
         } else if (cmd[0] == 'V') { int v = atoi(cmd + 1); if (v >= 0 && v <= 3) { stView = v; if (stView != 0 && mode == M_LIST) mode = M_PANX; dirty = true; } }
         else if (cmd[0] == 'C') { strncpy(selCall, cmd + 1, 9); selCall[9] = 0; lastKnobAt = millis(); dirty = true; }
-        else if (cmd[0] == 'X') { ui.close(); mainMenu.on = false; helpOn = false; dirty = true; }
+        else if (cmd[0] == 'X') { ui.close(); mainMenu.on = false; helpOn = false; gpsScreen = false; dirty = true; }
+        else if (cmd[0] == 'Q') gpsScreenOpen(atoi(cmd + 1) != 0);    // Q1 = GPS screen, Q0 = back to the map
         else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
         else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 2); dirty = true; }
         else if (cmd[0] == 'D') { double la, lo; if (sscanf(cmd + 1, "%lf,%lf", &la, &lo) == 2) { loadDemo(la, lo); clat = la; clon = lo; dirty = true; Serial.println("demo mode on: simulated stations, nothing is transmitted until RST"); } }
@@ -1795,7 +1802,7 @@ void loop() {
       else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
                            w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'U') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'U') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
@@ -1842,7 +1849,7 @@ void loop() {
   if (setupMode) { setupTick(); return; }   // while the phone setup screen is open, nothing else runs (receiving still does)
 
   pstage(7);
-  screenTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle();
+  screenTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick();
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick();
@@ -1868,7 +1875,11 @@ void loop() {
     }
     else if (e & 0x80) {
       char ch = keyLookup(e & 0x7F).ch;
-      if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openMainMenu(); }
+      if (gpsScreen && ch != 'm' && ch != 't' && ch != 'b' && ch != 'p') {     // the GPS screen: G, Backspace or Enter goes back; map keys do nothing here
+        if (ch == 'g' || (e & 0x7F) == KEY_BACKSPACE || (e & 0x7F) == KEY_ENTER) { haptic.play(H_CLICK); gpsScreenOpen(false); }
+      }
+      else if (ch == 'g') { haptic.play(H_CLICK); gpsScreenOpen(true); }
+      else if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openMainMenu(); }
       else if (ch == 'm') { ui.open(); haptic.play(H_CLICK); }
       else if (e == 0x80 + KEY_ENTER) { haptic.play(H_CLICK); startSetup(); drawSetup(); }
       else if (ch == 'p') sendScreenshot();
@@ -1889,14 +1900,15 @@ void loop() {
     if (pressed && !wasPressed && screenTouch()) ignorePress = true;
     if (ignorePress) { if (!pressed) ignorePress = false; pressed = false; } }
   if (pressed && !wasPressed) { pressedAt = millis(); longDone = false; }
-  if (pressed && !longDone && millis() - pressedAt >= 600) { longDone = true; if (helpOn) { helpOn = false; dirty = true; } else if (mainMenu.on) { mainMenu.on = false; dirty = true; haptic.play(H_CLICK); } else if (ui.active()) { ui.press(true); haptic.play(H_CLICK); if (!ui.active()) dirty = true; } else if (stView == 3) { stView = 0; haptic.play(H_CLICK); say(VIEW_NAME[0]); dirty = true; } else centerOnGps(); }
-  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); knobIconUntil = millis() + KNOB_ICON_MS; if (!knobIconUntil) knobIconUntil = 1; haptic.play(H_TICK); dirty = true; } }
+  if (pressed && !longDone && millis() - pressedAt >= 600) { longDone = true; if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { mainMenu.on = false; dirty = true; haptic.play(H_CLICK); } else if (ui.active()) { ui.press(true); haptic.play(H_CLICK); if (!ui.active()) dirty = true; } else if (stView == 3) { stView = 0; haptic.play(H_CLICK); say(VIEW_NAME[0]); dirty = true; } else centerOnGps(); }
+  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); knobIconUntil = millis() + KNOB_ICON_MS; if (!knobIconUntil) knobIconUntil = 1; haptic.play(H_TICK); dirty = true; } }
   wasPressed = pressed;
 
   int32_t d; noInterrupts(); d = knobSteps; knobSteps = 0; interrupts();
   if (d && screenTouch()) d = 0;
   if (d && helpOn) { helpPage = (helpPage + (d > 0 ? 1 : 2)) % 3; haptic.play(H_TICK); dirty = true; }
   else if (d && mainMenu.on) { mainMenu.sel = constrain(mainMenu.sel + (d > 0 ? -1 : 1), 0, mainMenu.n - 1); haptic.play(H_TICK); dirty = true; }
+  else if (d && gpsScreen && !ui.active()) { }
   else if (d && ui.active()) { for (int i = 0, n = abs(d); i < n; i++) ui.knob(d > 0 ? 1 : -1); haptic.play(H_TICK); }
   else if (d) {
     haptic.play(H_TICK);
