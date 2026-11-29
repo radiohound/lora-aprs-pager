@@ -7,8 +7,8 @@ the top (heading-up), and a GPS screen shows the satellites in the sky and their
 
 > **Status: working, and in active development.** Offline maps, heard stations, beaconing, two-way messaging, following your own position and
 > low-power operation with the screen off, and more, have been tested on a LilyGO T-LoRa Pager. So far that is one unit (the SX1262
-> version). Still being tested: motion wake while driving, following a station that is moving, and battery runs longer than a day. We are still looking
-> for ways to reduce power ([notes](docs/low-power.md)).
+> version). Still being tested: motion wake while driving, following a station that is moving, and battery runs longer than a day. The search for
+> further power savings is mostly done ([notes](docs/low-power.md)).
 > **It transmits.** You need an amateur radio licence and your own call sign. The pager will not transmit until a call sign is saved.
 
 ![The T-LoRa Pager showing a close-up map with shaded terrain, named trails and a station list](docs/screenshots/pager-photo.jpg)

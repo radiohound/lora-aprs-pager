@@ -11,7 +11,7 @@ Only the earlier fuel gauge readings are rough, good to about 3 mA; they are mar
 normal settings, and about **11.9 mA** with the GPS supply switched off between searches (a new option, off by default, still being tested).
 With that option, the 40 MHz option and the haptic driver disabled between buzzes, it sleeps at about **10.9 mA** (estimated average
 about 13 mA with the pager still by a window). GPS searches add to this. **Before any power-saving changes** it used about **65 mA** (fuel gauge), roughly 23 hours on the 1500 mAh cell.
-**We are still looking into ways to reduce power.** Estimated battery life is below; the measurements are in
+**We are mostly done looking for ways to reduce power.** Estimated battery life is below; the measurements are in
 "Power analyser measurements" near the end, including what is still unexplained (about 4.6 to 4.8 mA) and what the gyroscope would cost
 (about 1.5 mA; the firmware does not use it).
 
@@ -536,7 +536,7 @@ GPS waking every minute, read 24 mA.
 Compared with 65 mA before the work, that is a reduction of about 78%. The pieces add up to about 12 mA in the best case (radio
 receiving, GPS off), so only about 2 mA was left to explain, thought at the time to be the GPS wakes. Estimates made then for later work (never
 measured): receiving in short bursts at SF11/SF12 about 1 to 2 mA, waking the GPS on motion instead of a timer about 1.5 to 2 mA, both
-together about 10 to 11.5 mA. Still to try:
+together about 10 to 11.5 mA. The list of things to try at that time (kept as history):
 * measuring the adaptive build while moving, and outdoors,
 * the cost of the longer GPS searches, and of motion wake, with everything else the same,
 * switching the GPS off completely while the screen is off (since tried as an option, with the GPS pins released: see "GPS"),
