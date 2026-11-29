@@ -4,6 +4,7 @@
 //   /LoRa_Tracker/Vector/trails/n36w122.pmtiles   agency trails, the same names
 //   /LoRa_Tracker/Vector/land/<any>.pmtiles       streams, water, contours; picked by what each file says it covers
 //   /LoRa_Tracker/Vector/terrain/<any>.pmtiles    shaded relief (grey JPEG tiles, up to zoom 17, e.g. a park's 1 m lidar); picked the same way
+//   /LoRa_Tracker/Vector/base/<any>.pmtiles       the public base map (Protomaps layout, vbase.h); used for a tile whose roads file is not there
 // The files are PMTiles with Mapbox Vector Tiles inside (src/vtiles.h), drawn by src/vrender.h up to zoom 17 from their zoom 14 tiles.
 // Only a few files are open at a time (the card library has a fixed number of file slots). Everything is closed before the card is
 // powered down (vmClose) and opened again when next needed. Nothing is written to the card.
@@ -19,6 +20,7 @@ static const size_t VM_OPEN = 4;                                        // at mo
 static std::vector<VmFile *> vmFiles;
 struct VmLand { String path; vt::Bounds b; };
 static std::vector<VmLand> vmLands; static bool vmLandsRead = false;
+static std::vector<VmLand> vmBases; static bool vmBasesRead = false;
 static std::vector<String> vmAbsent;                                    // files already found not to be there
 struct VmTile { String path; int z, x, y; std::vector<uint8_t> data; uint32_t used; };
 static std::vector<VmTile *> vmTiles;
@@ -61,7 +63,7 @@ static void vmClose() {
   vmFiles.clear();
   for (auto *t : vmTiles) delete t;
   vmTiles.clear();
-  vmAbsent.clear(); vmLands.clear(); vmLandsRead = false;
+  vmAbsent.clear(); vmLands.clear(); vmLandsRead = false; vmBases.clear(); vmBasesRead = false;
   vmPicsClear(); vmNoPic.clear(); vmTerrains.clear(); vmTerrainsRead = false;
 }
 // The file, opened if need be (the one used longest ago is closed to make room). nullptr = not on the card, or not a map file.
@@ -81,8 +83,23 @@ static VmFile *vmOpen(const String &path) {
   return f;
 }
 static String vmCellPath(const char *folder, double lat, double lon) { char c[10]; vt::gridCell(lat, lon, c, sizeof c); return String(VM_DIR) + "/" + folder + "/" + c + ".pmtiles"; }
-// Is there a close-up map for this place?
-static bool vmCovers(double lat, double lon) { return vmOpen(vmCellPath("roads", lat, lon)) != nullptr; }
+static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most);
+// Is there a close-up map for this place? A roads file for its square, or a base map file that covers it.
+static bool vmCovers(double lat, double lon) {
+  if (vmOpen(vmCellPath("roads", lat, lon))) return true;
+  if (sdUnpowered) return false;
+  vmReadCoverage("base", vmBases, vmBasesRead, 64);
+  for (const VmLand &b : vmBases) if (b.b.contains(lat, lon)) return true;
+  return false;
+}
+// Is this tile to come from the base map? Only where there is no roads file for it.
+static bool vmUsesBase(int z, int x, int y) {
+  double lat, lon; vt::tileCentre(z, x, y, lat, lon);
+  if (vmOpen(vmCellPath("roads", lat, lon))) return false;
+  vmReadCoverage("base", vmBases, vmBasesRead, 64);
+  for (const VmLand &b : vmBases) if (b.b.overlapsTile(z, x, y)) return true;
+  return false;
+}
 // What each land or terrain file covers (read once: a few bytes from each).
 static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most) {
   if (done) return;
@@ -117,6 +134,13 @@ static const std::vector<uint8_t> *vmTile(VmKind kind, int z, int x, int y) {
   if (kind != VM_LAND) return vmTileFrom(vmCellPath(kind == VM_ROADS ? "roads" : "trails", lat, lon), z, x, y);
   vmReadCoverage("land", vmLands, vmLandsRead, 16);
   for (const VmLand &l : vmLands) if (l.b.contains(lat, lon)) if (const std::vector<uint8_t> *d = vmTileFrom(l.path, z, x, y)) return d;   // at a state line two may claim it
+  return nullptr;
+}
+
+// The base map's tile. Where pieces overlap, the first file that has the tile gives it. The pointer is good until the next call.
+static const std::vector<uint8_t> *vmBaseTile(int z, int x, int y) {
+  vmReadCoverage("base", vmBases, vmBasesRead, 64);
+  for (const VmLand &b : vmBases) if (b.b.overlapsTile(z, x, y)) if (const std::vector<uint8_t> *d = vmTileFrom(b.path, z, x, y)) return d;
   return nullptr;
 }
 
@@ -184,6 +208,10 @@ struct VmPainter {
   lgfx::LovyanGFX &D; uint32_t lastRgb = 0xFFFFFFFF; uint16_t c = 0;
   int trailWidth = 1;                                                  // 2 over terrain: a thin dashed line gets lost on shaded ground
   VmPainter(lgfx::LovyanGFX &d) : D(d) {}
+  void span(int xa, int xb, int y, uint32_t rgb) {                       // a level run of a filled area
+    if (rgb != lastRgb) { lastRgb = rgb; c = D.color565(rgb >> 16, (rgb >> 8) & 255, rgb & 255); }
+    D.drawFastHLine(xa, y, xb - xa + 1, c);
+  }
   void segment(float x0, float y0, float x1, float y1, const vt::Style &st) {
     if (st.rgb != lastRgb) { lastRgb = st.rgb; c = D.color565(st.rgb >> 16, (st.rgb >> 8) & 255, st.rgb & 255); }
     if (st.dash) {                                                       // dashes along this piece
@@ -236,16 +264,28 @@ static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double 
   int tx0, ty0, tx1, ty1; vt::tileRange(v, tx0, ty0, tx1, ty1); int dz = v.dataZoom();
   VmPainter paint(D); vt::DrawCount count;
   paint.trailWidth = relief ? 2 : 1;
+  vt::View bv = v; bv.base = true;                                          // for tiles from the base map
+  bool anyBase = false;
+  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) if (vmUsesBase(dz, tx, ty)) {      // its water areas first, under everything
+    if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) { vt::drawBaseAreas(bv, d->data(), d->size(), tx, ty, paint, count); anyBase = true; }
+    esp_task_wdt_reset();
+  }
   for (int pass = 0; pass < vt::PASS_COUNT; pass++) {
     bool trail = pass == vt::PASS_TRAIL_CASING || pass == vt::PASS_TRAIL;
     if (pass == vt::PASS_CONTOUR && relief) continue;                      // shaded terrain shows the ground better than contour lines
     for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
-      if (const std::vector<uint8_t> *d = vmTile(vt::passUsesRoadFile(pass) ? VM_ROADS : VM_LAND, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand);
+      bool base = vmUsesBase(dz, tx, ty);                                  // then: contours still from a land file; everything else from the base map
+      if (base && pass != vt::PASS_CONTOUR) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::drawPass(bv, pass, d->data(), d->size(), tx, ty, paint, count, &cand); }
+      else if (const std::vector<uint8_t> *d = vmTile(vt::passUsesRoadFile(pass) ? VM_ROADS : VM_LAND, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand);
       if (trail) if (const std::vector<uint8_t> *d = vmTile(VM_TRAILS, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand, "trails");
       esp_task_wdt_reset();
     }
   }
-  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) if (const std::vector<uint8_t> *d = vmTile(VM_ROADS, dz, tx, ty)) vt::collectPoints(v, d->data(), d->size(), tx, ty, cand);
+  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
+    if (vmUsesBase(dz, tx, ty)) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::collectPoints(bv, d->data(), d->size(), tx, ty, cand); }
+    else if (const std::vector<uint8_t> *d = vmTile(VM_ROADS, dz, tx, ty)) vt::collectPoints(v, d->data(), d->size(), tx, ty, cand);
+  }
+  if (anyBase) vt::dropTrailTwins(cand);
   static std::vector<vt::Placed> marks, texts;
   uint32_t nameAt = micros();
   vt::placeLabels(cand, w, h, keepClear, marks, texts);

@@ -4,8 +4,10 @@
 #pragma once
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "vtiles.h"
 #include "vlabels.h"
+#include "vbase.h"
 
 namespace vt {
 
@@ -26,12 +28,40 @@ inline bool passUsesRoadFile(int pass) { return pass >= PASS_ROAD_CASING; }   //
 // the lines the rules hide.
 struct RoadKeys {
   int cls = -1, name = -1, rank = -1, surface = -1, tracktype = -1;
+  int kind = -1, detail = -1, english = -1;                                  // the base map's (vbase.h)
+  void findBase(const Layer &L) {
+    for (size_t i = 0; i < L.keys.size(); i++) { const Slice &k = L.keys[i];
+      if (k.is("kind")) kind = (int)i; else if (k.is("kind_detail")) detail = (int)i; else if (k.is("name")) name = (int)i; else if (k.is("name:en")) english = (int)i; }
+  }
   void find(const Layer &L) {
     for (size_t i = 0; i < L.keys.size(); i++) { const Slice &k = L.keys[i];
       if (k.is("class")) cls = (int)i; else if (k.is("name")) name = (int)i; else if (k.is("rank")) rank = (int)i; else if (k.is("surface")) surface = (int)i; else if (k.is("tracktype")) tracktype = (int)i; }
   }
 };
-struct RoadInfo { bool primary = false, secondary = false, local = false, unpaved = false; int rank = 1; Slice name; };
+struct RoadInfo { bool primary = false, secondary = false, local = false, unpaved = false; int rank = 1; Slice name; BaseWay way = BW_NONE; };
+// The same for a road of the base map: its kind says what it is drawn as.
+inline RoadInfo baseRoadInfo(const Layer &L, const RoadKeys &K, const Feature &ft) {
+  RoadInfo r; Slice kind, detail, name, english; const uint8_t *p = ft.tags.p, *end = p + ft.tags.n;
+  while (p < end) {
+    int key = (int)varint(p, end); uint64_t v = varint(p, end);
+    if (v >= L.values.size() || (key != K.kind && key != K.detail && key != K.name && key != K.english)) continue;
+    double num; Slice t; if (!value(L, (size_t)v, num, t)) continue;
+    if (key == K.kind) kind = t; else if (key == K.detail) detail = t; else if (key == K.name) name = t; else english = t;
+  }
+  r.way = baseWay(kind, detail); r.name = baseName(name, english);
+  r.primary = r.way == BW_PRIMARY; r.secondary = r.way == BW_SECONDARY; r.unpaved = r.way == BW_TRACK;
+  r.local = r.way == BW_SERVICE || r.way == BW_DRIVEWAY;                     // the two that are hidden as driveways
+  r.rank = r.primary ? 3 : r.secondary ? 2 : 1;
+  return r;
+}
+inline bool baseIsTrail(const RoadInfo &r) { return r.way == BW_TRAIL || r.way == BW_FOOTWAY; }
+// Is this road of the base map drawn in this pass (roads in the road passes, paths in the trail passes)?
+inline bool baseInPass(bool trailPass, int zoom, bool filter, const RoadInfo &r) {
+  if (r.way == BW_NONE || baseIsTrail(r) != trailPass) return false;
+  if (filter && zoom < 17 && r.way == BW_DRIVEWAY) return false;
+  if (filter && zoom < 17 && r.way == BW_FOOTWAY && !r.name.n) return false;
+  return true;
+}
 inline RoadInfo roadInfo(const Layer &L, const RoadKeys &K, const Feature &ft) {
   RoadInfo r; const uint8_t *p = ft.tags.p, *end = p + ft.tags.n;
   while (p < end) {
@@ -78,16 +108,17 @@ inline bool styleFor(int pass, int zoom, bool filter, const Layer &L, const Feat
   uint32_t rgb = 0xFFFFFF; int w = 2;
   if (primary) { rgb = 0xFFC85A; w = 4; } else if (secondary) { rgb = 0xFFE182; w = 4; } else if (dirt) { rgb = 0xBE9664; w = 1; }
   if (zoom >= 16 && !dirt) w += 1;
+  if (road.way == BW_SERVICE && zoom < 17) w = 1;                            // the base map's service roads and alleys: thinner (his own maps never set `way`)
   if (zoom <= 12 && !primary && !secondary) return false;
   if (pass == PASS_ROAD_CASING) { if (dirt) return false; st.rgb = (primary || secondary) ? 0x6B5636 : 0xA39A90; st.width = (uint8_t)(w + 2); }   // a light edge on local streets
   else { st.rgb = rgb; st.width = (uint8_t)w; }
   return true;
 }
 // The name to write along a road or trail, or false. Main roads and trails from zoom 15, other streets from 16.
-inline bool lineName(int pass, int zoom, const Layer &L, const Feature &ft, const RoadInfo &road, char *out, size_t n, uint8_t &prio) {
+inline bool lineName(int pass, int zoom, const Layer &L, const Feature &ft, const RoadInfo &road, char *out, size_t n, uint8_t &prio, bool base = false) {
   if (pass != PASS_ROAD_FILL && pass != PASS_TRAIL) return false;
   Slice t;
-  if (pass == PASS_TRAIL) { double num = 0; if (!property(L, ft, "name", num, t)) return false; } else t = road.name;
+  if (pass == PASS_TRAIL && !base) { double num = 0; if (!property(L, ft, "name", num, t)) return false; } else t = road.name;
   if (!t.n) return false;
   int rank = pass == PASS_TRAIL ? 1 : road.rank;
   if (pass == PASS_TRAIL ? zoom < 15 : zoom < (rank >= 2 ? 15 : 16)) return false;       // not at this zoom: do not even copy the name
@@ -97,6 +128,17 @@ inline bool lineName(int pass, int zoom, const Layer &L, const Feature &ft, cons
   shortName(out, n, full);
   prio = (uint8_t)(pass == PASS_TRAIL ? 50 : 44 + 4 * rank);
   return true;
+}
+
+// In the base map a path beside a street often carries the street's name. When both are in sight only the street is named.
+inline void dropTrailTwins(std::vector<Candidate> &v) {
+  size_t o = 0;
+  for (size_t i = 0; i < v.size(); i++) {
+    bool twin = false;
+    if (v[i].kind == LB_TRAIL) for (size_t j = 0; j < v.size() && !twin; j++) twin = v[j].kind == LB_ROAD && strcmp(v[j].text, v[i].text) == 0;
+    if (!twin) { if (o != i) v[o] = v[i]; o++; }                             // copied, not moved: the entries still ahead are compared against
+  }
+  v.resize(o);
 }
 
 // ---- points of interest: the zoom each first shows at on the PC map (terrain-pipeline's POI_MIN_ZOOM) and which wins when two meet ----
@@ -111,22 +153,33 @@ inline const PoiRule *poiRule(const Slice &kind) {
 }
 // Shown one zoom later than on the PC map: at view zoom z, points whose first zoom is z-1 or lower (the zoom stored in the tile wins over the
 // table). A peak is a cross with its name or height (never an icon).
-inline bool poiCandidate(int zoom, bool filter, const Layer &L, const Feature &ft, char *label, size_t n, uint8_t &prio, uint8_t &kind, uint8_t &badge) {
+inline bool poiCandidate(int zoom, bool filter, const Layer &L, const Feature &ft, char *label, size_t n, uint8_t &prio, uint8_t &kind, uint8_t &badge, bool base = false) {
   double num = 0; Slice k, t;
   if (!property(L, ft, "kind", num, k)) return false;
+  if (base) { const char *as = basePoiKind(k); if (!as) return false; k.p = (const uint8_t *)as; k.n = strlen(as); }
   bool peak = k.is("peak");
   badge = 0;
   if (!peak) { int nb; const Badge *B = badges(nb); for (int i = 1; i < nb; i++) if (k.is(B[i].kind)) badge = (uint8_t)i; if (!badge) return false; }   // no symbol for it: not shown
   const PoiRule *r = poiRule(k);
   int first = r ? r->zoom : 13; prio = r ? r->prio : 34;
+  if (base && k.is("parking")) { first = 16; prio = 40; }                    // every city car park is in the base map: only at the closest zoom
   if (property(L, ft, peak ? "xz" : "mz", num, t) && num > 0) first = (int)num;
   if (peak) prio = (property(L, ft, "prio", num, t) && num > 0 && num < 100) ? (uint8_t)num : 55;
   if (first >= 17) prio = 20;
   if (filter && first > zoom - 1) return false;
   kind = peak ? LB_PEAK : LB_POINT;
   label[0] = 0;
-  int nb; if ((peak || badges(nb)[badge].named) && property(L, ft, "name", num, t) && t.n) { char full[64]; asciiName(full, sizeof full, (const char *)t.p, t.n); shortName(label, n, full); }
-  if (peak && !label[0] && property(L, ft, "elev_m", num, t) && num > 0) snprintf(label, n, "%d'", (int)lround(num * 3.28084));
+  int nb; if (peak || badges(nb)[badge].named) {
+    Slice name; if (property(L, ft, "name", num, t)) name = t;
+    if (base) { Slice english; if (property(L, ft, "name:en", num, t)) english = t; name = baseName(name, english); }
+    if (name.n) { char full[64]; asciiName(full, sizeof full, (const char *)name.p, name.n); shortName(label, n, full); }
+  }
+  if (peak && !label[0]) {                                                   // the height: "elev_m", or the base map's "elevation" (a number or text, metres)
+    double metres = 0;
+    if (!base) { if (property(L, ft, "elev_m", num, t)) metres = num; }
+    else if (property(L, ft, "elevation", num, t)) { metres = num; if (t.n && t.n < 12) { char b[12]; memcpy(b, t.p, t.n); b[t.n] = 0; metres = atof(b); } }
+    if (metres > 0) snprintf(label, n, "%d'", (int)lround(metres * 3.28084));
+  }
   return true;
 }
 
@@ -135,6 +188,7 @@ struct View {
   int x0, y0, w, h;                                    // the part of the screen to draw in; the position is in its middle
   bool filter;                                         // the zoom rules above (off = draw everything)
   bool trailCasing = false;                            // a light edge round trails (over terrain)
+  bool base = false;                                   // the tile being drawn is from the public base map (vbase.h)
   View(double la, double lo, int z, double hd, int ax, int ay, int aw, int ah) : lat(la), lon(lo), zoom(z), headingDeg(hd), x0(ax), y0(ay), w(aw), h(ah), filter(true) {}
   int dataZoom() const { return zoom > 14 ? 14 : zoom; }
 };
@@ -160,18 +214,28 @@ template <class P> inline void drawPass(const View &v, int pass, const uint8_t *
   float ox = (float)(tx * tile - cx), oy = (float)(ty * tile - cy);              // the tile's corner, seen from the position
   float minX = (float)v.x0 - 8, maxX = (float)(v.x0 + v.w) + 8, minY = (float)v.y0 - 8, maxY = (float)(v.y0 + v.h) + 8;
   if (pass == PASS_TRAIL_CASING && !v.trailCasing) return;
-  const char *want = layer ? layer : passLayer(pass);
+  bool trailPass = pass == PASS_TRAIL_CASING || pass == PASS_TRAIL;
+  if (v.base && (pass == PASS_CONTOUR || pass == PASS_WATER)) return;        // no contours; its water areas are filled by drawBaseAreas
+  const char *want = layer ? layer : !v.base ? passLayer(pass) : pass == PASS_STREAM ? "water" : "roads";   // the base map: trails are among its roads
   forEachLayer(data, n, [&](const Layer &L) {
     if (!L.name.is(want)) return;
     float k = (float)(tile / L.extent);
-    bool roads = pass == PASS_ROAD_CASING || pass == PASS_ROAD_FILL; RoadKeys keys; if (roads) keys.find(L);
+    bool roads = pass == PASS_ROAD_CASING || pass == PASS_ROAD_FILL; RoadKeys keys;
+    bool baseRoads = v.base && (roads || trailPass); if (baseRoads) keys.findBase(L); else if (roads) keys.find(L);
     for (const Slice &fs : L.features) {
       Feature ft = feature(fs);
       if (ft.type == 1) continue;
-      Style st; RoadInfo road; if (roads) road = roadInfo(L, keys, ft);
-      if (!styleFor(pass, v.zoom, v.filter, L, ft, road, st)) continue;
+      Style st; RoadInfo road;
+      if (baseRoads) { road = baseRoadInfo(L, keys, ft); if (!baseInPass(trailPass, v.zoom, v.filter, road)) continue; }
+      else if (roads) road = roadInfo(L, keys, ft);
+      if (v.base && pass == PASS_STREAM) {
+        if (ft.type != 2) continue;                                          // areas are filled, not outlined
+        double num = 0; Slice kind; if (!property(L, ft, "kind", num, kind)) continue;
+        int w = baseStreamWidth(kind, v.zoom); if (!w) continue;
+        st.rgb = 0x3373D9; st.width = (uint8_t)w; st.dash = 0;
+      } else if (!styleFor(pass, v.zoom, v.filter, L, ft, road, st)) continue;
       count.features++;
-      char label[28]; uint8_t prio = 0; bool wantName = names && lineName(pass, v.zoom, L, ft, road, label, sizeof label, prio);
+      char label[28]; uint8_t prio = 0; bool wantName = names && lineName(pass, v.zoom, L, ft, road, label, sizeof label, prio, v.base);
       static std::vector<Run> runs; runs.clear();
       Stretch run; if (wantName) run.all = &runs;                              // the straight stretches in sight: where the name can go
       float px = 0, py = 0, sx = 0, sy = 0; bool have = false;
@@ -197,7 +261,7 @@ inline void collectPoints(const View &v, const uint8_t *data, size_t n, int tx, 
   double a = -v.headingDeg * 3.14159265358979323846 / 180.0; float c = (float)cos(a), s = (float)sin(a);
   float ox = (float)(tx * tile - cx), oy = (float)(ty * tile - cy);
   forEachLayer(data, n, [&](const Layer &L) {
-    if (!L.name.is("poi")) return;
+    if (!L.name.is(v.base ? "pois" : "poi")) return;
     float k = (float)(tile / L.extent);
     for (const Slice &fs : L.features) {
       Feature ft = feature(fs);
@@ -206,11 +270,38 @@ inline void collectPoints(const View &v, const uint8_t *data, size_t n, int tx, 
       forEachPoint(ft, [&](int32_t x, int32_t y) { float dx = ox + x * k, dy = oy + y * k; X = v.w / 2.0f + dx * c - dy * s; Y = v.h / 2.0f + dx * s + dy * c; have = true; }, [](int32_t, int32_t) {}, [] {});
       if (!have || X < 0 || Y < 0 || X >= v.w || Y >= v.h) continue;
       char label[28]; uint8_t prio = 0, kind = 0, badge = 0;
-      if (!poiCandidate(v.zoom, v.filter, L, ft, label, sizeof label, prio, kind, badge)) continue;
+      if (!poiCandidate(v.zoom, v.filter, L, ft, label, sizeof label, prio, kind, badge, v.base)) continue;
       if (!label[0]) { snprintf(label, sizeof label, " "); }
       // two points with the same name (two "Parking") each keep their marker: they are only merged when they are the same spot
       Candidate q; snprintf(q.text, sizeof q.text, "%s", label); q.x = X; q.y = Y; q.len = 0; q.prio = prio; q.kind = kind; q.angle = 0; q.badge = badge; names.push_back(std::move(q));
     }
-  }, "poi");
+  }, v.base ? "pois" : "poi");
+}
+
+// The base map's water areas of one data tile, filled. P needs span(xFirst, xLast, y, rgb) as well. To be drawn before the lines.
+static const uint32_t BASE_WATER_RGB = 0xAAD3F0;
+template <class P> inline void drawBaseAreas(const View &v, const uint8_t *data, size_t n, int tx, int ty, P &painter, DrawCount &count) {
+  double cx, cy; worldPx(v.lat, v.lon, v.zoom, cx, cy);
+  double tile = 256.0 * (double)(1 << (v.zoom - v.dataZoom()));
+  double a = -v.headingDeg * 3.14159265358979323846 / 180.0; float c = (float)cos(a), s = (float)sin(a);
+  float midX = v.x0 + v.w / 2.0f, midY = v.y0 + v.h / 2.0f;
+  float ox = (float)(tx * tile - cx), oy = (float)(ty * tile - cy);
+  forEachLayer(data, n, [&](const Layer &L) {
+    if (!L.name.is("water")) return;
+    float k = (float)(tile / L.extent), lim = (float)L.extent;
+    static std::vector<float> xy; static std::vector<int> ends;
+    for (const Slice &fs : L.features) {
+      Feature ft = feature(fs); if (ft.type != 3) continue;
+      double num = 0; Slice kind; if (property(L, ft, "kind", num, kind) && !baseAreaShown(kind, v.zoom)) continue;
+      xy.clear(); ends.clear(); int ringStart = 0;
+      auto ring = [&]() { int n2 = (int)xy.size() / 2; if (n2 - ringStart >= 3) { ends.push_back(n2); ringStart = n2; } else xy.resize(2 * ringStart); };
+      // areas reach a little past their tile (the buffer): cut to the tile, so neighbours do not paint over each other's edges
+      auto add = [&](int32_t x, int32_t y) { float fx = std::min(lim, std::max(0.0f, (float)x)), fy = std::min(lim, std::max(0.0f, (float)y));
+        float dx = ox + fx * k, dy = oy + fy * k; xy.push_back(midX + dx * c - dy * s); xy.push_back(midY + dx * s + dy * c); count.points++; };
+      forEachPoint(ft, add, add, ring);
+      count.features++;
+      fillRings(xy, ends, v.x0, v.y0, v.x0 + v.w, v.y0 + v.h, [&](int xa, int xb, int y) { painter.span(xa, xb, y, BASE_WATER_RGB); });
+    }
+  }, "water");
 }
 }  // namespace vt
