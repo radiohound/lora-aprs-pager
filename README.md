@@ -67,8 +67,8 @@ placed over a demo map. The other screenshots are real.*
   powered down; the GPS sleeps and wakes now and then for a fix, **adaptively**: every minute while you are moving, and every few minutes once two fixes in a row
   show you have not moved (or it cannot see the sky). Both times, and an off switch, are in the phone setup ("Battery, screen off"). With **motion wake** (off by default, a checkbox in the phone setup) the motion sensor cuts the long GPS sleep short when you start moving
   (tested walking, not yet driving). A beacon sent while
-  the screen is off uses the last fix, so it can be a little old. Measured on one pager with a power analyser: it **sleeps at about 19 mA** (keyboard connected) with the screen off and the radio receiving (about 65 mA before the power work, read from the fuel gauge); GPS searches add to that (see [Battery life](#battery-life)). Two options, off by default and still being tested, reduce it further. USB disables
-  the sleep, so the serial port stays up.
+  the screen is off uses the last fix, so it can be a little old. See [Battery life](#battery-life). USB disables the sleep, so the serial
+  port stays up.
 - **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
@@ -174,41 +174,19 @@ This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) at up to 22
 
 ### Battery life
 
-**Estimates** for the 1500 mAh cell with the pager **still, screen off, listening, and a beacon every 10 minutes** (SF12). The currents were
-measured on one pager with a power analyser; the days are calculated from them. A full run down of the battery has not been timed.
-
-| Settings | Sleep current, keyboard connected | Average, GPS searching 6% of the time | Days | Average, searching 20% | Days |
-|---|---|---|---|---|---|
-| Before the power work (fuel gauge) | | about 65 mA | about 1 | | |
-| Default settings | 19.1 mA | about 21.5 mA | **2.5 to 2.9** | about 25.5 mA | 2.1 to 2.4 |
-| Default, plus the two extra options below | **10.5 mA** | about 13 mA | **4.1 to 4.8** | about 16.5 mA | 3.2 to 3.8 |
-
-**Both of those rows have the built-in power savings**, which need no setting up: the processor light-sleeps between events (and runs at 80 MHz
-rather than 240 when idle), the display panel is put to sleep, the SD card is switched off with its lines released, the GPS sleeps between
-searches on a schedule that stretches while the pager is still, the haptic driver is off between buzzes, and the NFC chip is never powered.
-Together with fixing leaks, this is what took the pager from about 65 mA to the default figure. One exception: the default row's reading was
-taken before the haptic change, so that figure does not include it. Otherwise the second row's settings differ only by the two extra options.
-
-"Days" runs from 85% of the rated capacity to all of it. **How often the GPS searches, and for how long, depends on reception.** About 6% is what
-a 13 hour battery run by a window showed in its last 8 hours; 20% is about what the analyser runs showed.
-
-The two extra options are in the phone setup, **off by default and still being tested**:
-
-| Option | What was measured | Still to check |
+| Screen off, pager still | Sleep current | Battery life |
 |---|---|---|
-| Switch GPS power off between searches | sleep 11.9 mA instead of 19.5 (both with the keyboard disconnected) | moving, without motion wake |
-| Slower processor (40 MHz) while the screen is off | GPS searches about 38 mA instead of 51 | moving, more places and reception |
+| **Default settings** | 19.1 mA | **about 2.5 to 3 days** |
+| **With the two extra options** | 10.5 mA | **about 4 to 5 days** |
 
-The table's sleep currents are the normal firmware's readings (19.5 and 10.9 mA, taken with the keyboard disconnected) less the **0.39 mA**
-the pager drew less with the keyboard connected, measured both ways with the same test build (11.37 and 10.98 mA). The 10.9 mA reading had both
-options on, and the haptic driver off between buzzes (the firmware now always does that; it was not part of the 19.5 mA reading). In the 13 hour battery run with both on there were no restarts or crashes and 95% of GPS searches got a fix. Moving, using the screen,
-messages, weak reception, cold and battery age all shorten these times. The firmware does not use the motion sensor's gyroscope; keeping it on
-would add about 1.5 mA (measured, see the power notes). With the screen on the pager draws about 70 mA dimmed and 96 mA bright
-(read during start-up).
+Estimates for the 1500 mAh battery with a beacon every 10 minutes; a full run down has not been timed. Weak GPS reception shortens them to about
+2 to 2.5 days (default) or 3 to 4 days (extra options). Using the screen (about 70 to 96 mA), moving, messages and cold shorten them too.
 
-To save power now: let the screen time out (shorter is better), keep USB unplugged, lower the brightness, beacon less often, and use
-**Power off** (Backspace) when it will not be used for days. What was measured and how, including leaks that cost about 40 mA and how to avoid
-them in other firmware for this board, is in [docs/low-power.md](docs/low-power.md).
+The two extra options are on the phone setup page, **off by default and still being tested** (not yet tried while moving):
+**Switch GPS power off between searches** and **Slower processor (40 MHz) while the screen is off**. All the other power savings are built in.
+
+*Currents are from a power analyser on one pager, adjusted by 0.39 mA for the connected keyboard. The details, and one limit of the default
+figure, are in the [power notes](docs/low-power.md#what-we-ended-up-with).*
 
 ## Hardware
 

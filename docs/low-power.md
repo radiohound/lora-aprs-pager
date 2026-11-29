@@ -1,59 +1,92 @@
 # Low power on the LilyGO T-LoRa Pager
 
 What we measured and learned about where this device spends its battery, what we changed because of it, and what did not work.
-Everything here was measured on one pager (SX1262, 433 MHz, 1500 mAh cell) with the firmware in this repository. **The power analyser
-figures (from 2026-11-25) are precise measurements:** repeats of the same state within one automatic test mostly agreed within about 0.1 mA.
-Only the earlier fuel gauge readings are rough, good to about 3 mA; they are marked "gauge" or described as such (see "How we measured").
+**Start with "What we ended up with".** How to save energy comes next. Everything after that is the detail behind it: every test, including the
+ones that found nothing, and earlier results kept as history.
 
-## The short version
+## What we ended up with
 
-**Now, measured with a power analyser (2026-11-26 and 27):** with the screen off and the radio receiving, the pager sleeps at about **19.5 mA** with the
-normal settings, and about **11.9 mA** with the GPS supply switched off between searches (a new option, off by default, still being tested).
-With that option, the 40 MHz option and the haptic driver disabled between buzzes, it sleeps at about **10.9 mA** (estimated average
-about 13 mA with the pager still by a window). GPS searches add to this. **Before any power-saving changes** it used about **65 mA** (fuel gauge), roughly 23 hours on the 1500 mAh cell.
-**We are mostly done looking for ways to reduce power.** Estimated battery life is below; the measurements are in
-"Power analyser measurements" near the end, including what is still unexplained (about 4.6 to 4.8 mA) and what the gyroscope would cost
-(about 1.5 mA; the firmware does not use it).
+Screen off, radio receiving, pager still, 1500 mAh battery, a beacon every 10 minutes:
 
-These are the main things that were drawing power in that 65 mA starting point, and what stopping each one saved in our experiments. Much of
-it was not the processor, the GPS or the radio doing their jobs:
-
-| What | Saves about | How |
+| | Sleep current | Battery life (estimate) |
 |---|---|---|
-| Processor in **light sleep** between events | 22 mA | stop the CPU; wake on radio, key, knob, the motion sensor or a 1 s timer (not on GPS data, see below) |
-| **SD card** chip-select floated while its supply is off | 14 mA *against the leaking state* | not a saving against a card left powered: that is about 0.4 mA, see "Power analyser measurements" |
-| **Display panel** put to sleep (not just the backlight) | 13 mA | panel sleep command |
-| **GPS** unpowered *and its serial pins floated* | 28 mA | measured, but the firmware uses GPS backup mode instead (below) |
-| Radio in standby instead of receiving | 6 mA | not used: receiving is the job |
+| Before any power work | about 65 mA all the time (fuel gauge) | about 1 day |
+| **Default settings** | **19.1 mA** | **about 2.5 to 3 days** |
+| **With the two extra options** | **10.5 mA** | **about 4 to 5 days** |
 
-The pieces add up: 47 mA (light sleep, GPS off, SD off) - 14 (SD chip-select) - 28 (GPS pins) = about 5-6 mA, which is what we
-measured with the radio in standby. With the radio receiving that is about 12 mA.
+With weak GPS reception (searching about 20% of the time instead of 6%) expect about 2 to 2.5 days, or 3 to 4 days with the extra options. With
+the screen on the pager draws about 96 mA bright and 71 mA dimmed (read during start-up). We are **mostly done** looking for further savings.
 
-What the firmware does today while the screen is off: light sleep, SD rail off with the chip-select floated, panel sleep, and the GPS
-asleep between searches (its backup mode, or with the new option its supply off), searching on an adaptive interval (a minute at first,
-then 5 minutes while the pager sits still). An earlier build (2026-11-24) read **14 mA** on the fuel gauge with the pager still.
+**Built in (nothing to set up):** light sleep between events; a slower processor when idle (80 MHz instead of 240); the display panel put to
+sleep; the SD card switched off, without leaking into it; the GPS asleep between searches, longer while the pager is still; the haptic driver
+off between buzzes; the NFC chip never powered.
 
-### Estimated battery life (1500 mAh)
+**The two extra options** (phone setup page; off by default, still being tested, not yet tried while moving):
 
-Estimates for planning, **not measured battery life**. Each day is 24 hours with auto-beacon on; outside the 8 hours named, the pager is still
-with the screen off. "Searching" is the share of the time the GPS is searching with the pager still: about 5% in most runs, but about 20% in
-the power analyser runs.
+| Option | What it did |
+|---|---|
+| Switch GPS power off between searches | sleep 11.9 mA instead of 19.5 (keyboard disconnected) |
+| Slower processor (40 MHz) while the screen is off | GPS searches about 38 mA instead of 51 |
 
-| Use | Current assumed | Days at full rated capacity | Days if 85% of it is usable |
-|---|---|---|---|
-| Still, screen off, normal settings, searching 5% | 22 mA | about 2.9 | about 2.4 |
-| Still, screen off, GPS supply off, searching 5% | 14.5 mA | about 4.3 | about 3.7 |
-| Still, screen off, GPS supply off, searching 20% (as in the analyser run) | 20.5 mA | about 3.0 | about 2.6 |
-| Still, screen off, GPS supply off + 40 MHz + haptic change, searching 6% (as in the 13 hour battery run) | 13 mA | about 4.7 | about 4.0 |
-| Still, screen off, GPS supply off + 40 MHz + haptic change, searching 20% | 17 mA | about 3.7 | about 3.1 |
-| Moving 8 hours a day, screen off, normal settings | 28 mA in those hours (estimate) | about 2.7 | about 2.3 |
-| Still, screen on 8 hours a day, normal settings | 71 mA dimmed to 96 mA bright | about 1.4 to 1.7 | about 1.2 to 1.4 |
+**What is left:** receiving takes 6.1 mA. About 4.6 mA of the sleep current has not been traced.
 
-The "still" rows include a beacon every 10 minutes at SF12 (about 2.6 s of transmitting, about 0.5 mA on average). Neither option has been tested while moving, so there is no moving estimate for them. The first three rows were worked out before the haptic
-change. The 13 hour battery run did not measure current: its rows combine how much it searched with the analyser's currents. For comparison, 65 mA all day was about 23 hours.
-The "moving" figure is for driving with a beacon about every 68 s: about 19 mA outside searches, about 5 mA for searches (13% of the time in a
-drive log) and about 5 mA for transmitting. The screen-on figures were read during start-up, depend on the brightness, and leave out beacons.
-Cold, battery age, weak GPS reception, messages and busy use all change these figures.
+**About these figures.** Everything was measured on one pager (SX1262, 433 MHz) with the firmware in this repository. The power analyser
+measurements are precise: repeats of the same state within one automatic test mostly agreed within about 0.1 mA. The two sleep currents above
+are the normal firmware's readings with the keyboard disconnected (19.5 and 10.9 mA) less the 0.39 mA the pager drew less with it connected
+(measured both ways with one test build; the normal firmware itself has not been measured with the keyboard). The default reading was taken
+before the haptic driver was switched off between buzzes, so it does not include that saving. The battery lives are calculated, not timed.
+Older fuel gauge readings are rough, good to about 3 mA, and are marked as gauge readings.
+
+## How to save energy
+
+### If you use the pager
+
+What follows is measured where a number is given. Where there is none, the advice is reasonable but we did not measure it.
+
+* **Let the screen go off.** On the power analyser the screen on read about 96 mA bright and 71 mA dimmed (during start-up);
+  with it off the pager sleeps at about 19.1 mA with the default settings, plus GPS searches.
+  The screen timeouts are on the phone setup page (Enter key, "Pager" card): the screen dims after one minute and goes off after five by
+  default. A shorter "off" time is the single cheapest saving. Any key or knob turn wakes it at once; there is no lock screen.
+* **Keep USB unplugged when you want to know the real current.** On USB the charger supplies everything, so the pager does not use
+  light sleep (the serial port would disappear). Battery life figures only apply on battery.
+* **Turn the brightness down.** The backlight is a large part of the screen-on current. (Not measured separately.)
+* **Beacon less often.** Each beacon is a transmission and wakes the GPS. The moving and standing-still intervals and the distance
+  that counts as "moved" are on the setup page. Longer intervals cost less. (Not measured separately.)
+* **Lower the transmit power** if your contacts hear you well. The setup page has a power setting. (Not measured separately.)
+* **Switch auto-beacon off** if you only want to listen: Backspace menu, "Auto-beacon". The pager still receives, and the GPS still wakes
+  on its usual schedule while the screen is off.
+* **Power off** (Backspace menu) when you will not use it for days. The pager refuses to power off while USB is connected.
+* **Leave the SD card in.** Reading tiles is cheap; the firmware powers the card down while the screen is off (a saving of only about 0.4 mA).
+  The pager also runs without a card (positions only); what it draws that way has not been measured.
+
+### If you write firmware for this board
+
+The order that mattered, biggest first:
+
+1. **Use light sleep when idle, and do it properly.** Wake on the radio's DIO1 (high), the keyboard interrupt (low), the knob (level
+   opposite to the current one) and a timer of about a second. After waking, undo the wake setup and restore each pin's edge interrupt
+   type. Skip the sleep if DIO1 is already high. Never sleep with USB attached. Verify it with a counter of the time actually spent asleep.
+2. **Power down only what you can power down cleanly.** When you switch a chip's supply off, also stop driving every signal line to it
+   (make the pins inputs). Otherwise the chip lives off the pins and you save nothing, or lose current. Then check the chips that share
+   those lines: on this board the radio needs the SD card's chip-select (see "The SD card also stops the radio"). Check each one with a gauge reading:
+   cutting the SD rail alone saved nothing, cutting the radio rail made things 18 mA worse.
+3. **Put the display panel itself to sleep**, not just the backlight (about 13 mA).
+4. **Do not stream the GPS to a sleeping processor.** The continuous serial data keeps waking it. Put the GPS to sleep and wake it on a
+   schedule. On this board, switching its supply off (backup supply kept, signal pins and reset released) drew 7.7 mA less than its backup
+   mode; that is still being tested (see "GPS"). Cyclic tracking is unreliable without a good sky view.
+5. **Drive the pins you depend on.** `GPS_RST` (expander pin 7) must be set high or the GPS never starts.
+6. **Mind the knob on battery.** Switch its interrupts off during a transmission.
+7. **Measure with the instantaneous gauge register, on battery, and log the time spent asleep.** If the processor is being woken half the
+   time, no other saving will show.
+
+Small or no gain here (power analyser): the amplifier control, keyboard supply and light (keyboard disconnected), and backlight pin (within 0.11 mA). **Keep NFC off**
+(powering it added 20 mA). Disabling the haptic driver saved about 0.5 mA; the firmware now disables it between buzzes.
+
+**Processor speed** also counts while it is awake: 40 MHz instead of 80 saved about 9.5 mA (an option, off by default).
+
+---
+
+# Details and test history
 
 ## At a glance: each part, what it draws, and what we tried
 
@@ -93,52 +126,25 @@ pager's fuel gauge (rougher, about +/- 3 mA). Figures marked "pager" are the who
 Not measured at all: what drawing the close-up maps adds while the screen is on, and what brightness, transmit power or beacon interval
 change on their own.
 
-## How to save energy
+## The first big savings (earlier work, fuel gauge)
 
-### If you use the pager
+These are the main things that were drawing power in that 65 mA starting point, and what stopping each one saved in our experiments. Much of
+it was not the processor, the GPS or the radio doing their jobs:
 
-What follows is measured where a number is given. Where there is none, the advice is reasonable but we did not measure it.
+| What | Saves about | How |
+|---|---|---|
+| Processor in **light sleep** between events | 22 mA | stop the CPU; wake on radio, key, knob, the motion sensor or a 1 s timer (not on GPS data, see below) |
+| **SD card** chip-select floated while its supply is off | 14 mA *against the leaking state* | not a saving against a card left powered: that is about 0.4 mA, see "Power analyser measurements" |
+| **Display panel** put to sleep (not just the backlight) | 13 mA | panel sleep command |
+| **GPS** unpowered *and its serial pins floated* | 28 mA | measured, but the firmware uses GPS backup mode instead (below) |
+| Radio in standby instead of receiving | 6 mA | not used: receiving is the job |
 
-* **Let the screen go off.** On the power analyser the screen on read about 96 mA bright and 71 mA dimmed (during start-up);
-  with it off the pager sleeps at about 19.5 mA, plus GPS searches.
-  The screen timeouts are on the phone setup page (Enter key, "Pager" card): the screen dims after one minute and goes off after five by
-  default. A shorter "off" time is the single cheapest saving. Any key or knob turn wakes it at once; there is no lock screen.
-* **Keep USB unplugged when you want to know the real current.** On USB the charger supplies everything, so the pager does not use
-  light sleep (the serial port would disappear). Battery life figures only apply on battery.
-* **Turn the brightness down.** The backlight is a large part of the screen-on current. (Not measured separately.)
-* **Beacon less often.** Each beacon is a transmission and wakes the GPS. The moving and standing-still intervals and the distance
-  that counts as "moved" are on the setup page. Longer intervals cost less. (Not measured separately.)
-* **Lower the transmit power** if your contacts hear you well. The setup page has a power setting. (Not measured separately.)
-* **Switch auto-beacon off** if you only want to listen: Backspace menu, "Auto-beacon". The pager still receives, and the GPS still wakes
-  on its usual schedule while the screen is off.
-* **Power off** (Backspace menu) when you will not use it for days. The pager refuses to power off while USB is connected.
-* **Leave the SD card in.** Reading tiles is cheap; the firmware powers the card down while the screen is off (a saving of only about 0.4 mA).
-  The pager also runs without a card (positions only); what it draws that way has not been measured.
+The pieces add up: 47 mA (light sleep, GPS off, SD off) - 14 (SD chip-select) - 28 (GPS pins) = about 5-6 mA, which is what we
+measured with the radio in standby. With the radio receiving that is about 12 mA.
 
-### If you write firmware for this board
-
-The order that mattered, biggest first:
-
-1. **Use light sleep when idle, and do it properly.** Wake on the radio's DIO1 (high), the keyboard interrupt (low), the knob (level
-   opposite to the current one) and a timer of about a second. After waking, undo the wake setup and restore each pin's edge interrupt
-   type. Skip the sleep if DIO1 is already high. Never sleep with USB attached. Verify it with a counter of the time actually spent asleep.
-2. **Power down only what you can power down cleanly.** When you switch a chip's supply off, also stop driving every signal line to it
-   (make the pins inputs). Otherwise the chip lives off the pins and you save nothing, or lose current. Then check the chips that share
-   those lines: on this board the radio needs the SD card's chip-select (see "The SD card also stops the radio"). Check each one with a gauge reading:
-   cutting the SD rail alone saved nothing, cutting the radio rail made things 18 mA worse.
-3. **Put the display panel itself to sleep**, not just the backlight (about 13 mA).
-4. **Do not stream the GPS to a sleeping processor.** The continuous serial data keeps waking it. Put the GPS to sleep and wake it on a
-   schedule. On this board, switching its supply off (backup supply kept, signal pins and reset released) drew 7.7 mA less than its backup
-   mode; that is still being tested (see "GPS"). Cyclic tracking is unreliable without a good sky view.
-5. **Drive the pins you depend on.** `GPS_RST` (expander pin 7) must be set high or the GPS never starts.
-6. **Mind the knob on battery.** Switch its interrupts off during a transmission.
-7. **Measure with the instantaneous gauge register, on battery, and log the time spent asleep.** If the processor is being woken half the
-   time, no other saving will show.
-
-Small or no gain here (power analyser): the amplifier control, keyboard supply and light (keyboard disconnected), and backlight pin (within 0.11 mA). **Keep NFC off**
-(powering it added 20 mA). Disabling the haptic driver saved about 0.5 mA; the firmware now disables it between buzzes.
-
-**Processor speed** also counts while it is awake: 40 MHz instead of 80 saved about 9.5 mA (an option, off by default).
+What the firmware does today while the screen is off: light sleep, SD rail off with the chip-select floated, panel sleep, and the GPS
+asleep between searches (its backup mode, or with the new option its supply off), searching on an adaptive interval (a minute at first,
+then 5 minutes while the pager sits still). An earlier build (2026-11-24) read **14 mA** on the fuel gauge with the pager still.
 
 ## How we measured
 
