@@ -9,6 +9,10 @@
 #include "../fixhold.h"
 #include "../batterywarn.h"
 #include "speaker.h"
+#include "../msgsounds.h"
+// "You've got packet!": 16 kHz 16 bit samples built into the firmware
+extern const uint8_t voiceStart[] asm("_binary_src_voice_packet_pcm_start");
+extern const uint8_t voiceEnd[] asm("_binary_src_voice_packet_pcm_end");
 static const int LORA_SF = 12; static const float LORA_BW_KHZ = 125.0f;   // the channel: LoRa APRS 433.775 MHz, SF12, 125 kHz, 8-symbol preamble
 static void rxApply();
 #include <SPI.h>
@@ -178,6 +182,7 @@ static FixHold myFix;                      // my own marker through the short lo
 static bool txOnAir = false;                // we are transmitting now (the antenna icon is red)
 static int batBoxLevel = 0; static uint32_t batBoxUntil = 0;   // the low battery box over the screen
 static BatteryOff batOff;                   // the countdown to the switch-off
+static int msgSoundDue = 0;                 // a message sound waiting to be played (msgsounds.h)
 
 // Demo data for screenshots (test hook D<lat>,<lon>): simulated stations around a place, with obviously fake call signs.
 // The pager acts as if it were at that place and sends nothing at all until it is restarted.
@@ -1073,7 +1078,7 @@ static void saveSettings(const PagerSettings &x) {
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
   p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment);
   p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
-  p.putString("batsnd", x.batSound ? "1" : "0");
+  p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("mapterr", x.terrainLight ? "1" : "0"); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
@@ -1463,7 +1468,9 @@ static void handleSave() {
   PagerSettings n; std::string err;
   bool ok = settingsParse([&](const char *k, std::string &v) { if (!web.hasArg(k)) return false; v = web.arg(k).c_str(); return true; }, n, err);
   if (!ok) { webReply(400, "application/json", String("{\"ok\":false,\"error\":\"") + settingsJsonEscape(err.c_str()).c_str() + "\"}"); return; }
+  bool newSound = n.msgSound != S.msgSound;
   S = n; saveSettings(S); applySettings(); savedAt = millis();
+  if (newSound) msgSoundDue = S.msgSound;                   // chosen on the phone: hear it
   webReply(200, "application/json", "{\"ok\":true}");
 }
 static void startSetup() {
@@ -1711,6 +1718,16 @@ static void powerOff() {
 }
 // ---- Low battery (batterywarn.h): a sound, a buzz and a message at "low" and "very low"; at "empty" a last warning, then a clean power off.
 static BatteryWatch batWatch;
+// The sound for a received message (the setting "msgSound"). It is asked for here and played on the next pass of the loop, so the message
+// is on the screen first.
+static void msgSoundTick() {
+  if (!msgSoundDue) return;
+  int k = msgSoundDue; msgSoundDue = 0;
+  if (getCpuFrequencyMhz() < 80) cpuSet(80);                // the sound clock needs it; screenTick lowers the speed again
+  if (k == MSND_VOICE) spkPlaySamples(xp, (const int16_t *)voiceStart, (size_t)(voiceEnd - voiceStart) / 2);
+  else { std::vector<int16_t> s; if (makeMsgSound(k, SPK_PEAK, s)) spkPlaySamples(xp, s.data(), s.size()); }
+  esp_task_wdt_reset();
+}
 static bool screenTouch();
 static void batteryBox(int level) {
   batBoxLevel = level; batBoxUntil = millis() + BAT_BOX_MS; dirty = true; ui.dirty = true;
@@ -1997,6 +2014,9 @@ void loop() {
           else if (cmd[1] == '3') { for (const VmTimes *t : {&vmT, &vmWorstT}) Serial.printf("%s ms: total %u | opening files %u (%u) | reading card %u (%u reads, %u KB) | unpacking %u | terrain pictures %u (%u) | turning terrain %u | names %u | lines and the rest %u\n",
                                         t == &vmT ? "LAST" : "LONGEST", (unsigned)(t->total / 1000), (unsigned)(t->open / 1000), t->files, (unsigned)(t->read / 1000), t->reads, (unsigned)(t->kb / 1024), (unsigned)(t->unpack / 1000), (unsigned)(t->jpeg / 1000), t->pics, (unsigned)(t->relief / 1000), (unsigned)(t->names / 1000), (unsigned)(t->lines / 1000)); }
           else lastActivity = millis() - 3600000UL; }
+        else if (cmd[0] == 'N') {   // test: N1..N4 = play that message sound now (not saved); N0 = print what has been played
+          if (cmd[1] >= '1' && cmd[1] <= '4') msgSoundDue = cmd[1] - '0';
+          Serial.printf("message sound setting %d (%s); sounds played %lu, failed %lu\n", S.msgSound, msgSoundName(S.msgSound), (unsigned long)spkPlays, (unsigned long)spkFails); }
         else if (cmd[0] == 'W') {   // test: W1, W2, W3 = give that low battery warning now (nothing is switched off); W0 = print what the watch sees
           if (cmd[1] >= '1' && cmd[1] <= '3') batteryWarn(cmd[1] - '0');
           Serial.printf("battery watch: %d mV, %d%%, told %u; sounds played %lu, failed %lu\n", batMv, batPct, batWatch.told, (unsigned long)spkPlays, (unsigned long)spkFails); }
@@ -2125,7 +2145,7 @@ void loop() {
       else if (f.length() > 12 && (uint8_t)f[0] == 0x3C && (uint8_t)f[1] == 0xFF && (uint8_t)f[2] == 0x01) {
         msg::Parsed pm = msg::parse(f.c_str() + 3, f.length() - 3);
         msg::Event ev = M.onRx(pm, millis(), epochNow(), (int)radio->getRSSI(), (int)lroundf(radio->getSNR() * 4.0f));
-        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); ui.onIncoming(pm.from); if (!ui.active()) { static char note[40]; snprintf(note, sizeof note, "Message from %s", pm.from); say(note); } dirty = true; }
+        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; ui.onIncoming(pm.from); if (!ui.active()) { static char note[40]; snprintf(note, sizeof note, "Message from %s", pm.from); say(note); } dirty = true; }
         else if (ev == msg::EV_ACKED) { haptic.play(H_ACK); ui.dirty = true; }
         else if (ev == msg::EV_REJECTED) { haptic.play(H_ERROR); ui.dirty = true; }
       }
@@ -2133,6 +2153,7 @@ void loop() {
     rxApply();
   }
 
+  msgSoundTick();
   if (setupMode) { setupTick(); return; }   // while the phone setup screen is open, nothing else runs (receiving still does)
 
   pstage(7);

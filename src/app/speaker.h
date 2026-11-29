@@ -31,9 +31,9 @@ static int spkCodecOff() {                                  // LilyGoLib's es831
                                    {0x00, 0x00}, {0x00, 0x1F}, {0x01, 0x30}, {0x01, 0x00}, {0x45, 0x00}, {0x0D, 0xFC}, {0x02, 0x00}};
   return spkWriteAll(SEQ, sizeof SEQ / sizeof SEQ[0]);
 }
-// Plays warning sound `kind` (tones.h). The processor must be at 80 MHz or more (the sound clock needs it). false = something did not answer.
-template <class Expander> static bool spkPlay(Expander &xp, int kind) {
-  int n = 0; const Tone *t = warningTones(kind, n); if (!n) return false;
+// Plays 16 kHz 16 bit mono samples. The processor must be at 80 MHz or more (the sound clock needs it). false = something did not answer.
+template <class Expander> static bool spkPlaySamples(Expander &xp, const int16_t *samples, size_t count) {
+  if (!samples || !count) return false;
   i2s_config_t c = {};
   c.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX); c.sample_rate = TONE_RATE; c.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
   c.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT; c.communication_format = I2S_COMM_FORMAT_STAND_I2S; c.dma_buf_count = 6; c.dma_buf_len = 256;
@@ -45,14 +45,18 @@ template <class Expander> static bool spkPlay(Expander &xp, int kind) {
     delay(5);
     ok = spkCodecOn() == 0;
     xp.output(XP_AMP_EN, HIGH); delay(30);
-    static std::vector<int16_t> mono, both;
-    for (int i = -1; ok && i <= n; i++) {                       // a little silence before and after, so nothing is cut off
-      mono.clear(); const Tone quiet{0, 60}; makeTone((i < 0 || i == n) ? quiet : t[i], SPK_PEAK, mono);
-      both.clear(); for (int16_t s : mono) { both.push_back(s); both.push_back(s); }
-      size_t done = 0; ok = i2s_write(I2S_NUM_0, both.data(), both.size() * 2, &done, pdMS_TO_TICKS(2000)) == ESP_OK && done == both.size() * 2;
-    }
+    static int16_t both[512];                                   // left and right together, a piece at a time
+    auto send = [&](const int16_t *from, size_t n) {            // from == nullptr: n samples of silence
+      while (ok && n) {
+        size_t k = n < 256 ? n : 256;
+        for (size_t i = 0; i < k; i++) both[2 * i] = both[2 * i + 1] = from ? from[i] : 0;
+        size_t done = 0; ok = i2s_write(I2S_NUM_0, both, k * 4, &done, pdMS_TO_TICKS(2000)) == ESP_OK && done == k * 4;
+        if (from) from += k;
+        n -= k;
+      }
+    };
+    send(nullptr, 960); send(samples, count); send(nullptr, 960);   // a little silence before and after, so nothing is cut off
     delay(120);                                                 // let the last of it out of the buffers
-    mono.clear(); mono.shrink_to_fit(); both.clear(); both.shrink_to_fit();
   }
   xp.output(XP_AMP_EN, LOW); xp.input(XP_AMP_EN);               // back as the application otherwise leaves it: pulled down by the board, off
   spkCodecOff();
@@ -60,4 +64,10 @@ template <class Expander> static bool spkPlay(Expander &xp, int kind) {
   for (int pin : {SPK_MCLK, SPK_BCLK, SPK_WS, SPK_DOUT, SPK_DIN}) pinMode(pin, INPUT);
   if (ok) spkPlays++; else spkFails++;
   return ok;
+}
+// Warning sound `kind` (tones.h).
+template <class Expander> static bool spkPlay(Expander &xp, int kind) {
+  int n = 0; const Tone *t = warningTones(kind, n); if (!n) return false;
+  std::vector<int16_t> s; for (int i = 0; i < n; i++) makeTone(t[i], SPK_PEAK, s);
+  return spkPlaySamples(xp, s.data(), s.size());
 }
