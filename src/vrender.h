@@ -1,0 +1,216 @@
+// Drawing vector tiles as a map, turned so that any direction is at the top. Plain C++: it hands screen points to a "painter" (the pager's
+// screen buffer, or a Mac preview). Lines only so far: no names, no points of interest, no filled areas, no terrain shading.
+// Used by the application at zooms 15 to 17 (src/app/vecmap.h); tested in test/host/test_vrender.cpp.
+#pragma once
+#include <math.h>
+#include <stdio.h>
+#include "vtiles.h"
+#include "vlabels.h"
+
+namespace vt {
+
+struct Style { uint32_t rgb; uint8_t width; uint8_t dash; };                // dash: 0 solid, else dash length in pixels
+
+enum Pass { PASS_CONTOUR, PASS_WATER, PASS_STREAM, PASS_ROAD_CASING, PASS_ROAD_FILL, PASS_TRAIL_CASING, PASS_TRAIL, PASS_COUNT };
+inline const char *passLayer(int pass) {
+  static const char *N[PASS_COUNT] = {"contours", "water", "streams", "roads", "roads", "trails_osm", "trails_osm"};
+  return N[pass];
+}
+inline bool passUsesRoadFile(int pass) { return pass >= PASS_ROAD_CASING; }   // two files: terrain (contours, water, streams) and roads
+
+// ---- What is drawn, and from which zoom. Lower zooms' tiles are already thinned when the maps are built; the zoom 14 tiles hold nearly
+// everything, so for views at 15 to 17 (which use them) the pager chooses. Modelled on terrain-pipeline's rules, a step later for the pager's
+// small, sharp screen. `filter` off = draw everything (to compare).
+// What the rules need to know about a road. A layer lists each tag name once, so their places are looked up once per layer (RoadKeys), and
+// each road's tags are then gone through a single time (roadInfo). Searching them by name for every question was slower than drawing
+// the lines the rules hide.
+struct RoadKeys {
+  int cls = -1, name = -1, rank = -1, surface = -1, tracktype = -1;
+  void find(const Layer &L) {
+    for (size_t i = 0; i < L.keys.size(); i++) { const Slice &k = L.keys[i];
+      if (k.is("class")) cls = (int)i; else if (k.is("name")) name = (int)i; else if (k.is("rank")) rank = (int)i; else if (k.is("surface")) surface = (int)i; else if (k.is("tracktype")) tracktype = (int)i; }
+  }
+};
+struct RoadInfo { bool primary = false, secondary = false, local = false, unpaved = false; int rank = 1; Slice name; };
+inline RoadInfo roadInfo(const Layer &L, const RoadKeys &K, const Feature &ft) {
+  RoadInfo r; const uint8_t *p = ft.tags.p, *end = p + ft.tags.n;
+  while (p < end) {
+    uint64_t k = varint(p, end), v = varint(p, end);
+    int key = (int)k;
+    if (v >= L.values.size() || (key != K.cls && key != K.name && key != K.rank && key != K.surface && key != K.tracktype)) continue;
+    double num; Slice t; if (!value(L, (size_t)v, num, t)) continue;
+    if (key == K.cls) { r.primary = t.is("primary"); r.secondary = t.is("secondary"); r.local = t.is("local"); }
+    else if (key == K.name) r.name = t;
+    else if (key == K.rank) r.rank = (int)num;
+    else if (key == K.tracktype) { if (t.n) r.unpaved = true; }
+    else if (t.n >= 3) {                                                    // surface: only these count as unpaved
+      switch (t.p[0]) { case 'd': if (t.is("dirt")) r.unpaved = true; break; case 'g': if (t.is("gravel") || t.is("ground") || t.is("grass")) r.unpaved = true; break;
+        case 'u': if (t.is("unpaved")) r.unpaved = true; break; case 'c': if (t.is("compacted")) r.unpaved = true; break; case 'f': if (t.is("fine_gravel")) r.unpaved = true; break;
+        case 's': if (t.is("sand")) r.unpaved = true; break; case 'm': if (t.is("mud")) r.unpaved = true; break; case 'e': if (t.is("earth")) r.unpaved = true; break;
+        case 'p': if (t.is("pebblestone")) r.unpaved = true; break; }
+    }
+  }
+  return r;
+}
+// a paved local road with no name: mostly driveways, parking aisles and the like
+inline bool drivewayLike(const RoadInfo &r) { return r.local && !r.name.n && !r.unpaved; }
+
+// Colours and widths close to the raster tiles' (tdtiles.py).
+inline bool styleFor(int pass, int zoom, bool filter, const Layer &L, const Feature &ft, const RoadInfo &road, Style &st) {   // road: for the road passes
+  double num = 0; Slice text;
+  st.dash = 0;
+  if (pass == PASS_CONTOUR) {
+    bool index = property(L, ft, "index", num, text) && (num == 1 || text.is("1"));
+    if (zoom < 14 && !index) return false;
+    st.rgb = index ? 0x8C6A45 : 0xB39D85; st.width = 1; return true;
+  }
+  if (pass == PASS_WATER) { st.rgb = 0x73A6E6; st.width = 2; return true; }
+  if (pass == PASS_STREAM) {
+    int order = 1; if (property(L, ft, "order", num, text)) order = (int)num;
+    if (zoom < 12 && order < 4) return false;
+    if (filter && order < (zoom >= 16 ? 2 : 3)) return false;
+    st.rgb = 0x3373D9; st.width = order >= 4 ? 3 : order >= 3 ? 2 : 1; return true;
+  }
+  if (pass == PASS_TRAIL_CASING) { if (zoom < 12) return false; st.rgb = 0xFAF9F4; st.width = 4; return true; }       // a light edge under the whole trail, for shaded ground
+  if (pass == PASS_TRAIL) { if (zoom < 12) return false; st.rgb = 0xBF1A1A; st.width = 1; st.dash = 4; return true; }
+  bool primary = road.primary, secondary = road.secondary, dirt = !primary && !secondary && road.unpaved;
+  if (filter && zoom < 17 && drivewayLike(road)) return false;
+  uint32_t rgb = 0xFFFFFF; int w = 2;
+  if (primary) { rgb = 0xFFC85A; w = 4; } else if (secondary) { rgb = 0xFFE182; w = 4; } else if (dirt) { rgb = 0xBE9664; w = 1; }
+  if (zoom >= 16 && !dirt) w += 1;
+  if (zoom <= 12 && !primary && !secondary) return false;
+  if (pass == PASS_ROAD_CASING) { if (dirt) return false; st.rgb = (primary || secondary) ? 0x6B5636 : 0xA39A90; st.width = (uint8_t)(w + 2); }   // a light edge on local streets
+  else { st.rgb = rgb; st.width = (uint8_t)w; }
+  return true;
+}
+// The name to write along a road or trail, or false. Main roads and trails from zoom 15, other streets from 16.
+inline bool lineName(int pass, int zoom, const Layer &L, const Feature &ft, const RoadInfo &road, char *out, size_t n, uint8_t &prio) {
+  if (pass != PASS_ROAD_FILL && pass != PASS_TRAIL) return false;
+  Slice t;
+  if (pass == PASS_TRAIL) { double num = 0; if (!property(L, ft, "name", num, t)) return false; } else t = road.name;
+  if (!t.n) return false;
+  int rank = pass == PASS_TRAIL ? 1 : road.rank;
+  if (pass == PASS_TRAIL ? zoom < 15 : zoom < (rank >= 2 ? 15 : 16)) return false;       // not at this zoom: do not even copy the name
+  char full[64]; asciiName(full, sizeof full, (const char *)t.p, t.n);
+  if (numberOnlyName(full)) return false;
+  abbreviateStreet(full);
+  shortName(out, n, full);
+  prio = (uint8_t)(pass == PASS_TRAIL ? 50 : 44 + 4 * rank);
+  return true;
+}
+
+// ---- points of interest: the zoom each first shows at on the PC map (terrain-pipeline's POI_MIN_ZOOM) and which wins when two meet ----
+struct PoiRule { const char *kind; uint8_t zoom, prio; };
+inline const PoiRule *poiRule(const Slice &kind) {
+  static const PoiRule R[] = {{"ranger", 11, 86}, {"lighthouse", 11, 60}, {"campground", 12, 88}, {"trailhead", 12, 90}, {"info", 12, 78}, {"spring", 12, 80},
+    {"water", 13, 82}, {"hut", 13, 84}, {"boat_launch", 13, 72}, {"entrance", 13, 74}, {"beach", 13, 60}, {"mine", 13, 49}, {"restroom", 14, 68},
+    {"picnic", 14, 64}, {"shelter", 14, 62}, {"rest_site", 14, 56}, {"shower", 14, 54}, {"parking", 14, 70}, {"museum", 14, 50}, {"monument", 14, 48},
+    {"attraction", 14, 46}, {"viewpoint", 14, 30}, {"ford", 14, 76}, {"guidepost", 15, 44}, {"gate", 15, 75}, {"exhibit", 16, 40}, {"bbq", 16, 38}, {"telephone", 17, 32}};
+  for (const PoiRule &r : R) if (kind.is(r.kind)) return &r;
+  return nullptr;
+}
+// Shown one zoom later than on the PC map: at view zoom z, points whose first zoom is z-1 or lower (the zoom stored in the tile wins over the
+// table). A peak is a cross with its name or height (never an icon).
+inline bool poiCandidate(int zoom, bool filter, const Layer &L, const Feature &ft, char *label, size_t n, uint8_t &prio, uint8_t &kind, uint8_t &badge) {
+  double num = 0; Slice k, t;
+  if (!property(L, ft, "kind", num, k)) return false;
+  bool peak = k.is("peak");
+  badge = 0;
+  if (!peak) { int nb; const Badge *B = badges(nb); for (int i = 1; i < nb; i++) if (k.is(B[i].kind)) badge = (uint8_t)i; if (!badge) return false; }   // no symbol for it: not shown
+  const PoiRule *r = poiRule(k);
+  int first = r ? r->zoom : 13; prio = r ? r->prio : 34;
+  if (property(L, ft, peak ? "xz" : "mz", num, t) && num > 0) first = (int)num;
+  if (peak) prio = (property(L, ft, "prio", num, t) && num > 0 && num < 100) ? (uint8_t)num : 55;
+  if (first >= 17) prio = 20;
+  if (filter && first > zoom - 1) return false;
+  kind = peak ? LB_PEAK : LB_POINT;
+  label[0] = 0;
+  int nb; if ((peak || badges(nb)[badge].named) && property(L, ft, "name", num, t) && t.n) { char full[64]; asciiName(full, sizeof full, (const char *)t.p, t.n); shortName(label, n, full); }
+  if (peak && !label[0] && property(L, ft, "elev_m", num, t) && num > 0) snprintf(label, n, "%d'", (int)lround(num * 3.28084));
+  return true;
+}
+
+struct View {
+  double lat, lon; int zoom; double headingDeg;        // the direction at the top of the screen (0 = north up)
+  int x0, y0, w, h;                                    // the part of the screen to draw in; the position is in its middle
+  bool filter;                                         // the zoom rules above (off = draw everything)
+  bool trailCasing = false;                            // a light edge round trails (over terrain)
+  View(double la, double lo, int z, double hd, int ax, int ay, int aw, int ah) : lat(la), lon(lo), zoom(z), headingDeg(hd), x0(ax), y0(ay), w(aw), h(ah), filter(true) {}
+  int dataZoom() const { return zoom > 14 ? 14 : zoom; }
+};
+inline void worldPx(double lat, double lon, int z, double &x, double &y) {
+  double n = 256.0 * (double)(1UL << z), r = lat * 3.14159265358979323846 / 180.0;
+  x = (lon + 180.0) / 360.0 * n; y = (1.0 - log(tan(r) + 1.0 / cos(r)) / 3.14159265358979323846) / 2.0 * n;
+}
+// The data tiles needed: those touching a square, centred on the position, as wide as the screen area's diagonal (nothing is missing when turned).
+inline void tileRange(const View &v, int &tx0, int &ty0, int &tx1, int &ty1) {
+  double cx, cy; worldPx(v.lat, v.lon, v.zoom, cx, cy);
+  double half = sqrt((double)v.w * v.w + (double)v.h * v.h) / 2.0 + 4, tile = 256.0 * (double)(1 << (v.zoom - v.dataZoom()));
+  tx0 = (int)floor((cx - half) / tile); tx1 = (int)floor((cx + half) / tile); ty0 = (int)floor((cy - half) / tile); ty1 = (int)floor((cy + half) / tile);
+}
+
+struct DrawCount { unsigned long features = 0, points = 0, segments = 0; };
+// Draws one pass of one data tile. P needs segment(x0, y0, x1, y1, style), with points in screen coordinates.
+// `layer`: read another layer than the pass's usual one (the agency trails file calls its layer "trails").
+template <class P> inline void drawPass(const View &v, int pass, const uint8_t *data, size_t n, int tx, int ty, P &painter, DrawCount &count, std::vector<Candidate> *names = nullptr, const char *layer = nullptr) {
+  double cx, cy; worldPx(v.lat, v.lon, v.zoom, cx, cy);
+  double tile = 256.0 * (double)(1 << (v.zoom - v.dataZoom()));
+  double a = -v.headingDeg * 3.14159265358979323846 / 180.0; float c = (float)cos(a), s = (float)sin(a);
+  float midX = v.x0 + v.w / 2.0f, midY = v.y0 + v.h / 2.0f;
+  float ox = (float)(tx * tile - cx), oy = (float)(ty * tile - cy);              // the tile's corner, seen from the position
+  float minX = (float)v.x0 - 8, maxX = (float)(v.x0 + v.w) + 8, minY = (float)v.y0 - 8, maxY = (float)(v.y0 + v.h) + 8;
+  if (pass == PASS_TRAIL_CASING && !v.trailCasing) return;
+  const char *want = layer ? layer : passLayer(pass);
+  forEachLayer(data, n, [&](const Layer &L) {
+    if (!L.name.is(want)) return;
+    float k = (float)(tile / L.extent);
+    bool roads = pass == PASS_ROAD_CASING || pass == PASS_ROAD_FILL; RoadKeys keys; if (roads) keys.find(L);
+    for (const Slice &fs : L.features) {
+      Feature ft = feature(fs);
+      if (ft.type == 1) continue;
+      Style st; RoadInfo road; if (roads) road = roadInfo(L, keys, ft);
+      if (!styleFor(pass, v.zoom, v.filter, L, ft, road, st)) continue;
+      count.features++;
+      char label[28]; uint8_t prio = 0; bool wantName = names && lineName(pass, v.zoom, L, ft, road, label, sizeof label, prio);
+      static std::vector<Run> runs; runs.clear();
+      Stretch run; if (wantName) run.all = &runs;                              // the straight stretches in sight: where the name can go
+      float px = 0, py = 0, sx = 0, sy = 0; bool have = false;
+      auto place = [&](int32_t x, int32_t y, float &X, float &Y) { float dx = ox + x * k, dy = oy + y * k; X = midX + dx * c - dy * s; Y = midY + dx * s + dy * c; };
+      auto seg = [&](float X0, float Y0, float X1, float Y1) {
+        if ((X0 < minX && X1 < minX) || (X0 > maxX && X1 > maxX) || (Y0 < minY && Y1 < minY) || (Y0 > maxY && Y1 > maxY)) return;
+        count.segments++; painter.segment(X0, Y0, X1, Y1, st);
+        if (wantName) { float a0 = X0, b0 = Y0, a1 = X1, b1 = Y1; if (clipSegment(a0, b0, a1, b1, (float)v.x0, (float)v.y0, (float)(v.x0 + v.w), (float)(v.y0 + v.h))) {
+          run.add(a0, b0, a1, b1); } }
+      };
+      forEachPoint(ft,
+        [&](int32_t x, int32_t y) { count.points++; place(x, y, px, py); sx = px; sy = py; have = true; },
+        [&](int32_t x, int32_t y) { count.points++; float X, Y; place(x, y, X, Y); if (have) seg(px, py, X, Y); px = X; py = Y; have = true; },
+        [&] { if (have) seg(px, py, sx, sy); });
+      if (wantName) { run.flush(); for (Run &r : runs) { r.x0 -= v.x0; r.x1 -= v.x0; r.y0 -= v.y0; r.y1 -= v.y0; } addRuns(*names, label, runs, prio, pass == PASS_TRAIL ? LB_TRAIL : LB_ROAD); }
+    }
+  }, want);
+}
+// The points of interest of one tile of the roads file, as candidates (screen positions relative to the drawing area).
+inline void collectPoints(const View &v, const uint8_t *data, size_t n, int tx, int ty, std::vector<Candidate> &names) {
+  double cx, cy; worldPx(v.lat, v.lon, v.zoom, cx, cy);
+  double tile = 256.0 * (double)(1 << (v.zoom - v.dataZoom()));
+  double a = -v.headingDeg * 3.14159265358979323846 / 180.0; float c = (float)cos(a), s = (float)sin(a);
+  float ox = (float)(tx * tile - cx), oy = (float)(ty * tile - cy);
+  forEachLayer(data, n, [&](const Layer &L) {
+    if (!L.name.is("poi")) return;
+    float k = (float)(tile / L.extent);
+    for (const Slice &fs : L.features) {
+      Feature ft = feature(fs);
+      if (ft.type != 1) continue;
+      float X = 0, Y = 0; bool have = false;
+      forEachPoint(ft, [&](int32_t x, int32_t y) { float dx = ox + x * k, dy = oy + y * k; X = v.w / 2.0f + dx * c - dy * s; Y = v.h / 2.0f + dx * s + dy * c; have = true; }, [](int32_t, int32_t) {}, [] {});
+      if (!have || X < 0 || Y < 0 || X >= v.w || Y >= v.h) continue;
+      char label[28]; uint8_t prio = 0, kind = 0, badge = 0;
+      if (!poiCandidate(v.zoom, v.filter, L, ft, label, sizeof label, prio, kind, badge)) continue;
+      if (!label[0]) { snprintf(label, sizeof label, " "); }
+      // two points with the same name (two "Parking") each keep their marker: they are only merged when they are the same spot
+      Candidate q; snprintf(q.text, sizeof q.text, "%s", label); q.x = X; q.y = Y; q.len = 0; q.prio = prio; q.kind = kind; q.angle = 0; q.badge = badge; names.push_back(std::move(q));
+    }
+  }, "poi");
+}
+}  // namespace vt
