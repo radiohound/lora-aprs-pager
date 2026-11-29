@@ -15,14 +15,25 @@ the top (heading-up), and a GPS screen shows the satellites in the sky and their
 
 *Illustration: a photo of the pager with a demo screen (simulated stations) and status icons placed into it, including the unread-message envelope.*
 
-*The screenshots with stations and with the full list show **demo data**: simulated stations (`N0DEMO-1` to `-8`) around the summit of Mount Diablo, produced by the
+*The screenshots with stations and with the full list show **demo data**: simulated stations (`N0DEMO-1` to `-8`) in South San Francisco and at Henry Coe State Park, produced by the
 firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
-were replaced with sample values (the summit of Mount Diablo); the rest of it is a real reading. The other screenshots are real.*
+were replaced with sample values (the summit of Mount Diablo); the rest of it is a real reading. In the map credits picture the credits window was
+placed over a demo map. The other screenshots are real.*
 
 ## What it does
 
 - **Map.** Reads the standard `<z>/<x>/<y>.png|jpg` raster tile layout from the SD card (the same layout the T-Deck LoRa APRS
   firmware uses, so one card works in both). Knob to pan and zoom, GPS position, centre on me. Decoded tiles are cached in PSRAM.
+- **Close-up vector maps, zooms 15 to 17 (new).** With vector files on the card, zooming past 14 shows roads, trails, points of interest,
+  streams and water drawn by the pager itself, with street and trail names written along their lines (and kept upright as the map turns),
+  abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**
+  or **Light**, and an optional **trail outline** (Menu, **Map options**, or the phone page). Without terrain, contour lines are drawn.
+  Without vector files the map stops at 14, as before. There are no ready-made downloads yet: the format, and how to put files on a card, are
+  in [docs/map-files.md](docs/map-files.md). Measured on one pager: a new view takes about 0.7 to 1.4 s, redrawing one already loaded about
+  0.14 s in hills and 0.3 to 0.5 s in a dense city. Tried on a drive.
+- **Map credits.** At start-up a small window over the map scrolls through the `credits.txt` files that come with the maps. It closes once all of
+  it has been in view (5 s at least) and there is a GPS position, after 60 s at most, or at any key or the knob; the credits are also in Help,
+  page 4.
 - **Heard stations.** Decodes LoRa APRS position packets (plain and compressed positions, objects), draws each station with its
   APRS symbol (24 px, including overlay letters), and keeps a list. Icons that would overlap are fanned out with a line to the true
   position, and the labels are stacked so none covers another. Your own symbol and call sign are drawn too.
@@ -30,7 +41,7 @@ were replaced with sample values (the summit of Mount Diablo); the rest of it is
   station, how long ago it was heard, how many packets, whether it came directly or through a digipeater (and which), the path, RSSI and
   SNR, position, distance and bearing from you, its comment, and the complete packet text.
 - **Status icons** down the right edge of the map, under the battery: GPS fix (green) or not (grey); the antenna, green with auto-beacon on and
-  grey with it off, **red** while transmitting and **purple** for 2 s after a packet is received; what the knob does (for 5 s after a press);
+  grey with it off, **red** while transmitting and **purple** for 2 s after a packet is received; what turning the knob does (always shown; it starts as zoom);
   an envelope with the number of unread messages; a padlock while the screen is kept on. The top line is only used for passing notices.
 - **Repeaters that hear you.** When a digipeater repeats one of your packets and the path shows which one, the pager says so and lists it with
   its signal and when it was heard. It has no map position until the pager hears the digipeater's own position.
@@ -59,18 +70,21 @@ were replaced with sample values (the summit of Mount Diablo); the rest of it is
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
   the last direction is held. It is north-up until a first direction is known, and while you pan or scroll the list, or follow another station.
-  Tried so far on drives with one pager, in a test build with the screen kept on: it turned correctly and quickly enough.
+  Tried on drives with one pager, with the screen kept on: it turned correctly and quickly enough.
+- **Position chevron.** Once the GPS has shown a direction of travel, your position on the map is a red chevron (arrow head) pointing that way,
+  with your call sign beside it: straight up on a heading-up map, along your course on a north-up one. It keeps the last direction while you stand
+  still. Until there is a direction, your own APRS symbol is shown. The symbol you transmit does not change.
 - **GPS screen.** Press **G**, or choose **GPS satellites** in the menu. On the left, a map of the sky: north up, the horizon on the rim, straight
   overhead in the middle. On the right: no fix (with how long it has been searching) or a 2D / 3D fix, satellites in view, heard and in use, HDOP
   (how well the satellites in use are spread across the sky; it is not a distance), position, altitude, speed and course, and signal bars for up to
   16 of the satellites heard, the strongest. On the sky map the letter says the system (G GPS, E Galileo, C BeiDou, R GLONASS); under the bars the
   colour of the number does. A filled marker or bar is a satellite used in the fix. Without a fix, the last known position is shown in grey.
-- **Help screen.** Backspace, then **Help**: the keys and knob actions, and a QR code for the map SD card guide (turn the knob for the second page).
+- **Help screen.** Backspace, then **Help**: the keys and knob actions, a QR code for the map SD card guide, the restart history and the map credits (turn the knob for the next page).
 - **Mic-E** position packets (used by many handheld and mobile radios) are decoded, including blanked-digit position ambiguity; checked against
   301 real packets with an independent decoder.
 - **Haptic feedback** on knob clicks, new messages, acks and errors.
 - **Screenshots over USB** for documentation (`tools/screenshot.py`). The firmware also answers a few one-letter test commands on USB serial
-  (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus and the GPS screen, `Q1` / `Q0` GPS screen on / off, `U<degrees>` test the heading-up map (`U-1` off),
+  (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus and the GPS screen, `O<light><outline>` terrain look for tests (not saved), `K0` / `K1` screen off / wake and `K2` / `K3` close-up map test aids, `Q1` / `Q0` GPS screen on / off, `U<degrees>` test the heading-up map (`U-1` off),
   `D<lat>,<lon>[,zoom]` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart), and `P...` commands for power
   testing (see [docs/low-power.md](docs/low-power.md)). Send them only from your own computer.
 
@@ -81,13 +95,17 @@ The firmware only **reads** the SD card. Settings and messages live in the pager
 | ![Full list, following](docs/screenshots/demo-full-list-following.png) | ![Full list, just heard](docs/screenshots/demo-full-list-just-heard.png) |
 | FULL LIST view (demo data): everything about the selected station | A station that has just been heard lights up (demo data) |
 | ![MAP+STATIONS view](docs/screenshots/demo-map-stations.png) | ![Terrain and trails](docs/screenshots/map-trails.png) |
-| MAP+STATIONS view (demo data) | Terrain, grade-coloured trails and peak heights from your own map card |
+| MAP+STATIONS view (demo data) | Raster map (zoom 14): terrain and grade-coloured trails from your own map card |
+| ![Close-up vector map](docs/screenshots/demo-streets.png) | ![Close-up terrain](docs/screenshots/demo-terrain.png) |
+| Close-up vector map (zoom 16, demo data): street names along the streets, heading-up with the position chevron | Close-up with full 1 m terrain (zoom 15, demo data): trails and peak heights |
 | ![Writing a message](docs/screenshots/compose.png) | ![Message list](docs/screenshots/conversations.png) |
 | Writing a message: the call sign and the text (`:)` typed with Alt+Shift) | Message list |
 | ![Setup](docs/screenshots/setup.png) | |
 | Phone setup: scan the left code to join the pager's hotspot, the right one to open the page | |
 | ![Heading-up map](docs/screenshots/demo-heading-up.png) | ![GPS screen](docs/screenshots/gps-screen.png) |
 | Heading-up (demo data): the compass shows where north is | GPS screen (position and altitude replaced with sample values) |
+| ![Map credits](docs/screenshots/map-credits.png) | |
+| Map credits at start-up (the window placed over a demo map) | |
 
 ## Controls
 
@@ -97,7 +115,7 @@ The rotary knob works everywhere on its own; the keyboard types text and gives s
 
 | | |
 |---|---|
-| Knob turn / short press | move or zoom / change what turning does (pan W-E, pan N-S, stations, zoom) |
+| Knob turn / short press | zoom or move / change what turning does (zoom at start, then pan W-E, pan N-S, stations) |
 | Knob long press | centre the map on my GPS position |
 | `L` | next view: LIST+MAP, MAP+STATIONS, MAP ONLY, FULL LIST |
 | `S` | station list order: nearest first / most recent first |
@@ -123,7 +141,8 @@ button and a power-on the same way.
 **Keep screen on** (Backspace menu; the confirmation starts on "No"): the screen does not dim or switch off, which uses much more battery, and a
 padlock shows on the map. It is a separate choice from what the map follows, and is always off after a restart.
 
-**Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close.
+**Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close. **Map options** in it holds heading-up, terrain
+(Full / Light) and the trail outline.
 
 **Full list view:** turn = select a station, press = write a message to it, long press = show it on the map.
 **Messages:** `N` new message, turn = move, press = open / reply / send, long press = menu (reply, cancel retries, delete message,
@@ -226,7 +245,8 @@ Until then the pager listens and shows the map but will not transmit.
 ## SD card
 
 `/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.png` or `.jpg`, 256 px tiles on a FAT32 card (the T-Deck's 128 GB FAT32 card mounts
-as SDHC and works). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14.
+as SDHC and works). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14. The optional close-up maps (zooms 15 to 17: vector files and
+terrain) go in `/LoRa_Tracker/Vector/`; see [docs/map-files.md](docs/map-files.md).
 Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile packs made for the T-Deck LoRa APRS firmware, or tiles you render yourself
 (for example from OpenStreetMap with a tile-rendering tool, respecting the map data's licence and attribution). This firmware only reads the card.
 
@@ -234,7 +254,7 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 
 The parsers and engines are plain C++ and are tested on a PC:
 
-    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv; do
+    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles credits; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
 They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine
@@ -251,8 +271,11 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/gsv.h`, `src/app/gpsscreen.h` | the satellite sentences (plain C++), and the GPS screen |
+| `src/vtiles.h`, `src/vrender.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
+| `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
-| `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py` |
+| `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`; checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp` |
+| `docs/map-files.md` | the map files on the SD card: layout, format, credits |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
 | `docs/benchmarks.md` | tile and vector measurements |
 | `docs/low-power.md` | where the power goes on this board, what was measured, how to save energy |
@@ -262,7 +285,7 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-vector maps are a later phase.
+there are no ready-made close-up map files to download yet.
 
 
 ## Releases

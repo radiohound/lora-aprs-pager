@@ -39,5 +39,9 @@ int main() {
   expect(p.fix.velSeq == 2 && p.fix.courseDeg < 0, "an empty course is reported as none");
   feedLine(p, "GNRMC,120002.00,V,,,,,,,261126,,,N");
   expect(p.fix.velSeq == 2, "an invalid sentence gives no velocity");
+  { auto close = [](double a, double b) { return fabs(a - b) < 0.01; };
+    Chevron u = huChevron(0, 100, 100, 1); expect(close(u.tipX, 100) && close(u.tipY, 91) && close(u.leftX, 93) && close(u.rightX, 107) && close(u.notchY, 103), "chevron pointing up");
+    Chevron e = huChevron(90, 100, 100, 1); expect(close(e.tipX, 109) && close(e.tipY, 100) && close(e.leftY, 93), "pointing east: the tip is to the right, the left corner above");
+    Chevron d = huChevron(180, 100, 100, 2); expect(close(d.tipX, 100) && close(d.tipY, 118), "pointing south, twice the size"); }
   printf(fails ? "%d FAILED\n" : "all heading-up tests passed\n", fails); return fails ? 1 : 0;
 }

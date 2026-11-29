@@ -17,6 +17,16 @@ struct HeadingUp {
 inline double huWrap(double d) { d = fmod(d, 360.0); return d < 0 ? d + 360.0 : d; }
 inline double huDiff(double a, double b) { double d = fabs(huWrap(a) - huWrap(b)); return d > 180.0 ? 360.0 - d : d; }
 
+// My position as a chevron (an arrow head) pointing `deg` clockwise from the top of the screen, centred on (cx, cy): the tip, the two
+// rear corners and the notch between them. `scale` 1 = the filled arrow; a larger one gives its light edge.
+struct Chevron { double tipX, tipY, leftX, leftY, rightX, rightY, notchX, notchY; };
+inline Chevron huChevron(double deg, double cx, double cy, double scale) {
+  static const double P[4][2] = {{0, -9}, {-7, 7}, {7, 7}, {0, 3}};                 // pointing up: tip, left, right, notch
+  double a = deg * 3.14159265358979323846 / 180.0, c = cos(a), s = sin(a), out[4][2];
+  for (int i = 0; i < 4; i++) { double x = P[i][0] * scale, y = P[i][1] * scale; out[i][0] = cx + x * c - y * s; out[i][1] = cy + x * s + y * c; }
+  return {out[0][0], out[0][1], out[1][0], out[1][1], out[2][0], out[2][1], out[3][0], out[3][1]};
+}
+
 // One velocity reading from the GPS. course < 0 = the receiver gave none. Returns true when the direction at the top has changed.
 inline bool headingUpFeed(HeadingUp &h, double speedKmh, double course) {
   if (speedKmh < HU_MIN_KMH || course < 0 || course > 360) { h.moving = 0; return false; }

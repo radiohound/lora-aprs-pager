@@ -21,6 +21,7 @@ static void rxApply();
 #include "aprs.h"
 #include "nmea.h"
 #include "gsv.h"
+#include "credits.h"
 #include "inputs.h"
 #include "keymap.h"
 #include "geo.h"
@@ -46,6 +47,8 @@ static void rxApply();
 #include "gpsduty.h"
 #include <esp_task_wdt.h>
 #include <esp_system.h>
+
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);          // the main loop's stack: drawing the close-up map left under 2 KB free of the usual 8 KB
 
 static XL9555 xp;
 static PagerDisplay tft;
@@ -263,8 +266,6 @@ static void drawBatIcon(lgfx::LovyanGFX &D, int W) {
 }
 // Status icons down the right edge of the map, under the battery (shapes: src/ui_icons.h). The map shows around them.
 static const int ICON_COL_W = 40, ICON_COL_BOTTOM = 150;     // station labels keep out of this corner
-static const uint32_t KNOB_ICON_MS = 5000;                   // the knob-mode icon shows this long after a press changes the mode
-static uint32_t knobIconUntil = 0;                           // 0 = hidden
 static const uint32_t RX_ICON_MS = 2000;                     // the antenna is purple this long after a packet was read
 static uint32_t rxIconUntil = 0;                             // 0 = no recent packet
 static void drawUiIcon(lgfx::LovyanGFX &D, const UiIcon &ic, int cx, int cy) {       // centred on cx, cy
@@ -300,12 +301,12 @@ static int drawClockBat(lgfx::LovyanGFX &D, int x, int y, uint16_t bg, bool with
 static String root;
 static uint8_t *buf = nullptr;
 static const size_t BUFSZ = 400 * 1024;
-static const int ZOOMS[] = {6, 7, 8, 10, 12, 14};   // the zoom levels the T-Deck card holds
-static const int NZ = 6;
+static const int ZOOMS[] = {6, 7, 8, 10, 12, 14, 15, 16, 17};   // up to 14: the raster levels the T-Deck card holds; above: the vector map (vecmap.h)
+static const int NZ = 9, NZ_RASTER = 6;
 static int zi = 3;                                   // start at z10
 static double clat = 37.45, clon = -122.15;          // map centre (middle of the BAYAREA box)
 enum Mode { M_ZOOM, M_PANX, M_PANY, M_LIST };
-static Mode mode = M_PANX;
+static Mode mode = M_ZOOM;                         // what turning the knob does; its icon is always on the map
 static const char *MODE_NAME[] = {"ZOOM", "PAN W-E", "PAN N-S", "STATIONS"};
 // Station view, stepped by the L key: 0 = list + markers, 1 = markers only (full-width map), 2 = clean map (no stations), 3 = full list (no map)
 static int stView = 0;
@@ -324,7 +325,7 @@ static const uint32_t FRESH_MS = 8000;            // a station heard this recent
 static const char *VIEW_TAG[] = {"LIST+MAP", "MAP+STATIONS", "MAP ONLY", "FULL LIST"};
 static const char *VIEW_NAME[] = {"View: LIST + MAP", "View: MAP + STATIONS (no list)", "View: MAP ONLY (no stations)", "View: FULL LIST (no map)"};
 static Mode nextMode(Mode m) {
-  static const Mode cycle[] = {M_PANX, M_PANY, M_ZOOM, M_LIST};
+  static const Mode cycle[] = {M_ZOOM, M_PANX, M_PANY, M_LIST};
   int i = 0; for (int k = 0; k < 4; k++) if (cycle[k] == m) i = k;
   Mode n = cycle[(i + 1) % 4];
   if (n == M_LIST && stView != 0) n = cycle[0];    // no list on screen: skip the list mode
@@ -403,6 +404,10 @@ static lgfx::LGFX_Sprite *getTile(int z, int x, int y) {
   cache.push_back({z, x, y, s, ++tick});
   return s;
 }
+
+#include "vecmap.h"
+static void vmRasterFree() { for (auto &c : cache) if (c.s) { c.s->deleteSprite(); delete c.s; } cache.clear(); }
+static void cpuSet(int mhz);
 
 static msg::Messenger M;                       // conversations, acks, retries (src/messaging.h)
 
@@ -583,7 +588,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_GPS };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][32]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static RstHist rstHist;                                          // restart history, kept in flash (rsthist.h)
@@ -603,12 +608,65 @@ static bool gpsEverFix = false;                                      // any GPS 
 #include "gpsscreen.h"
 static bool helpOn = false; static int helpPage = 0;       // Help screen: page 0 = keys, page 1 = QR code for the SD card guide
 static const char *HELP_URL = "https://github.com/radiohound/lora-aprs-pager";
+// ---- Map credits: the credits.txt files that come with the maps (/LoRa_Tracker/Vector/ and the raster region's folder). Shown at start-up
+// for at least 5 s, until there is a GPS fix (60 s at most) or any key or the knob closes it; again in Help.
+static std::vector<std::string> creditLines, creditHelp;                // wrapped for the small window, and for the Help page
+static bool creditsOn = false; static uint32_t creditsAt = 0;
+static const size_t CREDIT_COLS = 60, CREDIT_ROWS = 60;                 // the window is narrow and scrolls
+static const int CREDIT_SHOWN = 8, CREDIT_LINE = 10;                   // lines in view, pixels a line
+static int creditScrollShown = -1;            // fits the window drawn over the map
+static std::string readText(const String &path) {
+  std::string t; File f = SD.open(path);
+  if (f && !f.isDirectory()) { char b[128]; int n; while (t.size() < 2000 && (n = f.read((uint8_t *)b, sizeof b)) > 0) t.append(b, n); }
+  if (f) f.close();
+  return t;
+}
+static void creditsLoad() {
+  creditLines.clear();
+  std::string all = readText("/LoRa_Tracker/Vector/credits.txt"), raster = readText(root + "/credits.txt");
+  if (!raster.empty()) { if (!all.empty()) all += "\n"; all += raster; }
+  if (all.empty()) all = "No map credits were provided with the maps on this card.\n(A credits.txt file in the map folder is shown here.)";
+  if (!creditsWrap(all, CREDIT_COLS, CREDIT_ROWS, creditLines)) creditLines.back() = "(more in the credits.txt files on the card)";
+  creditHelp.clear(); if (!creditsWrap(all, 77, 17, creditHelp)) creditHelp.back() = "(more in the credits.txt files on the card)";
+}
+static int creditTextPx() { return (int)creditLines.size() * CREDIT_LINE; }
+static int creditViewPx() { int n = (int)creditLines.size(); return (n < CREDIT_SHOWN ? n : CREDIT_SHOWN) * CREDIT_LINE; }
+static void drawCreditLines(lgfx::LovyanGFX &D, int top) {
+  D.setTextColor(TFT_WHITE); for (size_t i = 0; i < creditHelp.size(); i++) { D.setCursor(8, top + (int)i * 11); D.print(creditHelp[i].c_str()); }
+}
+// A small window over the map, in the style of the menu; the text scrolls by itself (credits.h).
+static void drawCredits(lgfx::LovyanGFX &D) {
+  const int w = (int)CREDIT_COLS * 6 + 12, top = 20, foot = 28, view = creditViewPx();
+  int h = top + 6 + view + foot, x = (480 - w) / 2, y = (222 - h) / 2;
+  D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
+  D.fillRect(x, y, w, top - 3, 0x0014); D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
+  D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(x + 8, y + 5); D.print("Map credits");
+  int off = creditsScroll(millis() - creditsAt, creditTextPx(), view); creditScrollShown = off;
+  D.setClipRect(x, y + top + 2, w, view);
+  D.setTextColor(TFT_WHITE); for (size_t i = 0; i < creditLines.size(); i++) { int ly = y + top + 3 + (int)i * CREDIT_LINE - off; if (ly > y + top - CREDIT_LINE && ly < y + top + 2 + view) { D.setCursor(x + 6, ly); D.print(creditLines[i].c_str()); } }
+  D.clearClipRect();
+  int fy = y + h - foot + 3; D.drawFastHLine(x + 4, fy - 2, w - 8, 0x4208);
+  D.setTextColor(TFT_YELLOW); D.setCursor(x + 8, fy + 3);
+  if (gps.fix.valid) D.print("GPS: position found"); else { uint32_t t = millis() / 1000; D.printf("GPS: searching %lu:%02lu", (unsigned long)(t / 60), (unsigned long)(t % 60)); }
+  D.setTextColor(0xC618); D.setCursor(x + w - 8 - 6 * 22, fy + 3); D.print("any key or knob: close");
+  D.setCursor(x + 8, fy + 14); D.print("Licences: github.com/radiohound/lora-aprs-pager");
+}
+static void creditsClose() { if (creditsOn) { creditsOn = false; dirty = true; } }
+static void creditsTick(bool visible) {
+  if (!creditsOn) return;
+  uint32_t open = millis() - creditsAt;
+  if (creditsMayClose(open, creditTextPx(), creditViewPx(), gps.fix.valid)) { creditsClose(); return; }
+  static uint32_t at = 0;                          // only the window is drawn again, over the map already in the buffer: smooth, and cheap
+  bool moved = creditsScroll(open, creditTextPx(), creditViewPx()) != creditScrollShown;
+  if (fbOk && visible && !mainMenu.on && !helpOn && (moved || millis() - at >= 1000) && millis() - at >= 80) { at = millis(); drawCredits(fb); fb.pushSprite(0, 0); }
+}
 static void drawHelp(lgfx::LovyanGFX &D) {
   D.fillRect(0, 0, 480, 222, 0x0014); D.drawFastHLine(0, 20, 480, TFT_CYAN);
-  D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(6, 6); D.print(helpPage == 0 ? "HELP  1: keys" : helpPage == 1 ? "HELP  2: building the map SD card" : "HELP  3: restart history");
+  D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(6, 6); D.print(helpPage == 0 ? "HELP  1: keys" : helpPage == 1 ? "HELP  2: building the map SD card" : helpPage == 2 ? "HELP  3: restart history" : "HELP  4: map credits");
   D.setTextColor(0xC618); D.setCursor(336, 6); D.print("turn=page press=close");
   D.setTextColor(TFT_WHITE);
-  if (helpPage == 2) drawRestarts(D);
+  if (helpPage == 3) drawCreditLines(D, 28);
+  else if (helpPage == 2) drawRestarts(D);
   else if (helpPage == 0) {
     static const char *L[] = {
       "Backspace   menu: follow, keep screen on, setup, power off",
@@ -660,7 +718,9 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
 static void render() {
   uint32_t t0 = millis(); misses = 0;
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;   // draw off-screen, then send in one go
+  if (stView != 3 && !gpsScreen && !sdUnpowered && zi >= NZ_RASTER && !vmCovers(clat, clon)) zi = NZ_RASTER - 1;    // no close-up map here: raster, zoom 14
   int z = ZOOMS[zi], W = tft.width(), H = tft.height(), nmax = 1 << z;
+  bool vec = zi >= NZ_RASTER;
   int x0 = (stView == 0) ? LIST_W : 0;                // map area is x0 .. W-1
   int xc = x0 + (W - x0) / 2;                         // map centre on screen
   if (gpsScreen) { drawGpsScreen(D); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }   // no map behind it
@@ -671,7 +731,7 @@ static void render() {
   if (stView == 3) { drawFullList(D, W, H); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }    // full list: no map at all
   double cx, cy; toPx(clat, clon, z, cx, cy);
   double ox = cx - xc, oy = cy - H / 2.0;
-  bool turned = headingUpActive() && rotMapReady();
+  bool turned = headingUpActive() && (vec || rotMapReady());   // the vector map is drawn turned; raster tiles go through rotMap
   // the part of the north-up world to draw: the map area itself, or, turned, a square around the centre as wide as the area's diagonal
   lgfx::LovyanGFX &T = turned ? (lgfx::LovyanGFX &)rotMap : D;
   double tox = turned ? cx - ROT_SZ / 2.0 : ox, toy = turned ? cy - ROT_SZ / 2.0 : oy;     // world pixel at T's top left
@@ -679,12 +739,13 @@ static void render() {
   int ax0 = turned ? (ROT_SZ - side) / 2 : x0, ax1 = turned ? ax0 + side : W, ay0 = turned ? (ROT_SZ - side) / 2 : 0, ay1 = turned ? ay0 + side : H;
   int tx0 = (int)floor((tox + ax0) / 256.0), tx1 = (int)floor((tox + ax1 - 1) / 256.0);
   int ty0 = (int)floor((toy + ay0) / 256.0), ty1 = (int)floor((toy + ay1 - 1) / 256.0);
-  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
+  if (!vec) vmPicsClear();
+  if (!vec) for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
     int dx = (int)floor(tx * 256.0 - tox), dy = (int)floor(ty * 256.0 - toy);
     lgfx::LGFX_Sprite *s = (tx < 0 || ty < 0 || tx >= nmax || ty >= nmax) ? nullptr : getTile(z, tx, ty);
     if (s) s->pushSprite(&T, dx, dy); else T.fillRect(dx, dy, 256, 256, 0x2104);   // dark grey = no tile here
   }
-  if (turned) {
+  if (turned && !vec) {
     uint32_t r0 = millis();
     D.setClipRect(x0, 0, W - x0, H);
     rotMap.setPivot(ROT_SZ / 2.0f, ROT_SZ / 2.0f);
@@ -708,6 +769,21 @@ static void render() {
     double sx, sy; toPx(gps.fix.lat, gps.fix.lon, z, sx, sy);
     toScreen(sx, sy, mx, my);
     hasMe = mx > x0 - 8 && mx < W + 8 && my > -8 && my < H + 8;
+  }
+  if (vec) {                                                  // the close-up map, drawn before anything that goes on top of it
+    std::vector<vt::Box> keep = {{W - x0 - ICON_COL_W, 0, W - x0, 178}, {0, H - 12, W - x0, H}, {(W - x0) / 2 - 7, H / 2 - 7, (W - x0) / 2 + 8, H / 2 + 8}};
+    if (notice && millis() < noticeUntil) keep.push_back({0, 0, W - x0, 12});
+    if (turned) keep.push_back({0, 12, 32, 52});                                     // the north arrow
+    if (hasMe) { int sx = mx - x0, lw = 6 * (int)strlen(S.call) + 4; keep.push_back({sx - 16, my - 16, sx + 17, my + 17}); keep.push_back({sx + 16, my - 7, sx + 20 + lw, my + 7}); }
+    if (stView != 2) for (auto &st : stations) {              // stations' icons and call signs: no map name under them either
+      if (!st.used || st.noPos) continue;
+      double sx, sy; toPx(st.lat, st.lon, z, sx, sy); int px, py; toScreen(sx, sy, px, py); px -= x0;
+      if (px < -20 || px > W - x0 + 20 || py < -20 || py > H + 20) continue;
+      keep.push_back({px - 13, py - 13, px + 14, py + 14}); keep.push_back({px + 13, py - 6, px + 19 + 6 * (int)strlen(st.call), py + 7});
+    }
+    cpuSet(240);                              // vector drawing at full speed also when nothing was touched (screenTick lowers it again)
+    vmRasterFree();                                        // the terrain pictures need the room the raster tiles take
+    vmDraw(D, x0, W - x0, H, clat, clon, z, turned ? heading.deg : 0.0, keep, S.terrainLight, S.trailEdge);
   }
   int lx[49], ly[49], lw[49], nl = 0;                          // label boxes placed so far (left, top, width; all 11 px high), mine first
   int ownTx = 0, ownTy = 0;                                    // where my label's text starts
@@ -766,14 +842,24 @@ static void render() {
       drawLabel(D, x, y, mk[i].st->call, TFT_BLACK, TFT_YELLOW);
     }
   }
-  // my own marker: my symbol inside a blue ring (a blue dot when the symbol will not fit), and my call sign in a blue label
-  if (hasMe) {
+  // my own marker, with my call sign in a blue label. Once a direction of travel is known: a chevron pointing that way (on a heading-up map
+  // that is straight up; it keeps the last direction while I stand still). Until then: my symbol inside a blue ring.
+  bool chevron = hasMe && heading.have;
+  if (chevron) {
+    double point = turned ? 0.0 : heading.deg;
+    auto arrow = [&](double scale, uint16_t col) {
+      Chevron c = huChevron(point, mx, my, scale);
+      D.fillTriangle((int)lround(c.tipX), (int)lround(c.tipY), (int)lround(c.leftX), (int)lround(c.leftY), (int)lround(c.notchX), (int)lround(c.notchY), col);
+      D.fillTriangle((int)lround(c.tipX), (int)lround(c.tipY), (int)lround(c.rightX), (int)lround(c.rightY), (int)lround(c.notchX), (int)lround(c.notchY), col);
+    };
+    arrow(1.4, TFT_WHITE); arrow(1.0, D.color565(220, 20, 40));
+  } else if (hasMe) {
     D.drawCircle(mx, my, 15, TFT_WHITE); D.drawCircle(mx, my, 14, TFT_BLUE);
     if (!drawSymbol(D, mx, my, S.table, S.sym)) { D.fillCircle(mx, my, 6, TFT_WHITE); D.fillCircle(mx, my, 4, TFT_BLUE); }
-    drawLabel(D, ownTx, ownTy, S.call, TFT_WHITE, TFT_BLUE);
   }
-  // crosshair at the map centre
-  D.drawFastHLine(xc - 6, H / 2, 13, TFT_RED); D.drawFastVLine(xc, H / 2 - 6, 13, TFT_RED);
+  if (hasMe) drawLabel(D, ownTx, ownTy, S.call, TFT_WHITE, TFT_BLUE);
+  // crosshair at the map centre, unless my chevron is there (it would cross it out)
+  if (!(chevron && abs(mx - xc) <= 12 && abs(my - H / 2) <= 12)) { D.drawFastHLine(xc - 6, H / 2, 13, TFT_RED); D.drawFastVLine(xc, H / 2 - 6, 13, TFT_RED); }
   if (stView == 0) drawListPanel(D, H);
   // status at the top of the map, position at the bottom
   D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1);
@@ -802,8 +888,7 @@ static void render() {
     int ix = W - ICON_COL_W / 2;
     drawUiIcon(D, gps.fix.valid ? UI_GPS_FIX : UI_GPS_NONE, ix, 33);
     drawUiIcon(D, rxIconUntil ? UI_RX_NOW : (autoBeacon && !demoMode) ? UI_TX_AUTO : UI_TX_OFF, ix, 65);
-    if (knobIconUntil)                                                      // what the knob does now
-      drawUiIcon(D, mode == M_ZOOM ? UI_ZOOM : mode == M_PANX ? UI_PAN_X : mode == M_PANY ? UI_PAN_Y : UI_STATIONS, ix, 97);
+    drawUiIcon(D, mode == M_ZOOM ? UI_ZOOM : mode == M_PANX ? UI_PAN_X : mode == M_PANY ? UI_PAN_Y : UI_STATIONS, ix, 97);
     if (M.unreadTotal() && !demoMode) {                                     // unread messages: envelope and count
       drawUiIcon(D, UI_MAIL, ix, 128);
       D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); char um[8]; snprintf(um, sizeof um, "%d", (int)M.unreadTotal());
@@ -815,6 +900,7 @@ static void render() {
   if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); D.printf("TX %02d:%02d ", bt.hour, bt.min); }
   drawClockBat(D, W - 3, H - 10, TFT_BLACK, true, true);
   drawBatIcon(D, W);
+  if (creditsOn) drawCredits(D);
   if (mainMenu.on) drawMainMenu(D);
   if (helpOn) drawHelp(D);
   if (fbOk) fb.pushSprite(0, 0);
@@ -861,7 +947,7 @@ void setup() {
   fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr;
 
   buf = (uint8_t *)heap_caps_malloc(BUFSZ, MALLOC_CAP_SPIRAM);
-  bool mounted = SD.begin(PIN_SD_CS, SPI, 20000000) || SD.begin(PIN_SD_CS, SPI, 4000000);
+  bool mounted = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8);
   if (!buf || !mounted) { tft.setCursor(2, 2); tft.printf("Start-up: buffer %s, SD %s", buf ? "ok" : "FAIL", mounted ? "ok" : "FAIL"); return; }
 
   const char *cands[] = {"/LoRa_Tracker/Maps", "/maps"};
@@ -895,6 +981,7 @@ void setup() {
   else if (plogRestoreAuto()) { autoBeacon = true; beacon.start(millis()); }
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
   if (rstIsCrash((int)esp_reset_reason())) say("Restarted after a crash: see Help, page 3");
+  creditsLoad(); creditsOn = true; creditsAt = millis();
   render();
 }
 
@@ -922,7 +1009,7 @@ static void saveSettings(const PagerSettings &x) {
   p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
+  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("mapterr", x.terrainLight ? "1" : "0"); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 static PagerSettings loadSettings() {
   PagerSettings x; Preferences p; p.begin("pgr-aprs", true);
@@ -1215,7 +1302,7 @@ static void powerApply() {
   // sent later (after the SD card was back) did. Going to sleep: panel first, then the SD card.
   if (!wSd && aSd) {
     sdUnpowered = false; xp.output(XP_SD_EN, HIGH); pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); delay(10);
-    bool ok = SD.begin(PIN_SD_CS, SPI, 20000000) || SD.begin(PIN_SD_CS, SPI, 4000000); plog('d', ok);
+    bool ok = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8); plog('d', ok);
     aSd = false;
   }
   if (wPanel != aPanel) {
@@ -1228,7 +1315,7 @@ static void powerApply() {
     }
     aPanel = wPanel; plog('p', wPanel, (int)(ESP.getFreeHeap() / 1024));
   }
-  if (wSd && !aSd) { SD.end(); xp.output(XP_SD_EN, LOW); pinMode(PIN_SD_CS, INPUT); sdUnpowered = true; aSd = true; }
+  if (wSd && !aSd) { vmClose(); SD.end(); xp.output(XP_SD_EN, LOW); pinMode(PIN_SD_CS, INPUT); sdUnpowered = true; aSd = true; }
 }
 static bool usbPresent();
 // One place that changes the processor speed. The GPS serial port's baud rate is set again afterwards, as its clock may have changed.
@@ -1511,7 +1598,7 @@ static void openMainMenu() {
   else if (nOrd && selCall[0]) { char t[32]; snprintf(t, sizeof t, "Follow %s", selCall); mmAdd(t, MA_FOLLOW_STATION); }     // the station selected in the list
   mmAdd(chase.keepScreen ? "Screen is kept on: turn off" : "Keep screen on...", chase.keepScreen ? MA_KEEP_OFF : MA_KEEP_ASK);
   mmAdd(autoBeacon ? "Auto-beacon is ON: turn off" : "Auto-beacon is OFF: turn on", MA_AUTO);
-  mmAdd(S.headingUp ? "Map: heading up -> north up" : "Map: north up -> heading up", MA_HEADING);
+  mmAdd("Map options...", MA_MAPOPTS);
   mmAdd("GPS satellites", MA_GPS);
   mmAdd("Help, restart history", MA_HELP); mmAdd("Power off", MA_POWEROFF_ASK); mmAdd("Close menu", MA_CLOSE);
   dirty = true;
@@ -1521,11 +1608,25 @@ static void toggleHeadingUp() {
   { Preferences p; p.begin("pgr-aprs", false); p.putString("headup", S.headingUp ? "1" : "0"); p.end(); }   // only this one: S may hold values a test build forced
   say(!S.headingUp ? "Map: north up" : heading.have ? "Map: heading up" : "Map: heading up once you are moving");
 }
+// Heading-up, terrain and trail outline. It stays open after a change, so the result of one press is visible in the row.
+static void openMapMenu(int sel) {
+  mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Map options");
+  mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;
+  mmAdd(S.headingUp ? "Heading up: ON" : "Heading up: off", MA_HEADING);
+  mmAdd(S.terrainLight ? "Terrain: LIGHT" : "Terrain: FULL", MA_TERRAIN);
+  mmAdd(S.trailEdge ? "Trail outline: ON" : "Trail outline: off", MA_TRAILEDGE);
+  mmAdd("Close menu", MA_CLOSE);
+  mainMenu.sel = sel; dirty = true;
+}
+static void saveFlag(const char *key, bool v) { Preferences p; p.begin("pgr-aprs", false); p.putString(key, v ? "1" : "0"); p.end(); }   // one only: S may hold values a test build forced
 static void mainMenuAct(MenuAct a) {
   mainMenu.on = false; dirty = true;
   switch (a) {
     case MA_MESSAGES: ui.open(); break;
-    case MA_HEADING: toggleHeadingUp(); break;
+    case MA_MAPOPTS: openMapMenu(0); break;
+    case MA_HEADING: toggleHeadingUp(); openMapMenu(0); break;
+    case MA_TERRAIN: S.terrainLight = !S.terrainLight; saveFlag("mapterr", S.terrainLight); openMapMenu(1); break;
+    case MA_TRAILEDGE: S.trailEdge = !S.trailEdge; saveFlag("tedge", S.trailEdge); openMapMenu(2); break;
     case MA_GPS: gpsScreenOpen(true); break;
     case MA_HELP: helpOn = true; helpPage = 0; break;
     case MA_SETUP: startSetup(); drawSetup(); break;
@@ -1621,7 +1722,7 @@ static void pxPower(bool on) { xp.output(XP_SD_EN, on ? HIGH : LOW); delay(150);
 static bool pxRestore() {                                    // card powered and mounted, radio set up again
   if (sdParkLines) { sdParkLines = false; busPark(false); }
   sdUnpowered = false; pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); pxPower(true); delay(300); SD.end();
-  bool card = SD.begin(PIN_SD_CS, SPI, 20000000) || SD.begin(PIN_SD_CS, SPI, 4000000);
+  bool card = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8);
   bool rad = radioSetup(); rxFlag = false; esp_task_wdt_reset();
   Serial.printf("PX  -- restored: card mount %s, radio setup %s\n", card ? "ok" : "FAILED", rad ? "ok" : "FAILED");
   return card && rad;
@@ -1697,7 +1798,7 @@ void loop() {
     satFeed(gc);
     if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
-      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg) && headingUpActive()) dirty = true; } }
+      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg)) dirty = true; } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
     if (gps.fix.valid) gpsEverFix = true;
     // only redraw when my dot would move at least a pixel at this zoom, or the fix appeared/vanished
@@ -1717,6 +1818,7 @@ void loop() {
       if (cmdN >= 0) {
         if (c != '\n' && c != '\r') { if (cmdN < (int)sizeof cmd - 1) cmd[cmdN++] = (char)c; continue; }
         cmd[cmdN] = 0; cmdN = -1;
+        if (cmd[0] == 'G' || cmd[0] == 'D' || cmd[0] == 'X' || cmd[0] == 'Q' || cmd[0] == 'H') creditsClose();
         if (cmd[0] == 'G') { chaseLook(chase, millis());           // a position set over USB counts as looking around
          
           double la, lo; int z;
@@ -1724,15 +1826,21 @@ void loop() {
             for (int i = 0; i < NZ; i++) if (ZOOMS[i] == z) zi = i;
             clat = la; clon = lo; dirty = true; Serial.printf("map: %.4f %.4f z%d\n", la, lo, ZOOMS[zi]);
           }
-        } else if (cmd[0] == 'V') { int v = atoi(cmd + 1); if (v >= 0 && v <= 3) { stView = v; if (stView != 0 && mode == M_LIST) mode = M_PANX; dirty = true; } }
+        } else if (cmd[0] == 'V') { int v = atoi(cmd + 1); if (v >= 0 && v <= 3) { stView = v; if (stView != 0 && mode == M_LIST) mode = M_ZOOM; dirty = true; } }
         else if (cmd[0] == 'C') { strncpy(selCall, cmd + 1, 9); selCall[9] = 0; lastKnobAt = millis(); dirty = true; }
         else if (cmd[0] == 'X') { ui.close(); mainMenu.on = false; helpOn = false; gpsScreen = false; dirty = true; }
         else if (cmd[0] == 'Q') gpsScreenOpen(atoi(cmd + 1) != 0);    // Q1 = GPS screen, Q0 = back to the map
 #ifdef GYRO_POWER
         else if (cmd[0] == 'Z') gpPrint();
 #endif
+        else if (cmd[0] == 'O') { S.terrainLight = cmd[1] == '1'; S.trailEdge = cmd[1] && cmd[2] == '1'; dirty = true; }   // test: O<light><outline>, not saved
+        else if (cmd[0] == 'K') {   // test: K0 = idle long enough for the screen to go off, K1 = wake, K2 = forget the close-up map's files and tiles, T = print the last draw's times
+          if (cmd[1] == '1') screenTouch(); else if (cmd[1] == '2') { vmClose(); vmWorstMs = 0; vmWorstT = {}; }
+          else if (cmd[1] == '3') { for (const VmTimes *t : {&vmT, &vmWorstT}) Serial.printf("%s ms: total %u | opening files %u (%u) | reading card %u (%u reads, %u KB) | unpacking %u | terrain pictures %u (%u) | turning terrain %u | names %u | lines and the rest %u\n",
+                                        t == &vmT ? "LAST" : "LONGEST", (unsigned)(t->total / 1000), (unsigned)(t->open / 1000), t->files, (unsigned)(t->read / 1000), t->reads, (unsigned)(t->kb / 1024), (unsigned)(t->unpack / 1000), (unsigned)(t->jpeg / 1000), t->pics, (unsigned)(t->relief / 1000), (unsigned)(t->names / 1000), (unsigned)(t->lines / 1000)); }
+          else lastActivity = millis() - 3600000UL; }
         else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
-        else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 2); dirty = true; }
+        else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 3); dirty = true; }
         else if (cmd[0] == 'D') { double la, lo; int dz = 0; if (sscanf(cmd + 1, "%lf,%lf,%d", &la, &lo, &dz) >= 2) { for (int i = 0; i < NZ; i++) if (ZOOMS[i] == dz) zi = i;      // optional zoom (G would pause following, and the demo never ends a pause)
            loadDemo(la, lo); clat = la; clon = lo; dirty = true; Serial.println("demo mode on: simulated stations, nothing is transmitted until RST"); } }
         else if (cmd[0] == 'P') {
@@ -1776,6 +1884,7 @@ void loop() {
             Serial.println();
             rstHistPrint();
             Serial.printf("motion reports ignored because of our own buzz: %u\n", (unsigned)motionBuzzIgnored);
+            Serial.printf("close-up map: %u draws, last %u ms, longest %u ms; files open %u; read failures %u; terrain %u ms, pictures %u, failed %u; free: loop stack %u bytes at least, PSRAM %u KB, heap %u KB\n", (unsigned)vmDraws, (unsigned)vmDrawMs, (unsigned)vmWorstMs, (unsigned)vmFiles.size(), (unsigned)vmFails, (unsigned)vmReliefMs, (unsigned)vmPics.size(), (unsigned)vmPicFails, (unsigned)uxTaskGetStackHighWaterMark(NULL), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(ESP.getFreeHeap() / 1024));
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
             Serial.printf("GPS power off between searches: %s\n", S.gpsPowerOff ? "on" : "off");
             Serial.printf("slow processor setting %s; GPS lines at 80+ MHz: %lu good, %lu bad; below 80 MHz: %lu good, %lu bad\n", S.slow40 ? "on" : "off",
@@ -1812,7 +1921,7 @@ void loop() {
       else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
                            w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'Z' || c == 'U') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
@@ -1848,7 +1957,7 @@ void loop() {
       else if (f.length() > 12 && (uint8_t)f[0] == 0x3C && (uint8_t)f[1] == 0xFF && (uint8_t)f[2] == 0x01) {
         msg::Parsed pm = msg::parse(f.c_str() + 3, f.length() - 3);
         msg::Event ev = M.onRx(pm, millis(), epochNow(), (int)radio->getRSSI(), (int)lroundf(radio->getSNR() * 4.0f));
-        if (ev == msg::EV_NEW) { screenTouch(); haptic.play(H_MESSAGE); ui.onIncoming(pm.from); if (!ui.active()) { static char note[40]; snprintf(note, sizeof note, "Message from %s", pm.from); say(note); } dirty = true; }
+        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); ui.onIncoming(pm.from); if (!ui.active()) { static char note[40]; snprintf(note, sizeof note, "Message from %s", pm.from); say(note); } dirty = true; }
         else if (ev == msg::EV_ACKED) { haptic.play(H_ACK); ui.dirty = true; }
         else if (ev == msg::EV_REJECTED) { haptic.play(H_ERROR); ui.dirty = true; }
       }
@@ -1859,7 +1968,7 @@ void loop() {
   if (setupMode) { setupTick(); return; }   // while the phone setup screen is open, nothing else runs (receiving still does)
 
   pstage(7);
-  screenTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick();
+  screenTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick();
@@ -1878,8 +1987,9 @@ void loop() {
   // keyboard: C centres on my GPS position, L steps the station view (list + map / map only / hidden), S changes the list order
   if (uint8_t e = keyFiltered()) {
     Serial.printf("key raw=%u %s char='%c' ui=%d\n", e & 0x7F, (e & 0x80) ? "down" : "up", keyLookup(e & 0x7F).ch ? keyLookup(e & 0x7F).ch : '?', (int)ui.scr);
-    if (ui.active()) { ui.key(e & 0x7F, e & 0x80); if (!ui.active()) dirty = true; }
-    else if (helpOn) { if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER || (e & 0x7F) == KEY_BACKSPACE) helpOn = false; else helpPage = (helpPage + 1) % 3; dirty = true; } }
+    if (creditsOn) { if (e & 0x80) creditsClose(); }
+    else if (ui.active()) { ui.key(e & 0x7F, e & 0x80); if (!ui.active()) dirty = true; }
+    else if (helpOn) { if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER || (e & 0x7F) == KEY_BACKSPACE) helpOn = false; else helpPage = (helpPage + 1) % 4; dirty = true; } }
     else if (mainMenu.on) {
       if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER) mainMenuAct(mainMenu.act[mainMenu.sel]); else if ((e & 0x7F) == KEY_BACKSPACE) { mainMenu.on = false; dirty = true; } }
     }
@@ -1898,7 +2008,7 @@ void loop() {
       else if (ch == 'c') centerOnGps();
       else if (ch == 'h') { haptic.play(H_CLICK); toggleHeadingUp(); }
       // L: next view; entering the full list starts on the latest station and follows new packets
-      else if (ch == 'l') { stView = (stView + 1) % 4; if (stView == 3) { lastKnobAt = 0; if (lastHeardCall[0]) { strncpy(selCall, lastHeardCall, 9); selCall[9] = 0; } } if (stView != 0 && mode == M_LIST) mode = M_PANX; haptic.play(H_CLICK); say(VIEW_NAME[stView]); }
+      else if (ch == 'l') { stView = (stView + 1) % 4; if (stView == 3) { lastKnobAt = 0; if (lastHeardCall[0]) { strncpy(selCall, lastHeardCall, 9); selCall[9] = 0; } } if (stView != 0 && mode == M_LIST) mode = M_ZOOM; haptic.play(H_CLICK); say(VIEW_NAME[stView]); }
       else if (ch == 's') { sortByDistance = !sortByDistance; haptic.play(H_TICK); say(sortByDistance ? "list: nearest first" : "list: most recent first"); }
     }
   }
@@ -1906,17 +2016,19 @@ void loop() {
   // knob press: short = next knob mode, long (>= 600 ms) = centre on my GPS position
   static bool wasPressed = false; static uint32_t pressedAt = 0; static bool longDone = false;
   bool pressed = digitalRead(PIN_ROT_PRESS) == LOW;
+  { static bool creditsPress = false; if (pressed && creditsOn) { creditsPress = true; creditsClose(); } if (creditsPress) { if (!pressed) creditsPress = false; pressed = false; } }
   { static bool ignorePress = false;                       // a press that only woke the screen is ignored until the knob is let go
     if (pressed && !wasPressed && screenTouch()) ignorePress = true;
     if (ignorePress) { if (!pressed) ignorePress = false; pressed = false; } }
   if (pressed && !wasPressed) { pressedAt = millis(); longDone = false; }
   if (pressed && !longDone && millis() - pressedAt >= 600) { longDone = true; if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { mainMenu.on = false; dirty = true; haptic.play(H_CLICK); } else if (ui.active()) { ui.press(true); haptic.play(H_CLICK); if (!ui.active()) dirty = true; } else if (stView == 3) { stView = 0; haptic.play(H_CLICK); say(VIEW_NAME[0]); dirty = true; } else centerOnGps(); }
-  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); knobIconUntil = millis() + KNOB_ICON_MS; if (!knobIconUntil) knobIconUntil = 1; haptic.play(H_TICK); dirty = true; } }
+  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
   wasPressed = pressed;
 
   int32_t d; noInterrupts(); d = knobSteps; knobSteps = 0; interrupts();
   if (d && screenTouch()) d = 0;
-  if (d && helpOn) { helpPage = (helpPage + (d > 0 ? 1 : 2)) % 3; haptic.play(H_TICK); dirty = true; }
+  if (d && creditsOn) { creditsClose(); d = 0; }
+  if (d && helpOn) { helpPage = (helpPage + (d > 0 ? 1 : 3)) % 4; haptic.play(H_TICK); dirty = true; }
   else if (d && mainMenu.on) { mainMenu.sel = constrain(mainMenu.sel + (d > 0 ? -1 : 1), 0, mainMenu.n - 1); haptic.play(H_TICK); dirty = true; }
   else if (d && gpsScreen && !ui.active()) { }
   else if (d && ui.active()) { for (int i = 0, n = abs(d); i < n; i++) ui.knob(d > 0 ? 1 : -1); haptic.play(H_TICK); }
@@ -1932,6 +2044,7 @@ void loop() {
       }
     } else if (mode == M_ZOOM) {
       int n = constrain(zi + (d > 0 ? 1 : -1), 0, NZ - 1);
+      if (n >= NZ_RASTER && !sdUnpowered && !vmCovers(clat, clon)) n = NZ_RASTER - 1;
       if (n != zi) zi = n;
     } else if (mode == M_LIST) {
       if (nOrd) {                                    // up on the knob = up the list; the map follows the selection
@@ -1982,7 +2095,6 @@ void loop() {
   }
 
   // keep the "age" column current: refresh every 15 s while the list is showing
-  if (knobIconUntil && (int32_t)(millis() - knobIconUntil) >= 0) { knobIconUntil = 0; dirty = true; }     // take the knob icon away again
   if (rxIconUntil && (int32_t)(millis() - rxIconUntil) >= 0) { rxIconUntil = 0; dirty = true; }     // antenna back to green or grey
   static uint32_t chaseDrawn = 0;
   if (!chase.followingMe() && millis() - chaseDrawn > 1000) { chaseDrawn = millis(); dirty = true; }
