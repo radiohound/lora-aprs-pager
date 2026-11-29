@@ -92,7 +92,9 @@ struct MsgUi {
   bool dirty = true;
 
   bool active() const { return scr != UI_OFF; }
-  void say(const char *m, bool bad = false) { strncpy(notice, m, sizeof notice - 1); notice[sizeof notice - 1] = 0; noticeBad = bad; noticeUntil = millis() + 3000; dirty = true; }
+  void say(const char *m, bool bad = false) { strncpy(notice, m, sizeof notice - 1); notice[sizeof notice - 1] = 0; noticeBad = bad; noticeUntil = millis() + 4000; dirty = true; }
+  // the notice to show now, or nullptr: the application draws it as its large banner
+  const char *banner(bool &bad) const { if (!notice[0] || millis() >= noticeUntil) return nullptr; bad = noticeBad; return notice; }
   void open() { scr = UI_CONVS; menuOn = false; dirty = true; }
   void close() { scr = UI_OFF; menuOn = false; }
   void openThread(const std::string &p) {
@@ -217,7 +219,6 @@ struct MsgUi {
   }
   void footer(lgfx::LovyanGFX &D, const char *hint) {
     D.fillRect(0, 210, 480, 12, C_BAR); D.setTextSize(1);
-    if (notice[0] && millis() < noticeUntil) { D.setTextColor(noticeBad ? TFT_RED : TFT_GREEN, C_BAR); D.setCursor(4, 212); D.print(notice); return; }
     if (M.canUndo(millis())) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(4, 212); D.printf("Deleted. Hold the knob for Undo (%us)", (unsigned)((M.trashSecondsLeft(millis())))); return; }
     D.setTextColor(C_GRAY, C_BAR); D.setCursor(4, 212); D.print(hint);
   }

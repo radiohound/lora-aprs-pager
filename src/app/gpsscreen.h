@@ -83,5 +83,4 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
   D.setTextColor(0x8410, TFT_BLACK); D.setCursor(X, 113); D.print("signal, dB-Hz        filled = in use");
   { static const char *const LEG[4] = {"G GPS", "E Galileo", "C BeiDou", "R GLONASS"};           // J = QZSS (grey), rarely seen outside Asia
     int x = X; for (int i = 0; i < 4; i++) { D.setTextColor(sysInk(LEG[i][0])); D.setCursor(x, 213); D.print(LEG[i]); x += 6 * (int)strlen(LEG[i]) + 12; } }
-  if (notice && millis() < noticeUntil) { D.fillRect(X, 211, 480 - X, 11, TFT_BLACK); D.setTextColor(TFT_GREEN, TFT_BLACK); D.setCursor(X, 213); D.print(notice); }   // in the legend's place, clear of the sky map
 }

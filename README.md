@@ -82,7 +82,10 @@ placed over a demo map. The other screenshots are real.*
   3.6 V) and again when very low (10 %, or 3.5 V), also with the screen off. At 3.3 V the pager gives a last warning with a countdown and 30 seconds later
   switches itself off; plugging in USB stops that. It switches off on voltage only, because the fuel gauge's percentage is not reliable yet. The
   voltages are first choices, **not checked on this battery**. The sound can be switched off on the phone setup page.
-- **A sound for a received message (new, not yet tried on a pager).** Played once for each new message, also with the screen off. Choose on
+- **Notices you can read (new, not yet tried on a pager).** Passing notices ("Beacon sent", "Auto beacon ON" and the like) are a banner in
+  large letters across the top for 4 seconds.
+- **A new message is hard to miss (new, not yet tried on a pager).** A large box shows who it is from and what it says, for 30 seconds or
+  until a key (M opens the messages), and a sound is played once for each new message, also with the screen off. Choose on
   the phone setup page: **robot chirps** (the default, made for this project), **"You've got packet!"** (a synthetic voice, spoken by
   espeak-ng), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
 - **It says when it cannot (new, not yet tried on a pager).** Asked by hand for something it cannot do (Power off with USB plugged in, a

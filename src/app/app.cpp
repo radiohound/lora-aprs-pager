@@ -190,6 +190,10 @@ static BatteryOff batOff;                   // the countdown to the switch-off
 static int msgSoundDue = 0;                 // a message sound waiting to be played (msgsounds.h)
 static int refusalOn = 0; static uint32_t refusalAt = 0;   // the box that says why something asked for cannot be done (refusal.h)
 static void refuse(int why);
+// The box that announces a new message: who it is from and what it says. It stays 30 s, or until a key.
+static const uint32_t MAIL_BOX_MS = 30000;
+static bool mailOn = false; static uint32_t mailAt = 0; static char mailFrom[10] = ""; static std::string mailText;
+static void mailBox(const char *from, const std::string &text);
 
 // Demo data for screenshots (test hook D<lat>,<lon>): simulated stations around a place, with obviously fake call signs.
 // The pager acts as if it were at that place and sends nothing at all until it is restarted.
@@ -225,7 +229,9 @@ static void loadDemo(double lat, double lon) {
 static bool dirty = false;
 static uint32_t lastDraw = 0;
 static const char *notice = nullptr; static uint32_t noticeUntil = 0;
-static void say(const char *m) { notice = m; noticeUntil = millis() + 2500; dirty = true; }
+static const uint32_t NOTICE_MS = 4000;       // shown as a large banner across the top (drawBanner)
+static void say(const char *m) { notice = m; noticeUntil = millis() + NOTICE_MS; dirty = true; }
+static void mailBox(const char *from, const std::string &text) { strncpy(mailFrom, from, 9); mailFrom[9] = 0; mailText = text; mailAt = millis(); mailOn = true; dirty = true; }
 
 // ---- Clock and battery. Time: from GPS (UTC), kept running with millis(), and saved to the RTC chip (PCF85063) so it is right at power-on
 // even with no fix. Shown in local time using the offset from the setup page. Battery: the BQ27220 fuel gauge (percent), BQ25896 charger (charging).
@@ -616,8 +622,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     for (size_t i = 0; i < raw.size() && y <= H - 22; i++) { D.setCursor(X, y); D.print(raw[i].c_str()); y += 10; }
   }
   D.fillRect(0, H - 12, W, 12, C_BAR); D.setTextSize(1); D.setCursor(4, H - 10);
-  if (notice && millis() < noticeUntil) { D.setTextColor(TFT_GREEN); D.print(notice); }
-  else { D.setTextColor(C_GRAY); D.print("turn: select  press: message  hold: show on map  S: sort  L: next view"); }
+  D.setTextColor(C_GRAY); D.print("turn: select  press: message  hold: show on map  S: sort  L: next view");
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
@@ -752,7 +757,22 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
 // The low battery warning: a box in the middle of whatever is on the screen. For "empty" it counts down to the switch-off.
 static const uint32_t BAT_BOX_MS = 30000;
 static void drawRefusalBox(lgfx::LovyanGFX &D);
+// A passing notice: large letters in a banner across the top of whatever is on the screen (small ones could not be read).
+static void drawBanner(lgfx::LovyanGFX &D) {
+  bool bad = false; const char *t = ui.active() ? ui.banner(bad) : nullptr;
+  if (!t && notice && millis() < noticeUntil) t = notice;
+  if (!t) return;
+  std::vector<std::string> lines; creditsWrap(t, 38, 2, lines);
+  if (lines.empty()) return;
+  const int h = 8 + 20 * (int)lines.size();
+  uint16_t edge = bad ? TFT_RED : TFT_GREEN;
+  D.fillRect(0, 0, 480, h + 3, edge); D.fillRect(0, 0, 480, h, TFT_BLACK);
+  D.setTextSize(2); D.setTextColor(TFT_WHITE);
+  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(240 - 6 * (int)lines[i].size(), 6 + 20 * (int)i); D.print(lines[i].c_str()); }
+  D.setTextSize(1);
+}
 static void drawBatBox(lgfx::LovyanGFX &D) {
+  drawBanner(D);
   if (!batBoxLevel) { drawRefusalBox(D); return; }        // a battery warning matters more
   uint32_t now = millis();
   if (!batOff.counting() && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
@@ -767,9 +787,22 @@ static void drawBatBox(lgfx::LovyanGFX &D) {
   D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(240 - 6 * (int)strlen(line), y + 62); D.print(line);
   D.setTextSize(1);
 }
+static void drawMailBox(lgfx::LovyanGFX &D) {
+  if (!mailOn) return;
+  if (millis() - mailAt >= MAIL_BOX_MS) { mailOn = false; return; }
+  std::vector<std::string> lines; bool all = creditsWrap(mailText, 35, 4, lines);
+  if (!all && !lines.empty()) { std::string &l = lines.back(); if (l.size() > 32) l.resize(32); l += "..."; }
+  const int w = 440, h = 62 + 20 * (int)(lines.empty() ? 1 : lines.size()), x = (480 - w) / 2, y = (222 - h) / 2;
+  D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_GREEN); D.fillRect(x, y, w, h, TFT_BLACK);
+  char title[32]; snprintf(title, sizeof title, "MESSAGE from %s", mailFrom);
+  D.setTextSize(2); D.setTextColor(TFT_GREEN); D.setCursor(240 - 6 * (int)strlen(title), y + 10); D.print(title);
+  D.setTextColor(TFT_WHITE);
+  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(x + 10, y + 38 + 20 * (int)i); D.print(lines[i].c_str()); }
+  D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(x + 10, y + h - 14); D.print("M: open messages        any other key: close");
+}
 // Why something asked for cannot be done: a box over whatever is on the screen.
 static void drawRefusalBox(lgfx::LovyanGFX &D) {
-  if (!refusalOn) return;
+  if (!refusalOn) { drawMailBox(D); return; }
   if (millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; return; }
   RefusalText t = refusalText(refusalOn);
   const int w = 440, h = 112, x = (480 - w) / 2, y = (222 - h) / 2;
@@ -845,7 +878,7 @@ static void render() {
   }
   if (vec) {                                                  // the close-up map, drawn before anything that goes on top of it
     std::vector<vt::Box> keep = {{W - x0 - ICON_COL_W, 0, W - x0, 178}, {0, H - 12, W - x0, H}, {(W - x0) / 2 - 7, H / 2 - 7, (W - x0) / 2 + 8, H / 2 + 8}};
-    if (notice && millis() < noticeUntil) keep.push_back({0, 0, W - x0, 12});
+    if (notice && millis() < noticeUntil) keep.push_back({0, 0, W - x0, 51});      // the banner: no map names under it
     if (turned) keep.push_back({0, 12, 32, 52});                                     // the north arrow
     if (hasMe) { int sx = mx - x0, lw = 6 * (int)strlen(S.call) + 4; keep.push_back({sx - 16, my - 16, sx + 17, my + 17}); keep.push_back({sx + 16, my - 7, sx + 20 + lw, my + 7}); }
     if (stView != 2) for (auto &st : stations) {              // stations' icons and call signs: no map name under them either
@@ -936,8 +969,7 @@ static void render() {
   if (stView == 0) drawListPanel(D, H);
   // status at the top of the map, position at the bottom
   D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1);
-  if (notice && millis() < noticeUntil) { D.setCursor(x0 + 2, 2); D.printf(" %s ", notice); }     // the top row is only used for passing notices
-  else if (demoMode) { D.setCursor(x0 + 2, 2); D.print(" DEMO MODE "); }
+  if (demoMode) { D.setCursor(x0 + 2, 2); D.print(" DEMO MODE "); }
   else if (!chase.followingMe()) {                          // following me is normal and needs no words
     char t[72];
     if (!chase.have) snprintf(t, sizeof t, "FOLLOW %s  no position yet", chase.call);
@@ -1749,6 +1781,10 @@ static void refuse(int why) {
 static void msgSoundTick() {
   if (!msgSoundDue) return;
   int k = msgSoundDue; msgSoundDue = 0;
+  if (screenState != 2 && !setupMode && dirty) {           // whatever the sound is about must be on the screen first: playing takes a second or two
+    if (!ui.active()) { render(); dirty = false; }
+    else { lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft; ui.draw(D); drawBatBox(D); if (fbOk) fb.pushSprite(0, 0); }
+  }
   if (getCpuFrequencyMhz() < 80) cpuSet(80);                // the sound clock needs it; screenTick lowers the speed again
   spkVolume = volumeRegister(S.volume);
   if (k == SOUND_REFUSAL) spkPlaySamples(xp, (const int16_t *)refuseStart, (size_t)(refuseEnd - refuseStart) / 2);
@@ -2059,6 +2095,8 @@ void loop() {
                                         t == &vmT ? "LAST" : "LONGEST", (unsigned)(t->total / 1000), (unsigned)(t->open / 1000), t->files, (unsigned)(t->read / 1000), t->reads, (unsigned)(t->kb / 1024), (unsigned)(t->unpack / 1000), (unsigned)(t->jpeg / 1000), t->pics, (unsigned)(t->relief / 1000), (unsigned)(t->names / 1000), (unsigned)(t->lines / 1000)); }
           else lastActivity = millis() - 3600000UL; }
         else if (cmd[0] == 'E') { refuse(constrain(atoi(cmd + 1), 1, (int)REF_COUNT - 1)); }   // test: E1..E3 = show that refusal (nothing else happens)
+        else if (cmd[0] == 'J') {   // test: show the new message box and play the message sound, as for a received message (nothing is stored or sent)
+          screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; mailBox("N0DEMO-5", "This is a test of the new message box. It wraps long messages over several lines."); }
         else if (cmd[0] == 'N') {   // test: N1..N4 = play that message sound now (not saved); N0 = print what has been played
           if (cmd[1] >= '1' && cmd[1] <= '4') msgSoundDue = cmd[1] - '0';
           Serial.printf("message sound setting %d (%s); sounds played %lu, failed %lu\n", S.msgSound, msgSoundName(S.msgSound), (unsigned long)spkPlays, (unsigned long)spkFails); }
@@ -2190,7 +2228,7 @@ void loop() {
       else if (f.length() > 12 && (uint8_t)f[0] == 0x3C && (uint8_t)f[1] == 0xFF && (uint8_t)f[2] == 0x01) {
         msg::Parsed pm = msg::parse(f.c_str() + 3, f.length() - 3);
         msg::Event ev = M.onRx(pm, millis(), epochNow(), (int)radio->getRSSI(), (int)lroundf(radio->getSNR() * 4.0f));
-        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; ui.onIncoming(pm.from); if (!ui.active()) { static char note[40]; snprintf(note, sizeof note, "Message from %s", pm.from); say(note); } dirty = true; }
+        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
         else if (ev == msg::EV_ACKED) { haptic.play(H_ACK); ui.dirty = true; }
         else if (ev == msg::EV_REJECTED) { haptic.play(H_ERROR); ui.dirty = true; }
       }
@@ -2209,6 +2247,7 @@ void loop() {
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick(); batteryWatchTick();
       if (refusalOn && millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; dirty = true; ui.dirty = true; }
+      if (mailOn && (ui.active() || millis() - mailAt >= MAIL_BOX_MS)) { mailOn = false; dirty = true; }
       if (batBoxLevel && !batOff.counting() && (int32_t)(millis() - batBoxUntil) >= 0) { batBoxLevel = 0; dirty = true; if (ui.active()) ui.dirty = true; }
       uint32_t u = utcNow(); int mn = u ? (int)(u / 60) : -1;
       if (mn != lastMin || batPct != lastPct || batCharging != lastChg) { lastMin = mn; lastPct = batPct; lastChg = batCharging; if (ui.active()) ui.dirty = true; else dirty = true; }
@@ -2227,6 +2266,7 @@ void loop() {
     Serial.printf("key raw=%u %s char='%c' ui=%d\n", e & 0x7F, (e & 0x80) ? "down" : "up", keyLookup(e & 0x7F).ch ? keyLookup(e & 0x7F).ch : '?', (int)ui.scr);
     if (creditsOn) { if (e & 0x80) creditsClose(); }
     else if (refusalOn && (e & 0x80)) { refusalOn = 0; dirty = true; ui.dirty = true; }   // any key closes the box
+    else if (mailOn && (e & 0x80) && keyLookup(e & 0x7F).ch != 'm') { mailOn = false; dirty = true; }   // so does any key on the message box; M goes on and opens the messages
     else if (ui.active()) { ui.key(e & 0x7F, e & 0x80); if (!ui.active()) dirty = true; }
     else if (helpOn) { if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER || (e & 0x7F) == KEY_BACKSPACE) helpOn = false; else helpPage = (helpPage + 1) % 4; dirty = true; } }
     else if (mainMenu.on) {
