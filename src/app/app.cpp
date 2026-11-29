@@ -173,6 +173,7 @@ static void stationRepeatedUs(const char *call, float rssi, float snr, const cha
 // ---- GPS ----
 static NmeaParser gps;
 static FixHold myFix;                      // my own marker through the short losses a transmission causes (fixhold.h)
+static bool txOnAir = false;                // we are transmitting now (the antenna icon is red)
 
 // Demo data for screenshots (test hook D<lat>,<lon>): simulated stations around a place, with obviously fake call signs.
 // The pager acts as if it were at that place and sends nothing at all until it is restarted.
@@ -897,7 +898,7 @@ static void render() {
   {
     int ix = W - ICON_COL_W / 2;
     drawUiIcon(D, gps.fix.valid ? UI_GPS_FIX : UI_GPS_NONE, ix, 33);
-    drawUiIcon(D, rxIconUntil ? UI_RX_NOW : (autoBeacon && !demoMode) ? UI_TX_AUTO : UI_TX_OFF, ix, 65);
+    drawUiIcon(D, txOnAir ? UI_TX_NOW : rxIconUntil ? UI_RX_NOW : (autoBeacon && !demoMode) ? UI_TX_AUTO : UI_TX_OFF, ix, 65);
     drawUiIcon(D, mode == M_ZOOM ? UI_ZOOM : mode == M_PANX ? UI_PAN_X : mode == M_PANY ? UI_PAN_Y : UI_STATIONS, ix, 97);
     if (M.unreadTotal() && !demoMode) {                                     // unread messages: envelope and count
       drawUiIcon(D, UI_MAIL, ix, 128);
@@ -1529,6 +1530,59 @@ static int scanChannelBounded() {
   return CAD_STUCK;
 }
 
+// Reads what the GPS has sent: the position, the satellites for the GPS screen, the heading. Called from the main loop, and while a
+// transmission is on the air with the screen on.
+static void gpsRead() {
+  while (Serial1.available()) {
+    lastGpsByte = millis(); gpsWinBytes++;
+    if (demoMode) { Serial1.read(); continue; }                // demo: the real GPS is ignored
+    char gc = (char)Serial1.read(); unsigned long badBefore = gps.bad; bool gpsUpdate = gps.feed(gc);
+    satFeed(gc);
+    if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
+    { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
+      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg)) dirty = true; } }      // north-up too: my chevron turns
+    if (!gpsUpdate) continue;
+    if (gps.fix.valid) gpsEverFix = true;
+    myFix.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis(), utcNow());
+    // only redraw when my dot would move at least a pixel at this zoom, or the fix appeared/vanished
+    static bool lastValid = false; static double lastX = 0, lastY = 0;
+    double gx = 0, gy = 0; if (gps.fix.valid) toPx(gps.fix.lat, gps.fix.lon, ZOOMS[zi], gx, gy);
+    if (gps.fix.valid != lastValid || (gps.fix.valid && (fabs(gx - lastX) >= 1.0 || fabs(gy - lastY) >= 1.0))) {
+      lastValid = gps.fix.valid; lastX = gx; lastY = gy; dirty = true;
+    }
+  }
+}
+
+// Sends one frame. With the screen on, the pager goes on reading the GPS and redraws the map while the radio sends, so my marker keeps
+// moving (fixhold.h); the radio needs nothing from the processor meanwhile, and the display and card can use the bus. With the screen off it
+// is the library's plain blocking send, as before.
+static int radioSend(const unsigned char *f, size_t len) {
+  myFix.txBegins();
+  if (screenState == 2 || setupMode) { int st = radio->transmit((uint8_t *)f, len); myFix.txEnded(millis()); return st; }
+  int st = radio->startTransmit((uint8_t *)f, len);
+  if (st == RADIOLIB_ERR_NONE) {
+    txOnAir = true;
+    uint32_t t0 = millis(), most = 5 + (uint32_t)(radio->getTimeOnAir(len) * 5 / 1000), drawnAt = 0;     // the library's own time limit
+    double wasLat = 0, wasLon = 0; FixShow was = FIX_NONE;
+    while (!digitalRead(PIN_LORA_IRQ)) {                    // goes high when the frame has been sent
+      if (millis() - t0 > most) { st = RADIOLIB_ERR_TX_TIMEOUT; break; }
+      esp_task_wdt_reset();
+      gpsRead();
+      double la = 0, lo = 0; FixShow now = myFix.show(millis(), la, lo);
+      if (!ui.active() && !mainMenu.on && !helpOn && millis() - drawnAt >= 300 && (now != was || la != wasLat || lo != wasLon)) {
+        was = now; wasLat = la; wasLon = lo; drawnAt = millis();
+        if ((now == FIX_LIVE || now == FIX_HELD) && chase.followingMe() && !chase.paused) { clat = la; clon = lo; }
+        render();
+      }
+      delay(5);
+    }
+    int done = radio->finishTransmit(); if (st == RADIOLIB_ERR_NONE) st = done;
+    txOnAir = false; dirty = true;
+  }
+  myFix.txEnded(millis());
+  return st;
+}
+
 // Put one frame on the air after listening first (channel activity detection, up to 3 tries with a random wait).
 // Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12.
 static int txFrame(const unsigned char *f, size_t len) {
@@ -1546,9 +1600,7 @@ static int txFrame(const unsigned char *f, size_t len) {
   // The antenna icon turns red while we are on the air. transmit() blocks, so it is drawn straight onto the panel just before (a few ms, far
   // quicker than a full redraw), on the map only and never with the screen off; the next redraw puts the normal icon back.
   if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, 65); dirty = true; }
-  uint32_t onAir = millis();
-  pstage(22); int st = radio->transmit(f, len); pstage(23);
-  myFix.transmitted(onAir, millis());
+  pstage(22); int st = radioSend(f, len); pstage(23);
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
   rxFlag = false;                                   // the TX-done interrupt shares the receive pin
@@ -1579,11 +1631,12 @@ static bool sendBeacon(bool automatic = false) {
   size_t len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, S.comment);
   if (!len) { say("Beacon too long"); return false; }
   say("Sending beacon..."); if (!ui.active() && screenState != 2) render();   // never draw while the screen is off: the panel is asleep and its bus was just woken from light sleep
+  double sentLat = gps.fix.lat, sentLon = gps.fix.lon;          // newer reports may be read while it is being sent
   int r = txFrame(f, len);
   blogBeacon('B', r);
   if (r == 1) { say("Channel busy: beacon skipped"); return false; }
   if (r != 0) { say("TX failed"); if (!automatic || txBack.buzz()) haptic.play(H_ERROR); return false; }   // you asked: always buzz; on its own: once
-  txCount++; beacon.sent(millis(), gps.fix.lat, gps.fix.lon); lastBeaconUtc = utcNow();
+  txCount++; beacon.sent(millis(), sentLat, sentLon); lastBeaconUtc = utcNow();
   pstage(25); haptic.play(H_MESSAGE); pstage(26); say("Beacon sent");
   return true;
 }
@@ -1822,24 +1875,7 @@ void loop() {
   else delay(screenState ? 10 : 2);                  // let the processor idle between passes (the radio, GPS and knob are interrupt or buffer driven)
 
   // GPS characters
-  while (Serial1.available()) {
-    lastGpsByte = millis(); gpsWinBytes++;
-    if (demoMode) { Serial1.read(); continue; }                // demo: the real GPS is ignored
-    char gc = (char)Serial1.read(); unsigned long badBefore = gps.bad; bool gpsUpdate = gps.feed(gc);
-    satFeed(gc);
-    if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
-    { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
-      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg)) dirty = true; } }      // north-up too: my chevron turns
-    if (!gpsUpdate) continue;
-    if (gps.fix.valid) gpsEverFix = true;
-    myFix.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis(), utcNow());
-    // only redraw when my dot would move at least a pixel at this zoom, or the fix appeared/vanished
-    static bool lastValid = false; static double lastX = 0, lastY = 0;
-    double gx = 0, gy = 0; if (gps.fix.valid) toPx(gps.fix.lat, gps.fix.lon, ZOOMS[zi], gx, gy);
-    if (gps.fix.valid != lastValid || (gps.fix.valid && (fabs(gx - lastX) >= 1.0 || fabs(gy - lastY) >= 1.0))) {
-      lastValid = gps.fix.valid; lastX = gx; lastY = gy; dirty = true;
-    }
-  }
+  gpsRead();
 
   // Test hooks from the Mac (used to take screenshots): "S" screenshot, "M" open Messages, "G<lat>,<lon>,<zoom>\n" put the map there,
   // "V<0-3>\n" choose the L view, "C<call>\n" select a heard station, "X\n" back to the map.
@@ -1917,12 +1953,12 @@ void loop() {
             rstHistPrint();
             Serial.printf("motion reports ignored because of our own buzz: %u\n", (unsigned)motionBuzzIgnored);
             Serial.printf("close-up map: %u draws, last %u ms, longest %u ms; files open %u; read failures %u; terrain %u ms, pictures %u, failed %u; free: loop stack %u bytes at least, PSRAM %u KB, heap %u KB\n", (unsigned)vmDraws, (unsigned)vmDrawMs, (unsigned)vmWorstMs, (unsigned)vmFiles.size(), (unsigned)vmFails, (unsigned)vmReliefMs, (unsigned)vmPics.size(), (unsigned)vmPicFails, (unsigned)uxTaskGetStackHighWaterMark(NULL), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(ESP.getFreeHeap() / 1024));
-            // The app reads nothing while it transmits, so a loss is only timed from when its first report is read, afterwards. After a
-            // transmission the useful figure is when the fix was back, counted from the end of sending.
+            // With the screen on the GPS is read while sending, so the times are good to about a second. With it off the reports are read
+            // afterwards, and a loss then looks shorter than it was.
             Serial.printf("GPS fix lost %lu times, %lu of them right after our transmissions (%lu sent)\n",
                           (unsigned long)myFix.losses, (unsigned long)myFix.txLosses, (unsigned long)myFix.sent);
             for (uint32_t i = myFix.logN > HOLD_LOG ? myFix.logN - HOLD_LOG : 0; i < myFix.logN; i++) { const FixLoss &L = myFix.log[i % HOLD_LOG]; LocalTime t = clockBreak(L.utc);
-              if (L.afterTxMs >= 0) Serial.printf("  %02d:%02d:%02d UTC  after sending: fix back %.1f s after sending ended\n", t.hour, t.min, t.sec, (L.afterTxMs + L.ms) / 1000.0);
+              if (L.afterTxMs >= 0) Serial.printf("  %02d:%02d:%02d UTC  with a transmission: no fix for about %.1f s (began %s)\n", t.hour, t.min, t.sec, L.ms / 1000.0, L.afterTxMs == 0 ? "while sending" : "just after sending");
               else Serial.printf("  %02d:%02d:%02d UTC  not near a transmission: no fix for about %.1f s\n", t.hour, t.min, t.sec, L.ms / 1000.0); }
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
             Serial.printf("GPS power off between searches: %s\n", S.gpsPowerOff ? "on" : "off");
@@ -2007,8 +2043,8 @@ void loop() {
   if (setupMode) { setupTick(); return; }   // while the phone setup screen is open, nothing else runs (receiving still does)
 
   pstage(7);
-  { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind (to the estimate, to old)
-    if (now != was) { was = now; dirty = true; } }
+  { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind or the estimate steps on
+    static double wasLat = 0, wasLon = 0; if (now != was || (now != FIX_LIVE && (la != wasLat || lo != wasLon))) { was = now; wasLat = la; wasLon = lo; dirty = true; } }
   screenTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
