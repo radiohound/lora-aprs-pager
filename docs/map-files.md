@@ -9,12 +9,12 @@ The pager draws two kinds of map from a FAT32 card, which it only reads.
 
 There are two ways to get close-up maps:
 
-* **The public base map** (new; tried with the pager sitting still, not yet road tested): cut your own area, anywhere in the world, from the free Protomaps map of
+* **The public base map** (new; tried parked and on one short drive): cut your own area, anywhere in the world, from the free Protomaps map of
   OpenStreetMap. See the next section. It has **no terrain and no contour lines**.
 * **Files of your own making**, in the layers described under "Format". The author's come from their own map-making pipeline, which is not
   published, and are not offered for download.
 
-**With the public base map a card needs no raster tiles** (new; **a card with no raster folder at all has not been tried yet**): it is drawn at every zoom, 6 to 17. Where it has no tile at a zoom from 6 to 14 (as at the
+**With the public base map a card needs no raster tiles** (new; tried parked and on one short drive): it is drawn at every zoom, 6 to 17. Where it has no tile at a zoom from 6 to 14 (as at the
 edge of a downloaded area, where wider tiles reach further than close ones) the nearest wider one is drawn larger; where there is nothing
 to draw at all the screen says "No map here at this zoom". If the card
 also has raster tiles, they come first at zooms 6 to 14: the public map is drawn there only where there is no raster tile for the middle of

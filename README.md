@@ -33,8 +33,8 @@ placed over a demo map. The other screenshots are real.*
   or **Light**, and an optional **trail outline** (Menu, **Options**, or the phone page). Without terrain, contour lines are drawn.
   Without vector files the map stops at 14, as before. You can now cut the area you want, anywhere in the world, from a free public map of
   OpenStreetMap (no terrain or contours). It is drawn at every zoom where there is no raster tile, with place names and route numbers when
-  zoomed out. **New, tried only with the pager sitting still, on sample areas (demo mode); not road tested, and not tried on a card with no
-  raster folder at all.** In that test a first view took 0.6 to 1.6 s zoomed out, except one at zoom 8 that took 4.8 s; redraws took 0.2 to
+  zoomed out. **New.** Tried parked on sample areas (demo mode), then on one short drive with a card with no raster folder, which went well
+  overall (one pager, one area; no restarts or map read errors, the slowest map draw 1.45 s). In the parked sample-area test a first view took 0.6 to 1.6 s zoomed out, except one at zoom 8 that took 4.8 s; redraws took 0.2 to
   0.3 s, and 0.7 s for a city at zoom 14. How, and the file formats, are in
   [docs/map-files.md](docs/map-files.md). Measured on one pager: a new view takes about 0.7 to 1.4 s, redrawing one already loaded about
   0.14 s in hills and 0.3 to 0.5 s in a dense city. Tried on a drive.
