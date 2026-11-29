@@ -78,6 +78,14 @@ inline char gsvLetter(char sys) { return sys == 'P' ? 'G' : sys == 'L' ? 'R' : s
 // HDOP says how well the satellites in use are spread across the sky (smaller is better). It is not a distance.
 inline const char *gsvDopWord(double h) { return h <= 2.0 ? "very good" : h <= 5.0 ? "good" : h <= 10.0 ? "fair" : "poor"; }
 
+// How many satellites are heard at `cno` dB-Hz or more; -1 = the receiver has sent no signal list yet, so nothing can be said.
+inline int gsvStrongCount(const GsvTable &t, int cno, uint32_t now) {
+  if (!t.sentences) return -1;
+  int n = 0;
+  for (int k = 0; k < GSV_MAX; k++) if (gsvLive(t.s[k], now) && t.s[k].cno >= cno) n++;
+  return n;
+}
+
 // How many satellites are used in the fix, counted from the GSA lists. (The position sentence's own count stops at 12.)
 inline int gsvUsedCount(const GsvTable &t, uint32_t now) {
   int n = 0;

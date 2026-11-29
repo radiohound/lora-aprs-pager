@@ -8,6 +8,7 @@ static char satLine[120]; static int satLineN = 0;
 static bool gpsScreen = false;
 static uint32_t gpsLostAt = 0;                                           // since when there has been no fix (start-up counts)
 
+static int gpsStrongSats() { return gsvStrongCount(satTable, FG_STRONG_CNO, millis()); }
 static void satFeed(char c) {                                            // every character from the GPS
   if (c == '\r') return;
   if (c != '\n') { if (satLineN < (int)sizeof satLine - 1) satLine[satLineN++] = c; return; }
@@ -45,6 +46,7 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
   const int X = 228;
   D.setTextSize(2); D.setCursor(X, 2);
   if (gps.fix.valid) { D.setTextColor(TFT_GREEN, TFT_BLACK); D.print(gsvFixMode(satTable, now) == 3 ? "3D FIX" : gsvFixMode(satTable, now) == 2 ? "2D FIX" : "FIX"); }
+  else if (fixGate.bad) { D.setTextColor(TFT_YELLOW, TFT_BLACK); D.print(fixGate.bad == FG_LOG_ALT ? "BAD ALTITUDE" : "WEAK SIGNAL"); }
   else if (fixGate.held) { D.setTextColor(TFT_YELLOW, TFT_BLACK); D.print("CHECKING JUMP"); }
   else { uint32_t s = (now - gpsLostAt) / 1000; D.setTextColor(TFT_YELLOW, TFT_BLACK); D.printf("SEARCHING %lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60)); }
   D.setTextSize(1); D.setTextColor(0x8410, TFT_BLACK); D.setCursor(480 - 6 * 8 - 3, 3); D.print("G: close");

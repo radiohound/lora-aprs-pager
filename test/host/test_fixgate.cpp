@@ -46,6 +46,23 @@ int main() {
   { Sim s; ready(s); s.g.restarted(); expect(s.g.beaconOk(), "a trusted position may still be beaconed while the GPS sleeps"); s.g.restarted(); expect(s.g.beaconOk(), "also if told twice"); }
   { Sim s; ready(s); s.none(30); s.fix(3); s.g.restarted(); expect(!s.g.beaconOk(), "put to sleep before it was trusted: not sent while asleep"); }
   { Sim s; ready(s); s.fix(9000); s.g.restarted(); expect(!s.g.beaconOk(), "nor a held jump"); }
+  // signal strength: the desk wander. "Valid" reports with one strong satellite, drifting away smoothly
+  { Sim s; auto rep = [&](double m, int strong, double alt = 50) { s.t += 1000; return s.g.feed(true, LA + m * M, LO, 20, s.t, s.t / 1000, 12, 1.3, strong, true, alt); };
+    bool any = false; for (int i = 0; i < 40; i++) any |= rep(i * 6, 1) || s.g.beaconOk(); expect(!any, "never strong: nothing believed");
+    for (int i = 0; i < 15; i++) rep(0, 9); expect(s.g.beaconOk(), "good signals: believed, and sent after 10 s");
+    bool all = true; for (int i = 0; i < 5; i++) all &= rep(0, 1); expect(all && s.g.beaconOk(), "a lapse of 5 s is let pass (a transmission)");
+    any = false; for (int i = 0; i < 200; i++) any |= rep(10 + i * 6, i % 7 == 6 ? 3 : 1) || s.g.beaconOk(); expect(!any, "weak and drifting for minutes: nothing believed or sent");
+    expect(s.story().find('W') != std::string::npos && s.g.weakSkipped >= 200, "logged and counted");
+    expect(rep(3, 8) && !s.g.beaconOk(), "good again: shown, beacon waits"); for (int i = 0; i < 12; i++) rep(3, 8); expect(s.g.beaconOk(), "then sent");
+    expect(s.story().find('G') != std::string::npos, "logged as good again");
+    expect(!rep(3, 12, -1018) && !s.g.beaconOk(), "1018 m below sea level: not used, however strong"); expect(rep(3, 12, -400), "400 m below is possible") ; }
+  { Sim s; auto rep = [&](double alt) { s.t += 1000; return s.g.feed(true, LA, LO, 0, s.t, s.t / 1000, 12, 1.0, 9, true, alt); };
+    for (int i = 0; i < 15; i++) rep(50); expect(!rep(1500), "up 1450 m in a second: held like a jump"); expect(rep(55), "and back");
+    double a = 55; bool all = true; for (int i = 0; i < 600; i++) { a += 6; all &= rep(a); } expect(all, "a balloon going up at 6 m/s");
+    for (int i = 0; i < 100; i++) { a -= 60; if (a < 0) a = 0; all &= rep(a); } expect(all, "and coming down at 60 m/s"); }
+  { Sim s; s.t += 1000; expect(s.g.feed(true, LA, LO, 0, s.t, 1, 6, 1.0, -1), "no signal list from the receiver: not checked"); }
+  { Sim s; for (int i = 0; i < 15; i++) { s.t += 1000; s.g.feed(true, LA, LO, 0, s.t, 1, 9, 1.0, 9); } s.g.restarted(); s.t += 60000;
+    expect(!s.g.feed(true, LA, LO, 0, s.t, 1, 9, 1.0, 1), "after a sleep the signals must be good again, whatever they were before"); }
   // times that wrap
   { Sim s; s.t = 0xFFFFFFFFu - 15000; ready(s); s.none(15); s.fix(0); expect(s.untilBeacon(0) == 10, "across the millisecond counter's wrap"); }
   printf(fails ? "%d FAILED\n" : "all fix-gate tests passed\n", fails); return fails ? 1 : 0;

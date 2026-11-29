@@ -53,5 +53,10 @@ int main() {
     expect(p.fix.valid && p.fix.sats == 9 && fabs(p.fix.hdop - 0.92) < 1e-6 && p.fix.haveAlt && fabs(p.fix.altM - 245.3) < 1e-6, "HDOP and altitude from GGA");
     send(p, "GNGGA,120001.00,3730.0000,N,12200.0000,W,1,03,4.10,,M,,M,,"); expect(!p.fix.haveAlt, "no altitude given");
     send(p, "GNGGA,120002.00,,,,,0,00,99.99,,,,,,"); expect(!p.fix.valid && !p.fix.haveAlt, "no fix"); }
+  { GsvTable t; if (gsvStrongCount(t, 20, 1000) != -1) { fails++; printf("FAIL: no signal list yet must read as unknown\n"); }
+    const char *l = "$GPGSV,1,1,05,01,40,100,25,02,50,200,20,03,10,020,19,04,60,300,,05,30,150,41*00";
+    gsvFeedLine(t, l, 1000);
+    if (gsvStrongCount(t, 20, 1000) != 3) { fails++; printf("FAIL: three satellites at 20 or more\n"); }
+    if (gsvStrongCount(t, 20, 1000 + 4000) != 0) { fails++; printf("FAIL: old readings do not count\n"); } }
   printf(fails ? "%d FAILED\n" : "all GSV tests passed\n", fails); return fails ? 1 : 0;
 }

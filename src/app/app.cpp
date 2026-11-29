@@ -348,6 +348,7 @@ static Chase chase;                          // what the map follows (me unless 
 static HeadingUp heading;                    // the direction of travel, for the heading-up map (headingup.h)
 static FixGate fixGate;                      // which GPS positions are believed (fixgate.h)
 static void gateFix();
+static int gpsStrongSats();
 static const int LIST_W = 130;
 // The four views of the L key, named: shown as a pop-up when you switch.
 //   LIST+MAP      list of heard stations on the left, map on the right, station icons on the map
@@ -1653,9 +1654,11 @@ static int scanChannelBounded() {
 // one that was: the map, the beacons, distances and the saved position never see the other.
 static void gateFix() {
   static double okLat = 0, okLon = 0; static bool okHave = false;
-  bool ok = fixGate.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, millis(), utcNow(), gps.fix.sats, gps.fix.hdop);
+  bool ok = fixGate.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, millis(), utcNow(), gps.fix.sats, gps.fix.hdop,
+                         gpsStrongSats(), gps.fix.haveAlt, gps.fix.altM);
   if (ok) { okLat = gps.fix.lat; okLon = gps.fix.lon; okHave = true; return; }
   gps.fix.valid = false;
+  heading.moving = heading.sure = heading.steady = 0;     // the arrow wants unbroken readings
   if (okHave) { gps.fix.lat = okLat; gps.fix.lon = okLon; }
 }
 static void gpsRead() {
@@ -2183,11 +2186,14 @@ void loop() {
             for (uint32_t i = myFix.logN > HOLD_LOG ? myFix.logN - HOLD_LOG : 0; i < myFix.logN; i++) { const FixLoss &L = myFix.log[i % HOLD_LOG]; LocalTime t = clockBreak(L.utc);
               if (L.afterTxMs >= 0) Serial.printf("  %02d:%02d:%02d UTC  with a transmission: no fix for about %.1f s (began %s)\n", t.hour, t.min, t.sec, L.ms / 1000.0, L.afterTxMs == 0 ? "while sending" : "just after sending");
               else Serial.printf("  %02d:%02d:%02d UTC  not near a transmission: no fix for about %.1f s\n", t.hour, t.min, t.sec, L.ms / 1000.0); }
+            Serial.printf("GPS signal: %d satellites at %d dB-Hz or more at the last report; reports used %lu, not used: weak %lu, altitude %lu\n",
+                          fixGate.strongNow, FG_STRONG_CNO, (unsigned long)fixGate.good, (unsigned long)fixGate.weakSkipped, (unsigned long)fixGate.altSkipped);
             Serial.printf("GPS position checks: %lu jumps held; beacons %s\n", (unsigned long)fixGate.jumps, fixGate.beaconOk() ? "allowed" : fixGate.held ? "waiting: checking a jump" : "waiting for a steady fix");
             for (uint32_t i = fixGate.logN > FG_LOG_N ? fixGate.logN - FG_LOG_N : 0; i < fixGate.logN; i++) { const FgLog &L = fixGate.log[i % FG_LOG_N]; LocalTime t = clockBreak(L.utc);
-              Serial.printf("  %02d:%02d:%02d UTC  %-28s %2d sats  HDOP %4.1f  %6ld m away  %u s\n", t.hour, t.min, t.sec,
+              Serial.printf("  %02d:%02d:%02d UTC  %-28s %2d sats  %2d strong  HDOP %4.1f  %6ld m away  %u s\n", t.hour, t.min, t.sec,
+                            L.what == FG_LOG_WEAK ? "weak signals: not used" : L.what == FG_LOG_ALT ? "impossible altitude: not used" : L.what == FG_LOG_GOOD ? "usable again" :
                             L.what == FG_LOG_REGAIN ? "fix again after a long loss" : L.what == FG_LOG_STEADY ? "steady: beacons allowed" : L.what == FG_LOG_JUMP ? "JUMP held back" : L.what == FG_LOG_ACCEPT ? "jump believed after 30 s" : "held jump gone",
-                            L.sats, L.hdop10 / 10.0, (long)L.metres, L.secs); }
+                            L.sats, L.strong, L.hdop10 / 10.0, (long)L.metres, L.secs); }
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
             Serial.printf("turn sensor: %s, %lu readings, turned %.0f, run %lu\n", gyroMissing ? "NOT AVAILABLE" : !gyroOn ? "off" : gyroTurnReady(gyroT, millis()) ? "on, ready" : "on, NO readings",
                           (unsigned long)gyroT.samples, gyroT.deg, (unsigned long)gyroT.run);

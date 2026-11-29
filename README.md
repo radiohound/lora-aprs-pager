@@ -111,6 +111,12 @@ placed over a demo map. The other screenshots are real.*
   for 30 s. And after losing the fix for more than 10 s, and at start-up, the map shows the new fix at once but a beacon waits until it has
   been steady for 10 s. Switching the GPS off to save power does not count as losing it. A wrong position that is near, or stays put long
   enough, still gets through. After a long real gap in which you travelled far (without the speed to explain it), expect the 30 s wait.
+- **Weak signals are not believed (new, not yet tried on a pager).** On a desk indoors the receiver reported a good-looking fix (3D, HDOP
+  1.3) while the position drifted more than a kilometre away, 1000 m below sea level: all but one satellite was weaker than 20 dB-Hz. HDOP
+  says nothing about signal strength. A position is now used only with **at least 4 satellites at 20 dB-Hz or more** (lapses up to 5 s pass,
+  for our own transmissions) and an altitude above -500 m; a change of altitude faster than flight is treated as a jump. Otherwise the arrow
+  is grey, nothing is sent, and the GPS screen says **WEAK SIGNAL**. These limits come from one pager and a few screens: indoors, in cities or
+  under trees they may refuse a position that would have been good enough, and strong reflected signals can still be wrong.
 - **Position chevron.** Once the GPS has shown a direction of travel, your position on the map is a red chevron (arrow head) pointing that way,
   with your call sign beside it: straight up on a heading-up map, along your course on a north-up one. It keeps the last direction while you stand
   still. **After a stop the GPS is checked against the gyro (new; tried on one walk, not yet on a drive):** on one drive the arrow turned while waiting at a
