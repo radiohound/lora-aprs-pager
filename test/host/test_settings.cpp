@@ -75,9 +75,11 @@ int main() {
   { M m7 = good(); m7["headup"] = "1"; PagerSettings u7; std::string e7; expect(parse(m7, u7, e7) && u7.headingUp, "heading-up setting parsed");
     std::string j7 = settingsToJson(u7); expect(j7.find("\"headup\":1,") != std::string::npos, "JSON carries it");
     PagerSettings d7; expect(!d7.headingUp, "heading-up is off by default"); }
-  { M m8 = good(); m8["mapterr"] = "1"; m8["tedge"] = "1"; PagerSettings u8; std::string e8; expect(parse(m8, u8, e8) && u8.terrainLight && u8.trailEdge, "map terrain and trail outline parsed");
+  { M m8 = good(); m8["mapterr"] = "1"; m8["tedge"] = "1"; PagerSettings u8; std::string e8; expect(parse(m8, u8, e8) && u8.terrain == 1 && u8.trailEdge, "map terrain and trail outline parsed");
+    { M m9 = good(); m9["mapterr"] = "2"; PagerSettings u9; std::string e9; expect(parse(m9, u9, e9) && u9.terrain == 2 && settingsToJson(u9).find("\"mapterr\":2") != std::string::npos, "terrain off");
+      m9["mapterr"] = "3"; expect(!parse(m9, u9, e9), "terrain 3 refused"); }
     std::string j8 = settingsToJson(u8); expect(j8.find("\"mapterr\":1,\"tedge\":1}") != std::string::npos, "JSON carries them, and is not cut off");
-    PagerSettings d8; expect(!d8.terrainLight && !d8.trailEdge, "full terrain and no trail outline by default"); }
+    PagerSettings d8; expect(d8.terrain == 0 && !d8.trailEdge, "full terrain and no trail outline by default"); }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

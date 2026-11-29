@@ -897,7 +897,7 @@ static void render() {
     }
     cpuSet(240);                              // vector drawing at full speed also when nothing was touched (screenTick lowers it again)
     vmRasterFree();                                        // the terrain pictures need the room the raster tiles take
-    vmDraw(D, x0, W - x0, H, clat, clon, z, turned ? heading.deg : 0.0, keep, S.terrainLight, S.trailEdge);
+    vmDraw(D, x0, W - x0, H, clat, clon, z, turned ? heading.deg : 0.0, keep, S.terrain, S.trailEdge);
   }
   int lx[49], ly[49], lw[49], nl = 0;                          // label boxes placed so far (left, top, width; all 11 px high), mine first
   int ownTx = 0, ownTy = 0;                                    // where my label's text starts
@@ -1149,7 +1149,7 @@ static void saveSettings(const PagerSettings &x) {
   p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("mapterr", x.terrainLight ? "1" : "0"); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
+  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 static PagerSettings loadSettings() {
   PagerSettings x; Preferences p; p.begin("pgr-aprs", true);
@@ -1896,7 +1896,7 @@ static void openMapMenu(int sel) {
   mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Options");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;
   mmAdd(S.headingUp ? "Heading up: ON" : "Heading up: off", MA_HEADING);
-  mmAdd(S.terrainLight ? "Terrain: LIGHT" : "Terrain: FULL", MA_TERRAIN);
+  mmAdd(S.terrain == 2 ? "Terrain: off (faster map)" : S.terrain == 1 ? "Terrain: LIGHT" : "Terrain: FULL", MA_TERRAIN);
   mmAdd(S.trailEdge ? "Trail outline: ON" : "Trail outline: off", MA_TRAILEDGE);
   { char t[32]; snprintf(t, sizeof t, "Mail: %s", msgSoundName(S.msgSound)); mmAdd(t, MA_MSGSOUND);
     snprintf(t, sizeof t, "Speaker volume: %d of %d", S.volume, VOLUME_MOST); mmAdd(t, MA_VOLUME);
@@ -1911,7 +1911,7 @@ static void mainMenuAct(MenuAct a) {
     case MA_MESSAGES: ui.open(); break;
     case MA_MAPOPTS: openMapMenu(0); break;
     case MA_HEADING: toggleHeadingUp(); openMapMenu(0); break;
-    case MA_TERRAIN: S.terrainLight = !S.terrainLight; saveFlag("mapterr", S.terrainLight); openMapMenu(1); break;
+    case MA_TERRAIN: S.terrain = (S.terrain + 1) % 3; { Preferences p; p.begin("pgr-aprs", false); p.putString("mapterr", String(S.terrain)); p.end(); } openMapMenu(1); break;
     case MA_TRAILEDGE: S.trailEdge = !S.trailEdge; saveFlag("tedge", S.trailEdge); openMapMenu(2); break;
     case MA_GPS: gpsScreenOpen(true); break;
     case MA_VOLUME:                                          // one step up each press, then round to the quietest; each is heard
@@ -2115,7 +2115,7 @@ void loop() {
 #ifdef GYRO_POWER
         else if (cmd[0] == 'Z') gpPrint();
 #endif
-        else if (cmd[0] == 'O') { S.terrainLight = cmd[1] == '1'; S.trailEdge = cmd[1] && cmd[2] == '1'; dirty = true; }   // test: O<light><outline>, not saved
+        else if (cmd[0] == 'O') { S.terrain = cmd[1] >= '0' && cmd[1] <= '2' ? cmd[1] - '0' : 0; S.trailEdge = cmd[1] && cmd[2] == '1'; dirty = true; }   // test: O<terrain 0..2><outline>, not saved
         else if (cmd[0] == 'K') {   // test: K0 = idle long enough for the screen to go off, K1 = wake, K2 = forget the close-up map's files and tiles, T = print the last draw's times
           if (cmd[1] == '1') screenTouch(); else if (cmd[1] == '2') { vmClose(); vmWorstMs = 0; vmWorstT = {}; }
           else if (cmd[1] == '3') { for (const VmTimes *t : {&vmT, &vmWorstT}) Serial.printf("%s ms: total %u | opening files %u (%u) | reading card %u (%u reads, %u KB) | unpacking %u | terrain pictures %u (%u) | turning terrain %u | names %u | lines and the rest %u\n",

@@ -295,7 +295,7 @@ static void vmAlong(lgfx::LovyanGFX &D, int cx, int cy, const char *text, float 
 }
 // Draw the map into the area x0 .. x0+w-1, 0 .. h-1 of D: `lat`, `lon` in its middle, `headingDeg` at the top. `keepClear` (in the area's
 // own coordinates): places where the application draws its things, which names and symbols leave free.
-static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double lon, int zoom, double headingDeg, const std::vector<vt::Box> &keepClear, bool light, bool trailEdge) {
+static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double lon, int zoom, double headingDeg, const std::vector<vt::Box> &keepClear, int terrain, bool trailEdge) {
   uint32_t t0 = millis(); vmT = {};
   vt::View v{lat, lon, zoom, headingDeg, x0, 0, w, h};
   if (zoom <= vt::WIDE_MOST) v.from = vmWideDataZoom(zoom, lat, lon);       // normally the view's own zoom
@@ -303,7 +303,7 @@ static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double 
   D.setClipRect(x0, 0, w, h);
   v.trailCasing = trailEdge;
   D.fillRect(x0, 0, w, h, D.color565(233, 232, 224));
-  bool relief = vmRelief(D, v, light);
+  bool relief = terrain != 2 && vmRelief(D, v, terrain == 1);              // off: no terrain file is read at all
   int tx0, ty0, tx1, ty1; vt::tileRange(v, tx0, ty0, tx1, ty1); int dz = v.dataZoom();
   VmPainter paint(D); vt::DrawCount count;
   paint.trailWidth = relief ? 2 : 1;
@@ -316,7 +316,7 @@ static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double 
   }
   for (int pass = 0; pass < vt::PASS_COUNT; pass++) {
     bool trail = pass == vt::PASS_TRAIL_CASING || pass == vt::PASS_TRAIL;
-    if (pass == vt::PASS_CONTOUR && relief) continue;                      // shaded terrain shows the ground better than contour lines
+    if (pass == vt::PASS_CONTOUR && (relief || terrain == 2)) continue;    // shaded terrain shows the ground better than contour lines; off: neither
     for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
       bool base = wide || vmUsesBase(dz, tx, ty);                          // then: contours still from a land file; everything else from the base map
       if (wide && pass == vt::PASS_CONTOUR) {}

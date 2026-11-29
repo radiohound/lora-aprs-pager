@@ -29,8 +29,10 @@ placed over a demo map. The other screenshots are real.*
   beacons are used as with a map. The card is looked for **at start-up only**: after putting one in, restart the pager.
 - **Close-up vector maps, zooms 15 to 17 (new).** With vector files on the card, zooming past 14 shows roads, trails, points of interest,
   streams and water drawn by the pager itself, with street and trail names written along their lines (and kept upright as the map turns),
-  abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**
-  or **Light**, and an optional **trail outline** (Menu, **Options**, or the phone page). Without terrain, contour lines are drawn.
+  abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**,
+  **Light** or **Off**, and an optional **trail outline** (Menu, **Options**, or the phone page). Where there is no terrain file, contour lines
+  are drawn. **Off** (Full is the default) draws neither shading nor contour lines, for a **faster map**; it makes no difference to raster maps, whose
+  shading is part of the picture.
   Without vector files the map stops at 14, as before. You can now cut the area you want, anywhere in the world, from a free public map of
   OpenStreetMap (no terrain or contours). It is drawn at every zoom where there is no raster tile, with place names and route numbers when
   zoomed out. **New.** Tried parked on sample areas (demo mode), then on one short drive with a card with no raster folder, which went well
@@ -128,7 +130,7 @@ placed over a demo map. The other screenshots are real.*
   301 real packets with an independent decoder.
 - **Haptic feedback** on knob clicks, new messages, acks and errors.
 - **Screenshots over USB** for documentation (`tools/screenshot.py`). The firmware also answers a few one-letter test commands on USB serial
-  (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus and the GPS screen, `O<light><outline>` terrain look for tests (not saved), `K0` / `K1` screen off / wake and `K2` / `K3` close-up map test aids, `Q1` / `Q0` GPS screen on / off, `U<degrees>` test the heading-up map (`U-1` off),
+  (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus and the GPS screen, `O<terrain><outline>` terrain look for tests (not saved), `K0` / `K1` screen off / wake and `K2` / `K3` close-up map test aids, `Q1` / `Q0` GPS screen on / off, `U<degrees>` test the heading-up map (`U-1` off),
   `D<lat>,<lon>[,zoom]` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart), and `P...` commands for power
   testing (see [docs/low-power.md](docs/low-power.md)). Send them only from your own computer.
 

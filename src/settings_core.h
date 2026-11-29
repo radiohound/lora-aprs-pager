@@ -37,7 +37,7 @@ struct PagerSettings {
   bool slow40 = true;              // processor at 40 MHz instead of 80 while the screen is off and no USB is connected (saves about 9 mA while awake)
   bool gpsPowerOff = true;          // switch the GPS supply off between searches (screen off) instead of its backup mode: saved 7.7 mA in the leak test
   bool headingUp = false;           // turn the map so the way I am moving is at the top (only while it follows me); H key, menu, phone page
-  bool terrainLight = false;        // terrain under the close-up map: false = full strength, true = lightened (menu, phone page)
+  int terrain = 0;                  // shaded terrain under the vector map: 0 full, 1 lightened, 2 off, which draws faster (menu, phone page)
   bool trailEdge = false;           // a light edge round trails on the close-up map (menu, phone page)
   int gpsBackstopMin = 60;         // with the motion sensor: how often the GPS wakes anyway while nothing moves (keeps its satellite data fresh), minutes
 };
@@ -171,8 +171,8 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
   n.gpsPowerOff = b;
   if (!num("headup", 0, 1, b, "Heading-up map: 0 or 1")) return false;
   n.headingUp = b;
-  if (!num("mapterr", 0, 1, b, "Map terrain: 0 (full) or 1 (light)")) return false;
-  n.terrainLight = b;
+  if (!num("mapterr", 0, 2, b, "Map terrain: 0 (full), 1 (light) or 2 (off)")) return false;
+  n.terrain = b;
   if (!num("tedge", 0, 1, b, "Trail outline: 0 or 1")) return false;
   n.trailEdge = b;
   out = n; return true;
@@ -190,6 +190,6 @@ inline std::string settingsToJson(const PagerSettings &s) {
   snprintf(b, sizeof b, "{\"call\":\"%s\",\"path\":\"%s\",\"table\":\"%s\",\"sym\":\"%s\",\"comment\":\"%s\",\"txdbm\":%d,\"moving\":%d,"
            "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"msgsnd\":%d,\"refv\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d}",
            s.call, pa.c_str(), tb.c_str(), sy.c_str(), cm.c_str(), s.txDbm, s.movingSec, s.stationaryMin, s.moveMetres,
-           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.msgSound, s.refuseVoice ? 1 : 0, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrainLight ? 1 : 0, s.trailEdge ? 1 : 0);
+           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.msgSound, s.refuseVoice ? 1 : 0, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0);
   return b;
 }
