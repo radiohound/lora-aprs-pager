@@ -166,7 +166,7 @@ button and a power-on the same way.
 padlock shows on the map. It is a separate choice from what the map follows, and is always off after a restart.
 
 **Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close. **Options** in it holds heading-up, terrain
-(Full / Light), the trail outline, the **speaker volume** (5 steps; each press goes one up and plays your message sound) and the **screen
+(Full / Light), the trail outline, the **message sound** ("Mail": each press takes the next of the four sounds or Off, and plays it), the **speaker volume** (5 steps; each press goes one up and plays your message sound) and the **screen
 brightness** (5 steps). Volume and brightness are on the phone setup page too. Battery warnings are never quieter than volume 3.
 
 **Full list view:** turn = select a station, press = write a message to it, long press = show it on the map.

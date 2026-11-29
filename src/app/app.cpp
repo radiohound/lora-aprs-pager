@@ -621,7 +621,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][32]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static RstHist rstHist;                                          // restart history, kept in flash (rsthist.h)
@@ -1835,7 +1835,8 @@ static void openMapMenu(int sel) {
   mmAdd(S.headingUp ? "Heading up: ON" : "Heading up: off", MA_HEADING);
   mmAdd(S.terrainLight ? "Terrain: LIGHT" : "Terrain: FULL", MA_TERRAIN);
   mmAdd(S.trailEdge ? "Trail outline: ON" : "Trail outline: off", MA_TRAILEDGE);
-  { char t[32]; snprintf(t, sizeof t, "Speaker volume: %d of %d", S.volume, VOLUME_MOST); mmAdd(t, MA_VOLUME);
+  { char t[32]; snprintf(t, sizeof t, "Mail: %s", msgSoundName(S.msgSound)); mmAdd(t, MA_MSGSOUND);
+    snprintf(t, sizeof t, "Speaker volume: %d of %d", S.volume, VOLUME_MOST); mmAdd(t, MA_VOLUME);
     snprintf(t, sizeof t, "Brightness: %d of %d", brightStep(S.brightness) + 1, BRIGHT_STEPS); mmAdd(t, MA_BRIGHT); }
   mmAdd("Close menu", MA_CLOSE);
   mainMenu.sel = sel; dirty = true;
@@ -1853,11 +1854,15 @@ static void mainMenuAct(MenuAct a) {
     case MA_VOLUME:                                          // one step up each press, then round to the quietest; each is heard
       S.volume = S.volume >= VOLUME_MOST ? 1 : S.volume + 1;
       { Preferences p; p.begin("pgr-aprs", false); p.putString("vol", String(S.volume)); p.end(); }
-      msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT; openMapMenu(3); break;
+      msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT; openMapMenu(4); break;
     case MA_BRIGHT:
       S.brightness = BRIGHT_LEVEL[(brightStep(S.brightness) + 1) % BRIGHT_STEPS];
       { Preferences p; p.begin("pgr-aprs", false); p.putString("bright", String(S.brightness)); p.end(); }
-      tft.setBrightness(S.brightness); openMapMenu(4); break;
+      tft.setBrightness(S.brightness); openMapMenu(5); break;
+    case MA_MSGSOUND:                                        // the next choice each press: the four sounds, then Off; a sound is heard
+      S.msgSound = (S.msgSound + 1) % MSND_COUNT;
+      { Preferences p; p.begin("pgr-aprs", false); p.putString("msgsnd", String(S.msgSound)); p.end(); }
+      msgSoundDue = S.msgSound; openMapMenu(3); break;
     case MA_HELP: helpOn = true; helpPage = 0; break;
     case MA_SETUP: startSetup(); drawSetup(); break;
     case MA_BEACON: if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); break;
