@@ -53,10 +53,11 @@ int main() {
   expect(std::string(PagerSettings().call) == "N0CALL", "default call is N0CALL");
   { M m4 = good(); m4["slow40"] = "1"; PagerSettings u4; std::string e4; expect(parse(m4, u4, e4) && u4.slow40, "slow processor setting parsed");
     std::string j4 = settingsToJson(u4); expect(j4.find("\"slow40\":1,") != std::string::npos, "JSON carries it");
-    PagerSettings d4; expect(!d4.slow40, "slow processor is off by default"); }
+    PagerSettings d4; expect(d4.slow40 && d4.gpsPowerOff, "both screen-off power settings are on by default"); }
+  { PagerSettings o; o.slow40 = false; o.gpsPowerOff = false; settingsUpgradePower(o, false); expect(o.slow40 && o.gpsPowerOff, "settings saved before: both switched on once");
+    o.slow40 = false; o.gpsPowerOff = false; settingsUpgradePower(o, true); expect(!o.slow40 && !o.gpsPowerOff, "switched off since: kept off"); }
   { M m5 = good(); m5["gpsoff"] = "1"; PagerSettings u5; std::string e5; expect(parse(m5, u5, e5) && u5.gpsPowerOff, "GPS power off setting parsed");
-    std::string j5 = settingsToJson(u5); expect(j5.find("\"gpsoff\":1,") != std::string::npos, "JSON carries it");
-    PagerSettings d5; expect(!d5.gpsPowerOff, "GPS power off is off by default"); }
+    std::string j5 = settingsToJson(u5); expect(j5.find("\"gpsoff\":1,") != std::string::npos, "JSON carries it"); }
   { PagerSettings d6; expect(d6.moveMetres == 200, "moved distance defaults to 200 m");
     PagerSettings a1; a1.moveMetres = 150; settingsUpgradeMove(a1, false); expect(a1.moveMetres == 200, "an old saved 150 m becomes 200");
     PagerSettings a2; a2.moveMetres = 150; settingsUpgradeMove(a2, true); expect(a2.moveMetres == 150, "150 chosen since then is kept");

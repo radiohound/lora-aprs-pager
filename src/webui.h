@@ -58,11 +58,11 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <label for="gpsmv">GPS wakes for a fix every, while moving</label><select id="gpsmv"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select>
 <label for="gpsst">GPS wakes for a fix every, once standing still</label><select id="gpsst"><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select>
 <div class="chk"><input type="checkbox" id="rxd"><label for="rxd">Radio listens in short bursts while the screen is off (saves about 2 mA; may miss weak packets)</label></div>
-<div class="chk"><input type="checkbox" id="slow40"><label for="slow40">Slower processor (40 MHz) while the screen is off (new, being tested)</label></div>
+<div class="chk"><input type="checkbox" id="slow40"><label for="slow40">Slower processor (40 MHz) while the screen is off (saves power; on by default)</label></div>
 <div class="chk"><input type="checkbox" id="headup"><label for="headup">Heading-up map: the way you are moving is at the top (H key)</label></div>
 <div class="chk"><input type="checkbox" id="mapterr"><label for="mapterr">Lighter terrain on the close-up map (unticked: full terrain)</label></div>
 <div class="chk"><input type="checkbox" id="tedge"><label for="tedge">Trail outline: a light edge round trails on the close-up map</label></div>
-<div class="chk"><input type="checkbox" id="gpsoff"><label for="gpsoff">Switch GPS power off between searches (new, being tested)</label></div>
+<div class="chk"><input type="checkbox" id="gpsoff"><label for="gpsoff">Switch GPS power off between searches (saves power; on by default)</label></div>
 <div class="chk"><input type="checkbox" id="gpsmo"><label for="gpsmo">Wake the GPS when the pager moves (motion sensor)</label></div>
 <label for="gpsbk">With the motion sensor: GPS wakes anyway every, while nothing moves</label><select id="gpsbk"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option></select>
 <small>With the screen off the pager sleeps and still hears every packet. The GPS is the biggest cost: it wakes briefly for a fix, and once two fixes in a row show you have not moved (or it cannot see the sky) it waits the longer time. The cost: a beacon sent while the screen is off uses the last fix, and a move is noticed at the next wake. Switch GPS sleep off to keep the GPS running (uses much more battery).</small></div>

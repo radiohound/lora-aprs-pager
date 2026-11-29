@@ -30,8 +30,8 @@ struct PagerSettings {
   int gpsStillMin = 5;             // GPS wake interval once the pager has stayed put, minutes (without the motion sensor)
   bool gpsMotion = false;          // the motion sensor (Bosch BHI260AP) wakes the GPS when the pager moves; off until the sensor wake is proven on the pager
   bool rxDuty = false;             // while the screen is off the radio sleeps and wakes in short bursts to catch a packet's preamble (only at SF11/SF12; off until tested against real traffic)
-  bool slow40 = false;             // processor at 40 MHz instead of 80 while the screen is off and no USB is connected (saves about 9 mA while awake)
-  bool gpsPowerOff = false;         // switch the GPS supply off between searches (screen off) instead of its backup mode: saved 7.7 mA in the leak test
+  bool slow40 = true;              // processor at 40 MHz instead of 80 while the screen is off and no USB is connected (saves about 9 mA while awake)
+  bool gpsPowerOff = true;          // switch the GPS supply off between searches (screen off) instead of its backup mode: saved 7.7 mA in the leak test
   bool headingUp = false;           // turn the map so the way I am moving is at the top (only while it follows me); H key, menu, phone page
   bool terrainLight = false;        // terrain under the close-up map: false = full strength, true = lightened (menu, phone page)
   bool trailEdge = false;           // a light edge round trails on the close-up map (menu, phone page)
@@ -90,7 +90,7 @@ inline bool settingsValidSymbol(char table, char code) {
 // field is missing the whole load fails and the pager silently falls back to factory settings (the call sign would be lost).
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "0"}, {"gpsoff", "0"}, {"headup", "0"}, {"mapterr", "0"}, {"tedge", "0"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "0"}, {"mapterr", "0"}, {"tedge", "0"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }
@@ -98,6 +98,11 @@ inline bool settingsLaterDefault(const char *k, std::string &v) {
 // The "moved" distance used to default to 150 m, and a saved set of settings keeps its number. Once: a saved 150 becomes 200. `savedSince200` is
 // true when the settings were saved by a version with the new default, so a 150 chosen after that is kept. Other distances are never changed.
 inline void settingsUpgradeMove(PagerSettings &s, bool savedSince200) { if (!savedSince200 && s.moveMetres == 150) s.moveMetres = 200; }
+
+// The two screen-off power settings (40 MHz, GPS supply off between searches) used to be off by default, and a saved set of settings keeps its
+// values. Once: both are switched on. `savedSincePowerOn` is true when the settings were saved by a version with the new defaults, so a setting
+// switched off after that stays off.
+inline void settingsUpgradePower(PagerSettings &s, bool savedSincePowerOn) { if (!savedSincePowerOn) { s.slow40 = true; s.gpsPowerOff = true; } }
 
 // Read all fields through get(name, value). Returns true and fills `out` only if EVERY field is valid; otherwise `err` says
 // which one is wrong and `out` is left untouched. Fields: call path table sym comment txdbm moving stationary movem auto haptic bright tz dst baticon dim off gpssl gpsmv gpsst gpsmo gpsbk rxd slow40 gpsoff headup mapterr tedge
