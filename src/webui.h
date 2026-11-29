@@ -14,6 +14,7 @@ label{display:block;margin:.7em 0 .2em;font-weight:600}small{color:var(--mute);d
 input[type=text],input[type=number],select{width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit}
 input[type=range]{width:100%}.row{display:flex;gap:10px}.row>div{flex:1}
 .chk{display:flex;align-items:center;gap:10px;margin:.7em 0}.chk input{width:22px;height:22px}.chk label{margin:0}
+summary{font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.05em;cursor:pointer}details[open] summary{margin-bottom:.6em}
 button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var(--ac);color:#fff;font-weight:700;width:100%}
 #msg{margin-top:10px;min-height:1.4em;font-weight:600}.ok{color:var(--ac)}.err{color:var(--bad)}
 .tabs{display:flex;gap:8px;margin-bottom:8px}.tabs button{background:var(--bg);color:var(--fg);border:1px solid var(--line);padding:8px;width:auto;flex:1;font-weight:600}
@@ -58,11 +59,9 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <label for="gpsmv">GPS wakes for a fix every, while moving</label><select id="gpsmv"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select>
 <label for="gpsst">GPS wakes for a fix every, once standing still</label><select id="gpsst"><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select>
 <div class="chk"><input type="checkbox" id="rxd"><label for="rxd">Radio listens in short bursts while the screen is off (saves about 2 mA; may miss weak packets)</label></div>
-<div class="chk"><input type="checkbox" id="slow40"><label for="slow40">Slower processor (40 MHz) while the screen is off (saves power; on by default)</label></div>
 <div class="chk"><input type="checkbox" id="headup"><label for="headup">Heading-up map: the way you are moving is at the top (H key)</label></div>
 <div class="chk"><input type="checkbox" id="mapterr"><label for="mapterr">Lighter terrain on the close-up map (unticked: full terrain)</label></div>
 <div class="chk"><input type="checkbox" id="tedge"><label for="tedge">Trail outline: a light edge round trails on the close-up map</label></div>
-<div class="chk"><input type="checkbox" id="gpsoff"><label for="gpsoff">Switch GPS power off between searches (saves power; on by default)</label></div>
 <div class="chk"><input type="checkbox" id="gpsmo"><label for="gpsmo">Wake the GPS when the pager moves (motion sensor)</label></div>
 <label for="gpsbk">With the motion sensor: GPS wakes anyway every, while nothing moves</label><select id="gpsbk"><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option></select>
 <small>With the screen off the pager sleeps and still hears every packet. The GPS is the biggest cost: it wakes briefly for a fix, and once two fixes in a row show you have not moved (or it cannot see the sky) it waits the longer time. The cost: a beacon sent while the screen is off uses the last fix, and a move is noticed at the next wake. Switch GPS sleep off to keep the GPS running (uses much more battery).</small></div>
@@ -70,6 +69,14 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <div class="card"><h2>Clock</h2>
 <label for="tz">Time zone (hours from UTC)</label><input type="number" id="tz" min="-12" max="14"><small>The time comes from GPS in UTC. California is -8 (Pacific standard time).</small>
 <div class="chk"><input type="checkbox" id="dst"><label for="dst">Add an hour in US daylight saving time</label></div></div>
+
+<details class="card"><summary>Troubleshooting</summary>
+<small>Leave both of these ticked unless you are having problems with the GPS or the pager. Both save power. If a problem goes away with one
+unticked, please report it.</small>
+<div class="chk"><input type="checkbox" id="gpsoff"><label for="gpsoff">Switch GPS power off between searches</label></div>
+<small>Untick if the GPS often fails to get a fix with the screen off, or beacons show old positions.</small>
+<div class="chk"><input type="checkbox" id="slow40"><label for="slow40">Slower processor (40 MHz) while the screen is off</label></div>
+<small>Untick if something goes wrong only while the screen is off.</small></details>
 
 <button type="submit">Save</button><div id="msg"></div>
 </form>
