@@ -2,6 +2,7 @@
 #pragma once
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 
 inline double geoRad(double d) { return d * M_PI / 180.0; }
 
@@ -27,6 +28,15 @@ inline void geoFmtDist(char *b, size_t n, double km) {
   if (km < 1.0) snprintf(b, n, "%dm", (int)(km * 1000.0 + 0.5));
   else if (km < 10.0) snprintf(b, n, "%.1fkm", km);
   else snprintf(b, n, "%dkm", (int)(km + 0.5));
+}
+// Metres on the ground that one screen pixel covers, on the web map grid (256 px tiles) at this latitude and zoom.
+inline double geoMetresPerPixel(double lat, int zoom) { return 156543.03392 * cos(lat * 3.14159265358979323846 / 180.0) / (double)(1UL << zoom); }
+// A scale bar: the longest of 1, 2 or 5 times a power of ten metres that is no wider than maxPx (at least 1 m). Returns the metres; px gets its width.
+inline double geoScaleBar(double metresPerPixel, int maxPx, int &px) {
+  double most = metresPerPixel * maxPx, best = 1;
+  for (double p = 1; p <= most; p *= 10) for (double m : {1.0, 2.0, 5.0}) if (p * m <= most) best = p * m;
+  px = (int)(best / metresPerPixel + 0.5);
+  return best;
 }
 // age in seconds -> "45s", "3m", "2h", "5d"
 inline void geoFmtAge(char *b, size_t n, unsigned long s) {

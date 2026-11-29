@@ -24,6 +24,9 @@ placed over a demo map. The other screenshots are real.*
 
 - **Map.** Reads the standard `<z>/<x>/<y>.png|jpg` raster tile layout from the SD card (the same layout the T-Deck LoRa APRS
   firmware uses, so one card works in both). Knob to pan and zoom, GPS position, centre on me. Decoded tiles are cached in PSRAM.
+- **Works without an SD card (new).** With no card, or no maps on it, the pager starts as usual and shows **positions only**: you, the heard
+  stations in their places relative to you, and a **scale bar** (metres and kilometres). Zoom, pan, heading-up, the station list, messages and
+  beacons are used as with a map. The card is looked for **at start-up only**: after putting one in, restart the pager.
 - **Close-up vector maps, zooms 15 to 17 (new).** With vector files on the card, zooming past 14 shows roads, trails, points of interest,
   streams and water drawn by the pager itself, with street and trail names written along their lines (and kept upright as the map turns),
   abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**
@@ -250,7 +253,7 @@ Until then the pager listens and shows the map but will not transmit.
 ## SD card
 
 `/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.png` or `.jpg`, 256 px tiles on a FAT32 card (the T-Deck's 128 GB FAT32 card mounts
-as SDHC and works). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14. The optional close-up maps (zooms 15 to 17: vector files and
+as SDHC and works). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14. A card is not required: without one the screen shows positions only. The optional close-up maps (zooms 15 to 17: vector files and
 terrain) go in `/LoRa_Tracker/Vector/`; see [docs/map-files.md](docs/map-files.md).
 Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile packs made for the T-Deck LoRa APRS firmware, or tiles you render yourself
 (for example from OpenStreetMap with a tile-rendering tool, respecting the map data's licence and attribution). This firmware only reads the card.

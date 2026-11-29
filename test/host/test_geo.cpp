@@ -29,6 +29,19 @@ int main() {
   geoFmtAge(b2, sizeof b2, 180); expect(strcmp(b2, "3m") == 0, "3 m");
   geoFmtAge(b2, sizeof b2, 7300); expect(strcmp(b2, "2h") == 0, "2 h");
   geoFmtAge(b2, sizeof b2, 200000); expect(strcmp(b2, "2d") == 0, "2 d");
+  // the scale bar of the positions-only screen
+  expect(near(geoMetresPerPixel(0, 0), 156543.03392, 0.001) && near(geoMetresPerPixel(60, 14), geoMetresPerPixel(0, 14) / 2, 0.001), "metres per pixel");
+  int px = 0;
+  expect(geoScaleBar(1.0, 100, px) == 100 && px == 100, "exactly 100 m");
+  expect(geoScaleBar(7.6, 100, px) == 500 && px == 66, "500 m");
+  expect(geoScaleBar(0.99, 100, px) == 50 && px == 51, "just under 100 m");
+  expect(geoScaleBar(1945.0, 100, px) == 100000 && px == 51, "100 km");
+  bool fits = true;
+  for (int z : {6, 7, 8, 10, 12, 14, 15, 16, 17}) for (double lat : {0.0, 37.0, 51.0, 69.0}) {
+    double mpp = geoMetresPerPixel(lat, z); geoScaleBar(mpp, 100, px);
+    if (px > 100 || px < 40) fits = false;
+  }
+  expect(fits, "the bar is 40 to 100 px at every zoom");
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

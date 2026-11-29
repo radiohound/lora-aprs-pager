@@ -299,6 +299,8 @@ static int drawClockBat(lgfx::LovyanGFX &D, int x, int y, uint16_t bg, bool with
 }
 
 static String root;
+static bool appReady = false;               // setup finished: the main loop may run
+static bool noCard = false, noMaps = false; // no SD card answered at start-up; no maps to draw (no card, or no map folder on it): positions only
 static uint8_t *buf = nullptr;
 static const size_t BUFSZ = 400 * 1024;
 static const int ZOOMS[] = {6, 7, 8, 10, 12, 14, 15, 16, 17};   // up to 14: the raster levels the T-Deck card holds; above: the vector map (vecmap.h)
@@ -623,6 +625,7 @@ static std::string readText(const String &path) {
 }
 static void creditsLoad() {
   creditLines.clear();
+  if (noMaps) { creditHelp.assign(1, "No maps are loaded."); return; }
   std::string all = readText("/LoRa_Tracker/Vector/credits.txt"), raster = readText(root + "/credits.txt");
   if (!raster.empty()) { if (!all.empty()) all += "\n"; all += raster; }
   if (all.empty()) all = "No map credits were provided with the maps on this card.\n(A credits.txt file in the map folder is shown here.)";
@@ -718,9 +721,9 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
 static void render() {
   uint32_t t0 = millis(); misses = 0;
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;   // draw off-screen, then send in one go
-  if (stView != 3 && !gpsScreen && !sdUnpowered && zi >= NZ_RASTER && !vmCovers(clat, clon)) zi = NZ_RASTER - 1;    // no close-up map here: raster, zoom 14
+  if (stView != 3 && !gpsScreen && !noMaps && !sdUnpowered && zi >= NZ_RASTER && !vmCovers(clat, clon)) zi = NZ_RASTER - 1;    // no close-up map here: raster, zoom 14
   int z = ZOOMS[zi], W = tft.width(), H = tft.height(), nmax = 1 << z;
-  bool vec = zi >= NZ_RASTER;
+  bool vec = zi >= NZ_RASTER && !noMaps, raster = !vec && !noMaps;
   int x0 = (stView == 0) ? LIST_W : 0;                // map area is x0 .. W-1
   int xc = x0 + (W - x0) / 2;                         // map centre on screen
   if (gpsScreen) { drawGpsScreen(D); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }   // no map behind it
@@ -731,7 +734,7 @@ static void render() {
   if (stView == 3) { drawFullList(D, W, H); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }    // full list: no map at all
   double cx, cy; toPx(clat, clon, z, cx, cy);
   double ox = cx - xc, oy = cy - H / 2.0;
-  bool turned = headingUpActive() && (vec || rotMapReady());   // the vector map is drawn turned; raster tiles go through rotMap
+  bool turned = headingUpActive() && (noMaps || vec || rotMapReady());   // positions and the vector map are drawn turned; raster tiles go through rotMap
   // the part of the north-up world to draw: the map area itself, or, turned, a square around the centre as wide as the area's diagonal
   lgfx::LovyanGFX &T = turned ? (lgfx::LovyanGFX &)rotMap : D;
   double tox = turned ? cx - ROT_SZ / 2.0 : ox, toy = turned ? cy - ROT_SZ / 2.0 : oy;     // world pixel at T's top left
@@ -740,12 +743,13 @@ static void render() {
   int tx0 = (int)floor((tox + ax0) / 256.0), tx1 = (int)floor((tox + ax1 - 1) / 256.0);
   int ty0 = (int)floor((toy + ay0) / 256.0), ty1 = (int)floor((toy + ay1 - 1) / 256.0);
   if (!vec) vmPicsClear();
-  if (!vec) for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
+  if (noMaps) D.fillRect(x0, 0, W - x0, H, 0x2104);       // a plain background: only the positions
+  if (raster) for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
     int dx = (int)floor(tx * 256.0 - tox), dy = (int)floor(ty * 256.0 - toy);
     lgfx::LGFX_Sprite *s = (tx < 0 || ty < 0 || tx >= nmax || ty >= nmax) ? nullptr : getTile(z, tx, ty);
     if (s) s->pushSprite(&T, dx, dy); else T.fillRect(dx, dy, 256, 256, 0x2104);   // dark grey = no tile here
   }
-  if (turned && !vec) {
+  if (turned && raster) {
     uint32_t r0 = millis();
     D.setClipRect(x0, 0, W - x0, H);
     rotMap.setPivot(ROT_SZ / 2.0f, ROT_SZ / 2.0f);
@@ -895,7 +899,15 @@ static void render() {
       D.setCursor(ix - 3 * (int)strlen(um), 139); D.print(um);
     }
   }
+  if (noMaps) {                                             // without a map, a scale bar says how far apart things are
+    int px; double m = geoScaleBar(geoMetresPerPixel(clat, z), 100, px);
+    char t[24]; if (m < 1000) snprintf(t, sizeof t, " %.0f m  no map ", m); else snprintf(t, sizeof t, " %.0f km  no map ", m / 1000);
+    int bx = x0 + 6, by = H - 18;
+    D.fillRect(bx, by, px + 1, 2, TFT_WHITE); D.fillRect(bx, by - 4, 2, 10, TFT_WHITE); D.fillRect(bx + px - 1, by - 4, 2, 10, TFT_WHITE);
+    D.setTextColor(TFT_WHITE, 0x2104); D.setTextSize(1); D.setCursor(bx + px + 4, by - 3); D.print(t);
+  }
   D.setCursor(x0 + 2, H - 10);
+  D.setTextColor(TFT_WHITE, TFT_BLACK);
   D.printf(" %.4f %.4f ", clat, clon);
   if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); D.printf("TX %02d:%02d ", bt.hour, bt.min); }
   drawClockBat(D, W - 3, H - 10, TFT_BLACK, true, true);
@@ -948,17 +960,21 @@ void setup() {
 
   buf = (uint8_t *)heap_caps_malloc(BUFSZ, MALLOC_CAP_SPIRAM);
   bool mounted = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8);
-  if (!buf || !mounted) { tft.setCursor(2, 2); tft.printf("Start-up: buffer %s, SD %s", buf ? "ok" : "FAIL", mounted ? "ok" : "FAIL"); return; }
+  if (!buf) { tft.setCursor(2, 2); tft.print("Start-up: no memory for the map buffer"); return; }
+  // Without a card, or without maps on it, everything else still works: the screen shows positions only. With no card the card's power and
+  // chip-select are left as they are now and never switched (powerApply): switching them off is what once stopped the radio on the shared bus.
+  if (!mounted) { SD.end(); pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); noCard = true; }
 
   const char *cands[] = {"/LoRa_Tracker/Maps", "/maps"};
   String base;
-  for (auto c : cands) if (SD.exists(c)) { base = c; break; }
-  if (base == "") { tft.setCursor(2, 2); tft.print("No /LoRa_Tracker/Maps folder on the SD card"); return; }
-  File r = SD.open(base); String region;
-  while (true) { File e = r.openNextFile(); if (!e) break; if (e.isDirectory()) { region = e.name(); e.close(); break; } e.close(); }
-  r.close();
-  if (region == "") { tft.setCursor(2, 2); tft.print("No region folder under /LoRa_Tracker/Maps"); return; }
-  root = base + "/" + region;
+  if (!noCard) for (auto c : cands) if (SD.exists(c)) { base = c; break; }
+  String region;
+  if (base != "") {
+    File r = SD.open(base);
+    while (true) { File e = r.openNextFile(); if (!e) break; if (e.isDirectory()) { region = e.name(); e.close(); break; } e.close(); }
+    r.close();
+  }
+  if (region == "") noMaps = true; else root = base + "/" + region;
 
   // GPS on Serial1 (38400 baud), keyboard, and the radio (receive only)
   // The GPS sends each second's messages in a burst (about 500 to 600 bytes, 3840 a second on the line). The default 256 byte buffer fills in under
@@ -981,7 +997,9 @@ void setup() {
   else if (plogRestoreAuto()) { autoBeacon = true; beacon.start(millis()); }
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
   if (rstIsCrash((int)esp_reset_reason())) say("Restarted after a crash: see Help, page 3");
-  creditsLoad(); creditsOn = true; creditsAt = millis();
+  creditsLoad(); creditsOn = !noMaps; creditsAt = millis();
+  if (noMaps && !rstIsCrash((int)esp_reset_reason())) say(noCard ? "No SD card: positions only, no maps" : "No maps on the card: positions only");
+  appReady = true;
   render();
 }
 
@@ -1295,7 +1313,7 @@ static void powerApply() {
   static bool rxWasDuty = false; bool rxWantDuty = S.rxDuty && screenState == 2 && !setupMode;
   if (rxWantDuty != rxWasDuty) { rxWasDuty = rxWantDuty; rxApply(); }                       // the screen went off or on: switch the receive mode
   bool off = screenState == 2 && !setupMode;
-  bool wSd = off && pwrSd, wPanel = off && pwrPanel, wGps = off && pwrGps && S.gpsSleep && !demoMode;
+  bool wSd = off && pwrSd && !noCard, wPanel = off && pwrPanel, wGps = off && pwrGps && S.gpsSleep && !demoMode;
   if (wSd != aSd || wPanel != aPanel || wGps != aGps) plog(off ? 'O' : 'o', wSd | (wPanel << 1) | (wGps << 2));
   if (wGps != aGps) { if (wGps) { gpsSleeping = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsMisses = 0; gpsWinBytes = 0; gpsAwaiting = true; gpsSentAt = millis(); gpsRewakes = 0; gpsFirstDataMs = 0; gpsAdaptiveReset(gpsAd, gps.fix.valid, gps.fix.lat, gps.fix.lon); } else if (gpsSleeping) gpsWake(); aGps = wGps; }
   // Waking: the SD card first, then the panel. After light sleep the panel's first sleep-out command, sent straight away, did not take; the same command
@@ -1786,7 +1804,7 @@ void loop() {
   gyroPowerTick();
 #endif
   plogRtc.autoOn = autoBeacon ? 1 : 0; if (millis() > 1800000UL) plogRtc.autoRestores = 0;
-  if (root == "") { delay(1000); return; }
+  if (!appReady) { delay(1000); return; }
   if (pwrSleep && screenState == 2 && !setupMode && !demoMode && radioOk && millis() - lastGpsByte > 400 && (gpsSleeping || !S.gpsSleep || !pwrGps)) lightSleepOnce();
   else delay(screenState ? 10 : 2);                  // let the processor idle between passes (the radio, GPS and knob are interrupt or buffer driven)
 
@@ -2044,7 +2062,7 @@ void loop() {
       }
     } else if (mode == M_ZOOM) {
       int n = constrain(zi + (d > 0 ? 1 : -1), 0, NZ - 1);
-      if (n >= NZ_RASTER && !sdUnpowered && !vmCovers(clat, clon)) n = NZ_RASTER - 1;
+      if (n >= NZ_RASTER && !noMaps && !sdUnpowered && !vmCovers(clat, clon)) n = NZ_RASTER - 1;
       if (n != zi) zi = n;
     } else if (mode == M_LIST) {
       if (nOrd) {                                    // up on the knob = up the list; the map follows the selection
