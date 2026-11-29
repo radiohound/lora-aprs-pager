@@ -822,7 +822,7 @@ static void render() {
   int z = ZOOMS[zi], W = tft.width(), H = tft.height(), nmax = 1 << z;
   // The vector map is drawn past zoom 14, and, from the public base map, at any zoom where the card has no raster tile in the middle.
   bool vec = zi >= NZ_RASTER ? (!noMaps || (haveVector && vmCovers(clat, clon)))
-                             : (haveVector && !hasRasterAt(z, clat, clon) && vmWideCovers(z, clat, clon));
+                             : (haveVector && !hasRasterAt(z, clat, clon) && vmWideDataZoom(z, clat, clon) >= 0);
   bool raster = !vec && !noMaps;
   int x0 = (stView == 0) ? LIST_W : 0;                // map area is x0 .. W-1
   int xc = x0 + (W - x0) / 2;                         // map centre on screen
@@ -863,6 +863,8 @@ static void render() {
     if (turned) headingUpRotate(heading.deg, xc, H / 2.0, a, b);
     px = (int)a; py = (int)b;
   };
+  // neither a raster tile nor a vector map for the middle of the screen at this zoom: say so, instead of leaving it dark
+  bool nothingHere = raster && !hasRasterAt(z, clat, clon);
   uint32_t tTiles = millis() - t0;
   // station markers (not in the clean-map view). Stations too close to show separately are fanned out around the middle of the group:
   // each keeps a small dot at its true position with a thin line to its icon, and the labels are stacked so none covers another.
@@ -1015,6 +1017,13 @@ static void render() {
   if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); D.printf("TX %02d:%02d ", bt.hour, bt.min); }
   drawClockBat(D, W - 3, H - 10, TFT_BLACK, true, true);
   drawBatIcon(D, W);
+  if (nothingHere && !mainMenu.on && !helpOn) {
+    const char *a = "NO MAP HERE AT THIS ZOOM", *b = "Turn the knob to zoom out";
+    int cx = x0 + (W - x0) / 2, wid = W - x0 < 310 ? W - x0 : 310;
+    D.fillRect(cx - wid / 2, 138, wid, 52, TFT_BLACK); D.drawRect(cx - wid / 2, 138, wid, 52, TFT_YELLOW);
+    D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(cx - 6 * (int)strlen(a), 146); D.print(a);
+    D.setTextColor(TFT_WHITE); D.setCursor(cx - 6 * (int)strlen(b), 168); D.print(b); D.setTextSize(1);
+  }
   if (creditsOn) drawCredits(D);
   if (mainMenu.on) drawMainMenu(D);
   if (helpOn) drawHelp(D);

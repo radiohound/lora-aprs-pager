@@ -14,7 +14,9 @@ There are two ways to get close-up maps:
 * **Files of your own making**, in the layers described under "Format". The author's come from their own map-making pipeline, which is not
   published, and are not offered for download.
 
-**With the public base map a card needs no raster tiles** (new, **not yet tried on a pager**): it is drawn at every zoom, 6 to 17. If the card
+**With the public base map a card needs no raster tiles** (new, **not yet tried on a pager**): it is drawn at every zoom, 6 to 17. Where it has no tile at a zoom from 6 to 14 (as at the
+edge of a downloaded area, where wider tiles reach further than close ones) the nearest wider one is drawn larger; where there is nothing
+to draw at all the screen says "No map here at this zoom". If the card
 also has raster tiles, they come first at zooms 6 to 14: the public map is drawn there only where there is no raster tile for the middle of
 the screen. With files of your own making and no public base map, a card still needs raster tiles for zooms up to 14.
 

@@ -115,6 +115,17 @@ int main() {
     Buf all = t; all.insert(all.end(), r.begin(), r.end()); all.insert(all.end(), b.begin(), b.end()); all.insert(all.end(), e.begin(), e.end());
     Buf want = r; want.insert(want.end(), e.begin(), e.end()); vt::keepBaseLayers(all); expect(all == want, "land use and buildings dropped, roads and earth kept as they were");
     Buf none; vt::keepBaseLayers(none); expect(none.empty(), "an empty tile stays empty"); }
+  // with no tile at the view's zoom, a wider zoom's tile is drawn larger
+  { vt::View v{clat, clon, 14, 0, 0, 0, 480, 222}; v.base = true; v.from = 12; expect(v.dataZoom() == 12, "draws from zoom 12");
+    vt::View u = v; u.from = -1; expect(u.dataZoom() == 14, "normally from its own zoom"); u.from = 14; expect(u.dataZoom() == 14, "the same zoom is not an enlargement");
+    vt::View c{clat, clon, 16, 0, 0, 0, 480, 222}; expect(c.dataZoom() == 14, "close in: from 14 as before");
+    // the zoom 12 tile around this spot, with one primary road across it: at zoom 14 it is four times as long as it would be at zoom 12
+    int px = tx >> 2, py = ty >> 2; Buf wideTile = layer("roads", {road("major_road", "primary", "Big Road")});
+    auto length = [&](int viewZoom, int from) { double lx = (px + 0.5) / 4096.0 * 360 - 180, ly = atan(sinh(3.14159265358979323846 * (1 - 2 * (py + 0.5) / 4096.0))) * 180 / 3.14159265358979323846;
+      vt::View w{ly, lx, viewZoom, 0, 0, 0, 4000, 400}; w.base = true; w.from = from; struct L { float most = 0; void segment(float a, float b, float c2, float d, const vt::Style &) { float len = hypotf(c2 - a, d - b); if (len > most) most = len; } } p; vt::DrawCount n;
+      vt::drawPass(w, vt::PASS_ROAD_FILL, wideTile.data(), wideTile.size(), px, py, p, n); return p.most; };
+    float at12 = length(12, -1), at14 = length(14, 12);
+    expect(at12 > 50 && fabsf(at14 - 4 * at12) < 1, "four times as long, from the same tile"); }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

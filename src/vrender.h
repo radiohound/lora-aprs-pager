@@ -194,7 +194,8 @@ struct View {
   bool trailCasing = false;                            // a light edge round trails (over terrain)
   bool base = false;                                   // the tile being drawn is from the public base map (vbase.h)
   View(double la, double lo, int z, double hd, int ax, int ay, int aw, int ah) : lat(la), lon(lo), zoom(z), headingDeg(hd), x0(ax), y0(ay), w(aw), h(ah), filter(true) {}
-  int dataZoom() const { return zoom > 14 ? 14 : zoom; }
+  int from = -1;                                       // draw from this zoom's tiles instead (enlarged), when there are none at the usual one
+  int dataZoom() const { return from >= 0 && from < zoom ? from : zoom > 14 ? 14 : zoom; }
 };
 inline void worldPx(double lat, double lon, int z, double &x, double &y) {
   double n = 256.0 * (double)(1UL << z), r = lat * 3.14159265358979323846 / 180.0;

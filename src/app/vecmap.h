@@ -93,11 +93,17 @@ static bool vmCovers(double lat, double lon) {
   double x, y; vt::worldPx(lat, lon, 14, x, y);
   return vmBaseTile(14, (int)(x / 256), (int)(y / 256)) != nullptr;            // read once, then from memory
 }
-// Zoomed out (14 and below): is there a base map tile for this place at this zoom? Only the base map is drawn there.
-static bool vmWideCovers(int z, double lat, double lon) {
-  if (sdUnpowered) return false;
-  double x, y; vt::worldPx(lat, lon, z, x, y);
-  return vmBaseTile(z, (int)(x / 256), (int)(y / 256)) != nullptr;
+// Zoomed out (14 and below): from which zoom's tiles can the base map draw this place? The view's own zoom, else the nearest wider one with a
+// tile here (up to four levels), whose lines are then drawn larger; they show no more than that zoom holds. -1: none.
+// (A downloaded area has wider tiles reaching further than its close ones, so this happens at the edge of every download.)
+static const int VM_MOST_ENLARGED = 4;
+static int vmWideDataZoom(int z, double lat, double lon) {
+  if (sdUnpowered) return -1;
+  for (int dz = z; dz >= 0 && dz >= z - VM_MOST_ENLARGED; dz--) {
+    double x, y; vt::worldPx(lat, lon, dz, x, y);
+    if (vmBaseTile(dz, (int)(x / 256), (int)(y / 256))) return dz;
+  }
+  return -1;
 }
 // Is this tile to come from the base map? Only where there is no roads file for it.
 static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most);
@@ -292,6 +298,7 @@ static void vmAlong(lgfx::LovyanGFX &D, int cx, int cy, const char *text, float 
 static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double lon, int zoom, double headingDeg, const std::vector<vt::Box> &keepClear, bool light, bool trailEdge) {
   uint32_t t0 = millis(); vmT = {};
   vt::View v{lat, lon, zoom, headingDeg, x0, 0, w, h};
+  if (zoom <= vt::WIDE_MOST) v.from = vmWideDataZoom(zoom, lat, lon);       // normally the view's own zoom
   static std::vector<vt::Candidate> cand; cand.clear();
   D.setClipRect(x0, 0, w, h);
   v.trailCasing = trailEdge;
