@@ -80,9 +80,9 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <small>Leave both of these ticked unless you are having problems with the GPS or the pager. Both save power. If a problem goes away with one
 unticked, please report it.</small>
 <div class="chk"><input type="checkbox" id="gpsoff"><label for="gpsoff">Switch GPS power off between searches</label></div>
-<small>Untick if the GPS often fails to get a fix with the screen off, or beacons show old positions.</small>
+<small><b>Saves about 8 mA</b> all the time the pager sleeps. Untick if the GPS often fails to get a fix with the screen off, or beacons show old positions.</small>
 <div class="chk"><input type="checkbox" id="slow40"><label for="slow40">Slower processor (40 MHz) while the screen is off</label></div>
-<small>Untick if something goes wrong only while the screen is off.</small></details>
+<small><b>Saves about 12 mA while the GPS searches</b> with the screen off: about 1 mA on average with the pager standing still. Untick if something goes wrong only while the screen is off.</small></details>
 
 <button type="submit">Save</button><div id="msg"></div>
 </form>
