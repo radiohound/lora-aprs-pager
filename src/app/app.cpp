@@ -2192,7 +2192,7 @@ void loop() {
       else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
                            w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
