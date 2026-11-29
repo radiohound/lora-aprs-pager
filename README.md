@@ -262,7 +262,8 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 
 The parsers and engines are plain C++ and are tested on a PC:
 
-    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles credits; do
+    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles credits \
+             buzzquiet chase hapticpower repeater rsthist txbackoff; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
 They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine

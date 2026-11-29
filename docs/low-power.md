@@ -112,6 +112,7 @@ What follows is measured where a number is given. Where there is none, the advic
   on its usual schedule while the screen is off.
 * **Power off** (Backspace menu) when you will not use it for days. The pager refuses to power off while USB is connected.
 * **Leave the SD card in.** Reading tiles is cheap; the firmware powers the card down while the screen is off (a saving of only about 0.4 mA).
+  The pager also runs without a card (positions only); what it draws that way has not been measured.
 
 ### If you write firmware for this board
 
