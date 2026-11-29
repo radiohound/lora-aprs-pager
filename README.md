@@ -78,8 +78,8 @@ placed over a demo map. The other screenshots are real.*
   10 minutes with one pager: the marker was much better to follow, the pager reported all 10 beacons sent while moving, and 9 of them showed up on
   aprs.fi (why one did not is not known). Losses around a transmission lasted about 1 to 3 seconds. The log also showed losses with no
   transmission of the pager's near them; their cause is not known.
-- **Low battery warnings (new, not yet tried on a pager).** A sound from the speaker, a buzz and a message when the battery is low (20 %, or
-  3.6 V) and again when very low (10 %, or 3.5 V), also with the screen off. At 3.3 V the pager gives a last warning and 20 seconds later
+- **Low battery warnings (new, not yet tried on a pager).** A sound from the speaker, a buzz and a large box on the screen (30 seconds; one given while the screen is off shows when you wake it) when the battery is low (20 %, or
+  3.6 V) and again when very low (10 %, or 3.5 V), also with the screen off. At 3.3 V the pager gives a last warning with a countdown and 30 seconds later
   switches itself off; plugging in USB stops that. It switches off on voltage only, because the fuel gauge's percentage is not reliable yet. The
   voltages are first choices, **not checked on this battery**. The sound can be switched off on the phone setup page.
 - **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way

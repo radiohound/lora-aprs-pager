@@ -176,6 +176,7 @@ static void stationRepeatedUs(const char *call, float rssi, float snr, const cha
 static NmeaParser gps;
 static FixHold myFix;                      // my own marker through the short losses a transmission causes (fixhold.h)
 static bool txOnAir = false;                // we are transmitting now (the antenna icon is red)
+static int batBoxLevel = 0; static uint32_t batBoxUntil = 0, batOffAt = 0;   // the low battery box over the screen; the time of the switch-off
 
 // Demo data for screenshots (test hook D<lat>,<lon>): simulated stations around a place, with obviously fake call signs.
 // The pager acts as if it were at that place and sends nothing at all until it is restarted.
@@ -735,6 +736,23 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
   }
 }
 
+// The low battery warning: a box in the middle of whatever is on the screen. For "empty" it counts down to the switch-off.
+static const uint32_t BAT_BOX_MS = 30000;
+static void drawBatBox(lgfx::LovyanGFX &D) {
+  if (!batBoxLevel) return;
+  uint32_t now = millis();
+  if (!batOffAt && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
+  const int w = 400, h = 96, x = (480 - w) / 2, y = (222 - h) / 2;
+  uint16_t edge = batBoxLevel == 1 ? TFT_YELLOW : TFT_RED;
+  D.fillRect(x - 3, y - 3, w + 6, h + 6, edge); D.fillRect(x, y, w, h, TFT_BLACK);
+  const char *title = batBoxLevel == 1 ? "BATTERY LOW" : batBoxLevel == 2 ? "BATTERY VERY LOW" : "BATTERY EMPTY";
+  D.setTextSize(3); D.setTextColor(edge); D.setCursor(240 - 9 * (int)strlen(title), y + 18); D.print(title);
+  char line[40];
+  if (batOffAt) { int left = (int32_t)(batOffAt - now) > 0 ? (int)((batOffAt - now + 999) / 1000) : 0; snprintf(line, sizeof line, "Switching off in %d s", left); }
+  else snprintf(line, sizeof line, batBoxLevel == 1 ? "Charge soon" : "Charge now");
+  D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(240 - 6 * (int)strlen(line), y + 62); D.print(line);
+  D.setTextSize(1);
+}
 static void render() {
   uint32_t t0 = millis(); misses = 0;
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;   // draw off-screen, then send in one go
@@ -746,12 +764,12 @@ static void render() {
   bool raster = !vec && !noMaps;
   int x0 = (stView == 0) ? LIST_W : 0;                // map area is x0 .. W-1
   int xc = x0 + (W - x0) / 2;                         // map centre on screen
-  if (gpsScreen) { drawGpsScreen(D); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }   // no map behind it
+  if (gpsScreen) { drawGpsScreen(D); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); drawBatBox(D); if (fbOk) fb.pushSprite(0, 0); return; }   // no map behind it
   buildOrder();
   if (stView != 2 && nOrd && (selCall[0] == 0 || strcmp(stations[order[selIndex()]].call, selCall) != 0)) {
     strncpy(selCall, stations[order[0]].call, 9); selCall[9] = 0;     // nothing selected yet: take the first
   }
-  if (stView == 3) { drawFullList(D, W, H); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }    // full list: no map at all
+  if (stView == 3) { drawFullList(D, W, H); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); drawBatBox(D); if (fbOk) fb.pushSprite(0, 0); return; }    // full list: no map at all
   double cx, cy; toPx(clat, clon, z, cx, cy);
   double ox = cx - xc, oy = cy - H / 2.0;
   bool turned = headingUpActive() && (noMaps || vec || rotMapReady());   // positions and the vector map are drawn turned; raster tiles go through rotMap
@@ -939,6 +957,7 @@ static void render() {
   if (creditsOn) drawCredits(D);
   if (mainMenu.on) drawMainMenu(D);
   if (helpOn) drawHelp(D);
+  drawBatBox(D);
   if (fbOk) fb.pushSprite(0, 0);
 }
 
@@ -1068,7 +1087,7 @@ static PagerSettings loadSettings() {
   p.end();
   return ok ? x : PagerSettings();            // nothing saved yet, or damaged: the defaults
 }
-static const char *batNotice = nullptr;                   // a battery warning given while the screen was off: shown when it is next on
+static int batNotice = 0;                                 // a battery warning (level) given while the screen was off: shown when it is next on
 // ---- Screen timeout: dims, then the backlight goes off. No lock screen: any key or knob turn brings it back at once, showing what was there.
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
 static int screenState = 0;                               // 0 full, 1 dim, 2 off
@@ -1377,7 +1396,7 @@ static bool screenTouch() {
   lastActivity = millis(); bool wasOff = screenState == 2; plog('t', wasOff, screenState);
   if (getCpuFrequencyMhz() < 80) cpuSet(80);                 // back to full bus speed before the card and the display are woken
   if (screenState) { screenState = 0; powerApply(); tft.setBrightness(S.brightness); dirty = true; }
-  if (wasOff && batNotice) { say(batNotice); noticeUntil = millis() + 6000; batNotice = nullptr; }
+  if (wasOff && batNotice) { batBoxLevel = batNotice; batBoxUntil = millis() + BAT_BOX_MS; batNotice = 0; dirty = true; }   // the box, for 30 s from now
   return wasOff;
 }
 static void toPx(double lat, double lon, int z, double &x, double &y);
@@ -1691,12 +1710,17 @@ static void powerOff() {
 }
 // ---- Low battery (batterywarn.h): a sound, a buzz and a message at "low" and "very low"; at "empty" a last warning, then a clean power off.
 static BatteryWatch batWatch;
-static const uint32_t BAT_OFF_AFTER_MS = 20000;             // from the last warning to switching off (USB plugged in meanwhile stops it)
-static uint32_t batOffAt = 0;
-static const char *const BAT_TEXT[4] = {"", "Battery low: charge soon", "Battery very low: charge now", "Battery empty: switching off in 20 s"};
+static const uint32_t BAT_OFF_AFTER_MS = 30000;             // from the last warning to switching off (USB plugged in meanwhile stops it)
 static bool screenTouch();
+static void batteryBox(int level) {
+  batBoxLevel = level; batBoxUntil = millis() + BAT_BOX_MS; dirty = true; ui.dirty = true;
+  if (screenState == 2 || setupMode) return;
+  if (!ui.active()) render();
+  else { ui.draw(fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft); drawBatBox(fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft); if (fbOk) fb.pushSprite(0, 0); }
+}
 static void batteryWarn(int level) {
-  say(BAT_TEXT[level]); batNotice = screenState == 2 ? BAT_TEXT[level] : nullptr;
+  batNotice = screenState == 2 ? level : 0;
+  batteryBox(level);                                        // on the screen before the sound, which takes a second or two
   plog('B', level, batMv);
   haptic.play(H_ERROR);
   if (S.batSound) {
@@ -1707,8 +1731,8 @@ static void batteryWarn(int level) {
 }
 static void batteryWatchTick() {
   if (batOffAt) {                                           // counting down to the switch-off
-    if (usbPresent()) { batOffAt = 0; batWatch.reset(); say("USB connected: staying on"); return; }
-    if ((int32_t)(millis() - batOffAt) >= 0) { batOffAt = 0; powerOff(); }   // if it does not work, the watch will say "empty" again
+    if (usbPresent()) { batOffAt = 0; batBoxLevel = 0; batWatch.reset(); say("USB connected: staying on"); return; }
+    static uint32_t countAt = 0; if (millis() - countAt >= 1000) { countAt = millis(); if (screenState != 2) { if (ui.active()) ui.dirty = true; else dirty = true; } }   // the countdown    if ((int32_t)(millis() - batOffAt) >= 0) { batOffAt = 0; powerOff(); }   // if it does not work, the watch will say "empty" again
     return;
   }
   static uint32_t seen = 0; if (batReads == seen) return; seen = batReads;
@@ -1722,7 +1746,7 @@ static void batteryWatchTick() {
 #endif
   BatteryEvent e = batWatch.feed(pct, mv, external);
   if (e == BATW_NONE) return;
-  if (e == BATW_EMPTY) { screenTouch(); render(); batteryWarn(3); batOffAt = (millis() + BAT_OFF_AFTER_MS) | 1; dirty = true; return; }
+  if (e == BATW_EMPTY) { screenTouch(); batOffAt = (millis() + BAT_OFF_AFTER_MS) | 1; batteryWarn(3); return; }
   batteryWarn((int)e);
 }
 
@@ -2110,6 +2134,7 @@ void loop() {
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick(); batteryWatchTick();
+      if (batBoxLevel && !batOffAt && (int32_t)(millis() - batBoxUntil) >= 0) { batBoxLevel = 0; dirty = true; if (ui.active()) ui.dirty = true; }
       uint32_t u = utcNow(); int mn = u ? (int)(u / 60) : -1;
       if (mn != lastMin || batPct != lastPct || batCharging != lastChg) { lastMin = mn; lastPct = batPct; lastChg = batCharging; if (ui.active()) ui.dirty = true; else dirty = true; }
     } }
@@ -2227,7 +2252,7 @@ void loop() {
   if (ui.active()) {
     static uint32_t uiDrawn = 0;
     if (screenState != 2 && (ui.dirty || millis() - uiDrawn > 1000)) {
-      uiDrawn = millis(); ui.draw(fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft); if (fbOk) fb.pushSprite(0, 0);
+      uiDrawn = millis(); ui.draw(fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft); drawBatBox(fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft); if (fbOk) fb.pushSprite(0, 0);
     }
     return;
   }
