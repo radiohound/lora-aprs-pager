@@ -70,7 +70,9 @@ placed over a demo map. The other screenshots are real.*
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
   the last direction is held. It is north-up until a first direction is known, and while you pan or scroll the list, or follow another station.
-  Tried on drives with one pager, with the screen kept on: it turned correctly and quickly enough.
+  Tried on drives with one pager, with the screen kept on: it turned correctly and quickly enough. On an earlier heading-up drive 7.2 % of the
+  GPS's messages arrived damaged; with a larger receive buffer (now in the firmware), a later drive of about 16 minutes had 0.15 % (29 of
+  18,751). One drive each, and not under controlled conditions.
 - **Position chevron.** Once the GPS has shown a direction of travel, your position on the map is a red chevron (arrow head) pointing that way,
   with your call sign beside it: straight up on a heading-up map, along your course on a north-up one. It keeps the last direction while you stand
   still. Until there is a direction, your own APRS symbol is shown. The symbol you transmit does not change.
@@ -171,6 +173,9 @@ This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) at up to 22
 
 **Estimates** for the 1500 mAh cell with the pager **still, screen off, listening, and a beacon every 10 minutes** (SF12). The currents were
 measured on one pager with a power analyser; the days are calculated from them. A full run down of the battery has not been timed.
+**Those analyser runs had the keyboard disconnected** (the case was open). In a later test with a different test build, the pager drew **about
+0.39 mA less with the keyboard connected** (one run each way; why is not known, and it has not been checked with the normal firmware), so an
+assembled pager may use slightly less than the table says. The table has not been corrected for it.
 
 | Settings | Sleep current (measured) | Average, GPS searching 6% of the time | Days | Average, searching 20% | Days |
 |---|---|---|---|---|---|
