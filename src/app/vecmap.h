@@ -83,16 +83,17 @@ static VmFile *vmOpen(const String &path) {
   return f;
 }
 static String vmCellPath(const char *folder, double lat, double lon) { char c[10]; vt::gridCell(lat, lon, c, sizeof c); return String(VM_DIR) + "/" + folder + "/" + c + ".pmtiles"; }
-static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most);
-// Is there a close-up map for this place? A roads file for its square, or a base map file that covers it.
+static const std::vector<uint8_t> *vmBaseTile(int z, int x, int y);
+// Is there a close-up map for this place? A roads file for its square, or a base map file that has the tile here. (A file cut to the outline of
+// a country or state also "covers", by its bounds, places it has nothing for.)
 static bool vmCovers(double lat, double lon) {
   if (vmOpen(vmCellPath("roads", lat, lon))) return true;
   if (sdUnpowered) return false;
-  vmReadCoverage("base", vmBases, vmBasesRead, 64);
-  for (const VmLand &b : vmBases) if (b.b.contains(lat, lon)) return true;
-  return false;
+  double x, y; vt::worldPx(lat, lon, 14, x, y);
+  return vmBaseTile(14, (int)(x / 256), (int)(y / 256)) != nullptr;            // read once, then from memory
 }
 // Is this tile to come from the base map? Only where there is no roads file for it.
+static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most);
 static bool vmUsesBase(int z, int x, int y) {
   double lat, lon; vt::tileCentre(z, x, y, lat, lon);
   if (vmOpen(vmCellPath("roads", lat, lon))) return false;
