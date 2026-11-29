@@ -174,19 +174,24 @@ This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) at up to 22
 
 ### Battery life
 
-| Screen off, pager still | Sleep current | Battery life |
-|---|---|---|
-| **Default settings** | 19.1 mA | **about 2.5 to 3 days** |
-| **With the two extra options** | 10.5 mA | **about 4 to 5 days** |
+| Pager state (default settings) | Current |
+|---|---|
+| **Asleep:** screen off, still listening | **10.5 mA** |
+| **Average,** screen off, pager still, including GPS wakes and a beacon every 10 minutes | **about 13 mA** |
+| **Screen at full brightness** | **about 96 mA** |
+| **Screen dimmed** | **about 71 mA** |
 
-Estimates for the 1500 mAh battery with a beacon every 10 minutes; a full run down has not been timed. Weak GPS reception shortens them to about
-2 to 2.5 days (default) or 3 to 4 days (extra options). Using the screen (about 70 to 96 mA), moving, messages and cold shorten them too.
+On the 1500 mAh battery that is **about 4 to 5 days** with the screen off (estimated; a full run down has not been timed). The average depends
+mostly on how long the GPS has to search: with weak reception expect about 3 to 4 days. Using the screen, moving, messages and cold shorten
+it too.
 
-The two extra options are on the phone setup page, **off by default and still being tested** (not yet tried while moving):
-**Switch GPS power off between searches** and **Slower processor (40 MHz) while the screen is off**. All the other power savings are built in.
+**Driving (estimates, not measured as a whole):** with the **screen kept on**, plan on **about 11 hours**; it may reach about 15. With the
+**screen off**, roughly **2.5 days** of non-stop driving.
 
-*Currents are from a power analyser on one pager, adjusted by 0.39 mA for the connected keyboard. The details, and one limit of the default
-figure, are in the [power notes](docs/low-power.md#what-we-ended-up-with).*
+Nothing needs setting up. Two of the savings, **GPS power off between searches** and the **40 MHz processor while the screen is off**, can be
+switched off on the phone setup page. They have run for 13 hours on battery with the pager still, and have **not been road tested yet**.
+
+*How each figure was obtained, and the power use of every part we measured, are in the [power notes](docs/low-power.md#what-we-ended-up-with).*
 
 ## Hardware
 
