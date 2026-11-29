@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Put vector map files on an SD card in the layout the pager reads (/LoRa_Tracker/Vector/), under the names it looks for.
 
+  tools/make_vector_card.py /Volumes/CARD --base NAME=area.pmtiles --credits docs/credits-basemap.txt
   tools/make_vector_card.py /Volumes/CARD --grid DIR --cells n36w122 n36w124 [--land NAME=file.pmtiles ...] [--terrain NAME=file.pmtiles ...]
 
+On Windows, give the card as its drive letter (for example E:/) and start the line with "python". Needs Python 3 and nothing else.
+
+--base         public base map files (Protomaps layout, cut from their daily build: see docs/map-files.md), to base/NAME.pmtiles
 --grid DIR     terrain-pipeline's grid folder: DIR/<cell>/<cell>_piece_vector_osm.pmtiles goes to roads/<cell>.pmtiles (roads, trails,
                points of interest) and, when it exists, <cell>_piece_vector.pmtiles to trails/<cell>.pmtiles (agency trails).
 --land         files with streams, water and contours (a state's vector file), to land/NAME.pmtiles
@@ -15,6 +19,28 @@ Only adds or replaces these files; everything else on the card is left alone. Ea
 Check the sharing terms of every source before giving such a card or its files to anyone else.
 """
 import argparse, filecmp, os, shutil, sys
+
+FAT32_MOST = 2 ** 32 - 1          # the largest file a FAT32 card can hold, bytes
+
+
+def check(src, base=False):
+    """Stops before anything is copied if a file cannot go on the card or the pager could not read it."""
+    if not os.path.isfile(src):
+        sys.exit(f'{src}: no such file')
+    with open(src, 'rb') as f:
+        h = f.read(127)
+    if len(h) < 127 or h[:7] != b'PMTiles' or h[7] != 3:
+        sys.exit(f'{src}: not a PMTiles version 3 file')
+    size = os.path.getsize(src)
+    if size > FAT32_MOST:
+        sys.exit(f'{src}: {size / 1e9:.1f} GB. A FAT32 card cannot hold a file of 4 GB or more: cut a smaller area')
+    if base:                                   # header bytes: 97 directory compression, 98 tile compression, 99 tile type, 100/101 zooms
+        if h[99] != 1:
+            sys.exit(f'{src}: not vector tiles')
+        if h[97] not in (1, 2) or h[98] not in (1, 2):
+            sys.exit(f'{src}: compressed in a way the pager cannot read (it reads gzip)')
+        if not h[100] <= 14 <= h[101]:
+            sys.exit(f'{src}: holds zooms {h[100]} to {h[101]}; the pager needs zoom 14')
 
 
 def put(src, dst):
@@ -41,7 +67,7 @@ def put_text(src, dst):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('card'); p.add_argument('--grid'); p.add_argument('--cells', nargs='*', default=[])
+    p.add_argument('card'); p.add_argument('--base', nargs='*', default=[]); p.add_argument('--grid'); p.add_argument('--cells', nargs='*', default=[])
     p.add_argument('--land', nargs='*', default=[]); p.add_argument('--terrain', nargs='*', default=[]); p.add_argument('--no-agency', action='store_true')
     p.add_argument('--credits'); p.add_argument('--raster-credits', metavar='REGION=FILE')
     a = p.parse_args()
@@ -50,17 +76,23 @@ def main():
     root = os.path.join(a.card, 'LoRa_Tracker', 'Vector')
     if a.cells and not a.grid:
         sys.exit('--cells needs --grid')
+    jobs = []                                  # (from, to): all are checked before the first is copied
     for c in a.cells:
-        put(os.path.join(a.grid, c, f'{c}_piece_vector_osm.pmtiles'), os.path.join(root, 'roads', f'{c}.pmtiles'))
+        jobs.append((os.path.join(a.grid, c, f'{c}_piece_vector_osm.pmtiles'), os.path.join(root, 'roads', f'{c}.pmtiles')))
         agency = os.path.join(a.grid, c, f'{c}_piece_vector.pmtiles')
         if not a.no_agency and os.path.exists(agency):
-            put(agency, os.path.join(root, 'trails', f'{c}.pmtiles'))
-    for folder, items in (('land', a.land), ('terrain', a.terrain)):
+            jobs.append((agency, os.path.join(root, 'trails', f'{c}.pmtiles')))
+    for folder, items in (('base', a.base), ('land', a.land), ('terrain', a.terrain)):
         for item in items:
             name, _, src = item.partition('=')
             if not src or '/' in name:
                 sys.exit(f'--{folder} takes NAME=file.pmtiles')
-            put(src, os.path.join(root, folder, f'{name}.pmtiles'))
+            jobs.append((src, os.path.join(root, folder, f'{name}.pmtiles')))
+    base_folder = os.path.join(root, 'base')
+    for src, dst in jobs:
+        check(src, os.path.dirname(dst) == base_folder)
+    for src, dst in jobs:
+        put(src, dst)
     if a.credits:
         put_text(a.credits, os.path.join(root, 'credits.txt'))
     if a.raster_credits:
@@ -69,7 +101,10 @@ def main():
         if not src or not os.path.isdir(folder):
             sys.exit(f'--raster-credits takes REGION=FILE, and {folder} must exist')
         put_text(src, os.path.join(folder, 'credits.txt'))
-    if (a.cells or a.land or a.terrain) and not a.credits and not os.path.exists(os.path.join(root, 'credits.txt')):
+    maps = os.path.join(a.card, 'LoRa_Tracker', 'Maps')
+    if jobs and not (os.path.isdir(maps) and any(os.path.isdir(os.path.join(maps, e)) for e in os.listdir(maps))) and not os.path.isdir(os.path.join(a.card, 'maps')):
+        print('NOTE: no raster map folder on the card. For now the pager needs one: without it, it shows positions only.')
+    if (a.base or a.cells or a.land or a.terrain) and not a.credits and not os.path.exists(os.path.join(root, 'credits.txt')):
         print('NOTE: no Vector/credits.txt on the card yet. Map data usually has to be credited: add one with --credits.')
     for d, _, files in os.walk(root):                       # macOS leaves "._" companion files on FAT cards
         for f in files:

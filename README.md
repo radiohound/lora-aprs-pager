@@ -31,8 +31,9 @@ placed over a demo map. The other screenshots are real.*
   streams and water drawn by the pager itself, with street and trail names written along their lines (and kept upright as the map turns),
   abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**
   or **Light**, and an optional **trail outline** (Menu, **Map options**, or the phone page). Without terrain, contour lines are drawn.
-  Without vector files the map stops at 14, as before. There are no ready-made downloads yet: the format, and how to put files on a card, are
-  in [docs/map-files.md](docs/map-files.md). Measured on one pager: a new view takes about 0.7 to 1.4 s, redrawing one already loaded about
+  Without vector files the map stops at 14, as before. You can now cut the area you want, anywhere in the world, from a free public map of
+  OpenStreetMap (**new and not yet tried on a pager**; no terrain or contours; raster tiles are still needed). How, and the file formats, are in
+  [docs/map-files.md](docs/map-files.md). Measured on one pager: a new view takes about 0.7 to 1.4 s, redrawing one already loaded about
   0.14 s in hills and 0.3 to 0.5 s in a dense city. Tried on a drive.
 - **Map credits.** At start-up a small window over the map scrolls through the `credits.txt` files that come with the maps. It closes once all of
   it has been in view (5 s at least) and there is a GPS position, after 60 s at most, or at any key or the knob; the credits are also in Help,
@@ -249,7 +250,7 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 
 The parsers and engines are plain C++ and are tested on a PC:
 
-    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles credits \
+    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles vbase credits \
              buzzquiet chase hapticpower repeater rsthist txbackoff; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
@@ -267,10 +268,10 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/gsv.h`, `src/app/gpsscreen.h` | the satellite sentences (plain C++), and the GPS screen |
-| `src/vtiles.h`, `src/vrender.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
+| `src/vtiles.h`, `src/vrender.h`, `src/vbase.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
-| `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`; checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp` |
+| `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp` |
 | `docs/map-files.md` | the map files on the SD card: layout, format, credits |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
 | `docs/benchmarks.md` | tile and vector measurements |
@@ -281,7 +282,7 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-there are no ready-made close-up map files to download yet.
+there is no easy map downloader yet, and no terrain for the public base map.
 
 
 ## Releases
