@@ -33,6 +33,13 @@ inline size_t ubxBackup(uint8_t *out) {
   return ubxFrame(0x02, 0x41, pl, 16, out);
 }
 
+// UBX-CFG-RST: forget everything it has worked out and learnt (a cold start), restarting only the positioning part (the settings in RAM and the
+// serial link stay). For a receiver that is stuck. The first position then takes longer. `out` needs 12 bytes.
+inline size_t ubxColdStart(uint8_t *out) {
+  uint8_t pl[4] = {0xFF, 0xFF, 0x02, 0x00};      // navBbrMask: all; resetMode 2 = controlled software reset, GNSS only
+  return ubxFrame(0x06, 0x04, pl, 4, out);
+}
+
 // UBX-MGA-INI-POS_LLH: where we probably are. accCm is the position accuracy the receiver should assume.
 inline size_t ubxMgaPos(int32_t lat7, int32_t lon7, uint32_t accCm, uint8_t *out) {
   uint8_t m[20] = {0x01, 0x00, 0, 0}; ubxPut(m + 4, (uint32_t)lat7, 4); ubxPut(m + 8, (uint32_t)lon7, 4); ubxPut(m + 12, 0, 4); ubxPut(m + 16, accCm, 4);

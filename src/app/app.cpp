@@ -1655,11 +1655,27 @@ static int scanChannelBounded() {
 static void gateFix() {
   static double okLat = 0, okLon = 0; static bool okHave = false;
   bool ok = fixGate.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, millis(), utcNow(), gps.fix.sats, gps.fix.hdop,
-                         gpsStrongSats(), gps.fix.haveAlt, gps.fix.altM);
+                         gpsStrongSats(), gps.fix.haveAlt, gps.fix.altM, gps.fix.courseDeg);
   if (ok) { okLat = gps.fix.lat; okLon = gps.fix.lon; okHave = true; return; }
   gps.fix.valid = false;
   heading.moving = heading.sure = heading.steady = 0;     // the arrow wants unbroken readings
   if (okHave) { gps.fix.lat = okLat; gps.fix.lon = okLon; }
+}
+// A record every 5 s of how the pager moves beside what the GPS says (motionrec.h), and a restart for a receiver that is stuck (fixgate.h).
+static void gpsRestartReceiver() { uint8_t f[12]; Serial1.write(f, ubxColdStart(f)); Serial1.flush(); fixGate.resetDone(millis(), utcNow()); }
+static void gpsHealthTick() {
+  if (!demoMode && !gpsSleeping && fixGate.wantsReset(millis())) { gpsRestartReceiver(); say("GPS stuck: restarting it"); }
+  static uint32_t at = 0; static double lastTurn = 0; static uint32_t lastRun = 0, lastSteps = 0;
+  if (!gyroOn) { at = 0; return; }
+  if (!at) { at = millis(); lastTurn = gyroT.deg; lastRun = gyroT.run; lastSteps = motionCount[2]; uint16_t a, b, c; motionStats.take(a, b, c); return; }
+  if (millis() - at < MREC_MS) return;
+  at = millis();
+  MotionRec m = {}; m.utc = utcNow(); motionStats.take(m.shake, m.peak, m.samples);
+  m.turn = (int16_t)(gyroT.run == lastRun ? lround(gyroT.deg - lastTurn) : 0); lastTurn = gyroT.deg; lastRun = gyroT.run;
+  m.steps = (uint8_t)std::min<uint32_t>(motionCount[2] - lastSteps, 255); lastSteps = motionCount[2];
+  m.kmh = (uint8_t)(gps.fix.speedKmh > 255 ? 255 : lround(gps.fix.speedKmh)); int s = gpsStrongSats(); m.strong = (uint8_t)(s < 0 ? 255 : s);
+  m.flags = (gps.fix.valid ? 1 : 0) | (fixGate.driving ? 2 : 0) | (gyroTurnReady(gyroT, millis()) ? 4 : 0);
+  motionLog.add(m);
 }
 static void gpsRead() {
   while (Serial1.available()) {
@@ -2118,6 +2134,13 @@ void loop() {
 #ifdef GYRO_POWER
         else if (cmd[0] == 'Z') gpPrint();
 #endif
+        else if (cmd[0] == 'I') {       // I = print the motion record; I9 = restart the GPS receiver now (test)
+          if (cmd[1] == '9') { gpsRestartReceiver(); Serial.println("GPS receiver restart sent"); }
+          else { Serial.printf("motion record: %lu lines, every 5 s with the screen on; acceleration sensor %s\n", (unsigned long)motionLog.count, laccOn ? "on" : "off now");
+            for (uint32_t i = motionLog.first(); i < motionLog.count; i++) { const MotionRec &m = motionLog.at(i); LocalTime t = clockBreak(m.utc);
+              Serial.printf("M %02d:%02d:%02d shake %u peak %u n %u turn %d steps %u kmh %u strong %u used %d driving %d gyro %d\n", t.hour, t.min, t.sec, m.shake, m.peak, m.samples, m.turn, m.steps, m.kmh, m.strong, m.flags & 1, (m.flags >> 1) & 1, (m.flags >> 2) & 1);
+              if (!(i % 20)) { Serial.flush(); esp_task_wdt_reset(); } }
+            Serial.println("motion record end"); } }
         else if (cmd[0] == 'O') { S.terrain = cmd[1] >= '0' && cmd[1] <= '2' ? cmd[1] - '0' : 0; S.trailEdge = cmd[1] && cmd[2] == '1'; dirty = true; }   // test: O<terrain 0..2><outline>, not saved
         else if (cmd[0] == 'K') {   // test: K0 = idle long enough for the screen to go off, K1 = wake, K2 = forget the close-up map's files and tiles, T = print the last draw's times
           if (cmd[1] == '1') screenTouch(); else if (cmd[1] == '2') { vmClose(); vmWorstMs = 0; vmWorstT = {}; }
@@ -2186,12 +2209,13 @@ void loop() {
             for (uint32_t i = myFix.logN > HOLD_LOG ? myFix.logN - HOLD_LOG : 0; i < myFix.logN; i++) { const FixLoss &L = myFix.log[i % HOLD_LOG]; LocalTime t = clockBreak(L.utc);
               if (L.afterTxMs >= 0) Serial.printf("  %02d:%02d:%02d UTC  with a transmission: no fix for about %.1f s (began %s)\n", t.hour, t.min, t.sec, L.ms / 1000.0, L.afterTxMs == 0 ? "while sending" : "just after sending");
               else Serial.printf("  %02d:%02d:%02d UTC  not near a transmission: no fix for about %.1f s\n", t.hour, t.min, t.sec, L.ms / 1000.0); }
-            Serial.printf("GPS signal: %d satellites at %d dB-Hz or more at the last report; reports used %lu, not used: weak %lu, altitude %lu\n",
-                          fixGate.strongNow, FG_STRONG_CNO, (unsigned long)fixGate.good, (unsigned long)fixGate.weakSkipped, (unsigned long)fixGate.altSkipped);
+            Serial.printf("GPS signal: %d satellites at %d dB-Hz or more at the last report; reports used %lu, not used: weak %lu, altitude %lu; rule now %s; receiver restarts %lu\n",
+                          fixGate.strongNow, FG_STRONG_CNO, (unsigned long)fixGate.good, (unsigned long)fixGate.weakSkipped, (unsigned long)fixGate.altSkipped,
+                          fixGate.driving ? "driving (4)" : "strict (6)", (unsigned long)fixGate.resets);
             Serial.printf("GPS position checks: %lu jumps held; beacons %s\n", (unsigned long)fixGate.jumps, fixGate.beaconOk() ? "allowed" : fixGate.held ? "waiting: checking a jump" : "waiting for a steady fix");
             for (uint32_t i = fixGate.logN > FG_LOG_N ? fixGate.logN - FG_LOG_N : 0; i < fixGate.logN; i++) { const FgLog &L = fixGate.log[i % FG_LOG_N]; LocalTime t = clockBreak(L.utc);
               Serial.printf("  %02d:%02d:%02d UTC  %-28s %2d sats  %2d strong  HDOP %4.1f  %6ld m away  %u s\n", t.hour, t.min, t.sec,
-                            L.what == FG_LOG_WEAK ? "weak signals: not used" : L.what == FG_LOG_ALT ? "impossible altitude: not used" : L.what == FG_LOG_GOOD ? "usable again" :
+                            L.what == FG_LOG_DRIVE ? "driving: rule eased to 4" : L.what == FG_LOG_STRICT ? "strict rule again (6)" : L.what == FG_LOG_RESET ? "RECEIVER RESTARTED" : L.what == FG_LOG_WEAK ? "weak signals: not used" : L.what == FG_LOG_ALT ? "impossible altitude: not used" : L.what == FG_LOG_GOOD ? "usable again" :
                             L.what == FG_LOG_REGAIN ? "fix again after a long loss" : L.what == FG_LOG_STEADY ? "steady: beacons allowed" : L.what == FG_LOG_JUMP ? "JUMP held back" : L.what == FG_LOG_ACCEPT ? "jump believed after 30 s" : "held jump gone",
                             L.sats, L.strong, L.hdop10 / 10.0, (long)L.metres, L.secs); }
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
@@ -2237,7 +2261,7 @@ void loop() {
       else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
                            w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
@@ -2287,7 +2311,7 @@ void loop() {
   pstage(7);
   { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind or the estimate steps on
     static double wasLat = 0, wasLon = 0; if (now != was || (now != FIX_LIVE && (la != wasLat || lo != wasLon))) { was = now; wasLat = la; wasLon = lo; dirty = true; } }
-  screenTick(); gyroTick(screenState != 2 && !setupMode); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
+  screenTick(); gyroTick(screenState != 2 && !setupMode); gpsHealthTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick(); batteryWatchTick();

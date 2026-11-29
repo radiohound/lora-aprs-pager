@@ -113,9 +113,13 @@ placed over a demo map. The other screenshots are real.*
   enough, still gets through. After a long real gap in which you travelled far (without the speed to explain it), expect the 30 s wait.
 - **Weak signals are not believed (new, not yet tried on a pager).** On a desk indoors the receiver reported a good-looking fix (3D, HDOP
   1.3) while the position drifted more than a kilometre away, 1000 m below sea level: all but one satellite was weaker than 20 dB-Hz. HDOP
-  says nothing about signal strength. A position is now used only with **at least 4 satellites at 20 dB-Hz or more** (lapses up to 5 s pass,
-  for our own transmissions) and an altitude above -500 m; a change of altitude faster than flight is treated as a jump. Otherwise the arrow
-  is grey, nothing is sent, and the GPS screen says **WEAK SIGNAL**. These limits come from one pager and a few screens: indoors, in cities or
+  says nothing about signal strength. A position is now used only with **at least 6 satellites at 20 dB-Hz or more** (4 was tried first
+  and let a drifting position through; lapses up to 5 s pass, for our own transmissions) and an altitude above -500 m. **In confirmed
+  driving 4 will do:** 30 km/h or more for 10 s with a steady course and positions that really cover that distance, until below 15 km/h
+  for 10 s. A drifting receiver reports speed too (23 km/h on the desk), which is why one fast reading is not enough. If the altitude stays
+  impossible for a minute with 6 or more strong satellites, as happened once outdoors until a full power-off, the pager **restarts the GPS
+  receiver** (at most every 5, then 10, 20, 30 minutes; not yet seen to cure a stuck receiver); a change of altitude faster than flight is treated as a jump. Otherwise the arrow
+  is grey, nothing is sent, and the GPS screen says **UNTRUSTED FIX** and why. These limits come from one pager and a few screens: indoors, in cities or
   under trees they may refuse a position that would have been good enough, and strong reflected signals can still be wrong.
 - **Position chevron.** Once the GPS has shown a direction of travel, your position on the map is a red chevron (arrow head) pointing that way,
   with your call sign beside it: straight up on a heading-up map, along your course on a north-up one. It keeps the last direction while you stand
@@ -298,7 +302,7 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 The parsers and engines are plain C++ and are tested on a PC:
 
     for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles vbase vterrain credits \
-             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate; do
+             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate motionrec; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
 They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine

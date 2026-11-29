@@ -46,12 +46,13 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
   const int X = 228;
   D.setTextSize(2); D.setCursor(X, 2);
   if (gps.fix.valid) { D.setTextColor(TFT_GREEN, TFT_BLACK); D.print(gsvFixMode(satTable, now) == 3 ? "3D FIX" : gsvFixMode(satTable, now) == 2 ? "2D FIX" : "FIX"); }
-  else if (fixGate.bad) { D.setTextColor(TFT_YELLOW, TFT_BLACK); D.print(fixGate.bad == FG_LOG_ALT ? "BAD ALTITUDE" : "WEAK SIGNAL"); }
+  else if (fixGate.bad) { D.setTextColor(TFT_YELLOW, TFT_BLACK); D.print("UNTRUSTED FIX"); }       // the receiver says it has one; we do not use it
   else if (fixGate.held) { D.setTextColor(TFT_YELLOW, TFT_BLACK); D.print("CHECKING JUMP"); }
   else { uint32_t s = (now - gpsLostAt) / 1000; D.setTextColor(TFT_YELLOW, TFT_BLACK); D.printf("SEARCHING %lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60)); }
   D.setTextSize(1); D.setTextColor(0x8410, TFT_BLACK); D.setCursor(480 - 6 * 8 - 3, 3); D.print("G: close");
   D.setTextColor(TFT_WHITE, TFT_BLACK); D.setCursor(X, 21); D.printf("Satellites: %d in view, %d heard", sum.inView, sum.heard);
   D.setCursor(X, 31);
+  if (!gps.fix.valid && fixGate.bad) { D.setTextColor(TFT_YELLOW, TFT_BLACK); if (fixGate.bad == FG_LOG_ALT) D.print("impossible altitude"); else D.printf("weak signals: %d strong, %d needed", fixGate.strongNow < 0 ? 0 : fixGate.strongNow, FG_STRONG_SATS); D.setTextColor(TFT_WHITE, TFT_BLACK); }
   if (gps.fix.valid) { int used = gsvUsedCount(satTable, now); D.printf("%d used", used ? used : gps.fix.sats); if (gps.fix.hdop > 0) D.printf("   HDOP %.1f (%s)", gps.fix.hdop, gsvDopWord(gps.fix.hdop)); }
   if (gpsEverFix) {
     uint16_t ink = gps.fix.valid ? TFT_WHITE : 0x8410;                                  // without a fix the last known position, in grey

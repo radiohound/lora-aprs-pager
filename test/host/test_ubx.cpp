@@ -42,6 +42,8 @@ int main() {
     r[m - 1] ^= 1; expect(scan(s, r, m) == 0, "bad checksum rejected");
     const uint8_t cfg[2] = {0x06, 0x8A}; m = ubxFrame(0x05, 0x01, cfg, 2, r); expect(scan(s, r, m) == 1 && ubxValsetAnswer(s) == 1, "VALSET acknowledged");
     m = ubxFrame(0x05, 0x00, cfg, 2, r); expect(scan(s, r, m) == 1 && ubxValsetAnswer(s) == 0, "VALSET refused"); }
+  { uint8_t f[12]; size_t n = ubxColdStart(f); const uint8_t want[12] = {0xB5, 0x62, 0x06, 0x04, 0x04, 0x00, 0xFF, 0xFF, 0x02, 0x00, 0x0E, 0x61};
+    bool ok = n == 12; for (int k = 0; k < 12; k++) ok &= f[k] == want[k]; expect(ok, "cold start command"); }
   if (!fails) printf("ubx: all ok\n");
   return fails ? 1 : 0;
 }

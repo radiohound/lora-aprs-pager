@@ -63,6 +63,36 @@ int main() {
   { Sim s; s.t += 1000; expect(s.g.feed(true, LA, LO, 0, s.t, 1, 6, 1.0, -1), "no signal list from the receiver: not checked"); }
   { Sim s; for (int i = 0; i < 15; i++) { s.t += 1000; s.g.feed(true, LA, LO, 0, s.t, 1, 9, 1.0, 9); } s.g.restarted(); s.t += 60000;
     expect(!s.g.feed(true, LA, LO, 0, s.t, 1, 9, 1.0, 1), "after a sleep the signals must be good again, whatever they were before"); }
+  // strict and eased signal rules. v: km/h; each report one second on, moving north at `real` km/h
+  { Sim s; double y = 0; auto rep = [&](double v, int strong, double real = -1, double course = 0) { s.t += 1000; y += (real < 0 ? v : real) / 3.6; return s.g.feed(true, LA + y * M, LO, v, s.t, s.t / 1000, 10, 1.1, strong, true, 50, course); };
+    bool any = false; for (int i = 0; i < 120; i++) any |= rep(5, 3 + i % 3, 0) || s.g.beaconOk(); expect(!any, "the desk: 3 to 5 strong satellites is never enough");
+    for (int i = 0; i < 60; i++) any |= rep(23, 5); expect(!any && !s.g.driving, "nor at the 23 km/h it made up");
+    for (int i = 0; i < 60; i++) any |= rep(45, 5, 3); expect(!any && !s.g.driving, "45 km/h reported while the position barely moves: not driving");
+    for (int i = 0; i < 60; i++) any |= rep(45, 5, -1, (i / 5) % 2 ? 90 : 0); expect(!any && !s.g.driving, "a course that keeps jumping: not driving");
+    for (int i = 0; i < 60; i++) any |= rep(50, 3); expect(!any, "3 strong is too few even at speed");
+    rep(0, 5);
+    int first = -1; for (int i = 1; i <= 30 && first < 0; i++) if (rep(50, 5)) first = i;
+    expect(first == 11 && s.g.driving, "really driving with 5 strong: used after 10 s");
+    expect(!s.g.beaconOk(), "no beacon yet"); for (int i = 0; i < 12; i++) rep(50, 4); expect(s.g.beaconOk(), "then beacons, with 4");
+    bool all = true; for (int i = 0; i < 20; i++) all &= rep(20, 4); expect(all && s.g.driving, "between 15 and 30 km/h it stays driving");
+    for (int i = 0; i < 5; i++) rep(3, 4); rep(25, 4); for (int i = 0; i < 9; i++) all &= rep(3, 4); expect(all && s.g.driving, "a short slowing does not end it");
+    for (int i = 0; i < 10; i++) rep(0, 4); expect(!s.g.driving && !rep(0, 4), "stopped for 10 s: strict again, 4 is not enough");
+    expect(rep(0, 6), "6 is");
+    for (int i = 0; i < 15; i++) rep(50, 7); expect(s.g.driving, "driving with good signals");
+    s.none(8); rep(50, 5); expect(s.g.driving, "a gap of 8 s: still driving"); s.none(12); rep(50, 5); expect(!s.g.driving, "12 s without a position: strict again");
+    for (int i = 0; i < 15; i++) rep(50, 5); expect(s.g.driving, "and confirmed again"); s.g.restarted(); expect(!s.g.driving, "off with the GPS");
+    expect(s.story().find('D') != std::string::npos && s.story().find('N') != std::string::npos, "both changes are logged"); }
+  // a receiver stuck below the ground
+  { Sim s; auto rep = [&](int strong, double alt) { s.t += 1000; s.g.feed(true, LA, LO, 0, s.t, s.t / 1000, 10, 1.0, strong, true, alt); return s.g.wantsReset(s.t); };
+    bool any = false; for (int i = 0; i < 300; i++) any |= rep(2, -1018); expect(!any, "weak signals: no restart (it may recover when it hears better)");
+    for (int i = 0; i < 59; i++) any |= rep(13, -1018); expect(!any, "not before 60 reports"); expect(rep(13, -1018), "then a restart is wanted");
+    s.g.resetDone(s.t, 1); expect(s.g.resets == 1 && !s.g.wantsReset(s.t), "done");
+    expect(!s.g.beaconOk(), "no beacon straight after a restart");
+    { FixGate k = s.g; uint32_t t = s.t; for (int i = 0; i < 5; i++) { t += 1000; k.feed(true, LA, LO, 0, t, 1, 10, 1.0, 9, true, 50); } expect(!k.beaconOk(), "nor in its first seconds"); for (int i = 0; i < 8; i++) { t += 1000; k.feed(true, LA, LO, 0, t, 1, 10, 1.0, 9, true, 50); } expect(k.beaconOk(), "after 10 s steady"); }
+    int secs = 0; while (secs < 1000 && !rep(13, -1018)) secs++; expect(secs >= 298 && secs <= 300, "again no sooner than 5 minutes");
+    s.g.resetDone(s.t, 1); secs = 0; while (secs < 2000 && !rep(13, -1018)) secs++; expect(secs >= 598 && secs <= 600, "then 10 minutes");
+    for (int k = 0; k < 4; k++) { s.g.resetDone(s.t, 1); secs = 0; while (secs < 4000 && !rep(13, -1018)) secs++; } expect(secs >= 1798 && secs <= 1800, "never more than 30 apart");
+    rep(13, 50); any = false; for (int i = 0; i < 60; i++) any = rep(13, -1018); expect(any, "after a usable position it starts afresh"); }
   // times that wrap
   { Sim s; s.t = 0xFFFFFFFFu - 15000; ready(s); s.none(15); s.fix(0); expect(s.untilBeacon(0) == 10, "across the millisecond counter's wrap"); }
   printf(fails ? "%d FAILED\n" : "all fix-gate tests passed\n", fails); return fails ? 1 : 0;
