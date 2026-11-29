@@ -6,6 +6,7 @@
 #include "motion.h"
 #include "esp_private/panic_internal.h"
 #include "../rxduty.h"
+#include "../fixhold.h"
 static const int LORA_SF = 12; static const float LORA_BW_KHZ = 125.0f;   // the channel: LoRa APRS 433.775 MHz, SF12, 125 kHz, 8-symbol preamble
 static void rxApply();
 #include <SPI.h>
@@ -171,6 +172,7 @@ static void stationRepeatedUs(const char *call, float rssi, float snr, const cha
 
 // ---- GPS ----
 static NmeaParser gps;
+static FixHold myFix;                      // my own marker through the short losses a transmission causes (fixhold.h)
 
 // Demo data for screenshots (test hook D<lat>,<lon>): simulated stations around a place, with obviously fake call signs.
 // The pager acts as if it were at that place and sends nothing at all until it is restarted.
@@ -769,8 +771,12 @@ static void render() {
   D.setTextSize(1);
   // my own position (symbol with a ring, call sign in a blue label); it takes part in the fan-out so stations beside me ring around me
   int mx = 0, my = 0; bool hasMe = false;
-  if (gps.fix.valid) {
-    double sx, sy; toPx(gps.fix.lat, gps.fix.lon, z, sx, sy);
+  double myLat = 0, myLon = 0;
+  FixShow myShow = demoMode ? (gps.fix.valid ? FIX_LIVE : FIX_NONE) : myFix.show(millis(), myLat, myLon);
+  if (demoMode) { myLat = gps.fix.lat; myLon = gps.fix.lon; }
+  bool myOld = myShow == FIX_OLD;                             // an old position: drawn grey
+  if (myShow != FIX_NONE) {
+    double sx, sy; toPx(myLat, myLon, z, sx, sy);
     toScreen(sx, sy, mx, my);
     hasMe = mx > x0 - 8 && mx < W + 8 && my > -8 && my < H + 8;
   }
@@ -856,12 +862,12 @@ static void render() {
       D.fillTriangle((int)lround(c.tipX), (int)lround(c.tipY), (int)lround(c.leftX), (int)lround(c.leftY), (int)lround(c.notchX), (int)lround(c.notchY), col);
       D.fillTriangle((int)lround(c.tipX), (int)lround(c.tipY), (int)lround(c.rightX), (int)lround(c.rightY), (int)lround(c.notchX), (int)lround(c.notchY), col);
     };
-    arrow(1.4, TFT_WHITE); arrow(1.0, D.color565(220, 20, 40));
+    arrow(1.4, TFT_WHITE); arrow(1.0, myOld ? D.color565(120, 120, 120) : D.color565(220, 20, 40));
   } else if (hasMe) {
-    D.drawCircle(mx, my, 15, TFT_WHITE); D.drawCircle(mx, my, 14, TFT_BLUE);
+    D.drawCircle(mx, my, 15, TFT_WHITE); D.drawCircle(mx, my, 14, myOld ? 0x7BEF : TFT_BLUE);
     if (!drawSymbol(D, mx, my, S.table, S.sym)) { D.fillCircle(mx, my, 6, TFT_WHITE); D.fillCircle(mx, my, 4, TFT_BLUE); }
   }
-  if (hasMe) drawLabel(D, ownTx, ownTy, S.call, TFT_WHITE, TFT_BLUE);
+  if (hasMe) drawLabel(D, ownTx, ownTy, S.call, TFT_WHITE, myOld ? 0x7BEF : TFT_BLUE);
   // crosshair at the map centre, unless my chevron is there (it would cross it out)
   if (!(chevron && abs(mx - xc) <= 12 && abs(my - H / 2) <= 12)) { D.drawFastHLine(xc - 6, H / 2, 13, TFT_RED); D.drawFastVLine(xc, H / 2 - 6, 13, TFT_RED); }
   if (stView == 0) drawListPanel(D, H);
@@ -1318,7 +1324,7 @@ static void powerApply() {
   bool off = screenState == 2 && !setupMode;
   bool wSd = off && pwrSd && !noCard, wPanel = off && pwrPanel, wGps = off && pwrGps && S.gpsSleep && !demoMode;
   if (wSd != aSd || wPanel != aPanel || wGps != aGps) plog(off ? 'O' : 'o', wSd | (wPanel << 1) | (wGps << 2));
-  if (wGps != aGps) { if (wGps) { gpsSleeping = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsMisses = 0; gpsWinBytes = 0; gpsAwaiting = true; gpsSentAt = millis(); gpsRewakes = 0; gpsFirstDataMs = 0; gpsAdaptiveReset(gpsAd, gps.fix.valid, gps.fix.lat, gps.fix.lon); } else if (gpsSleeping) gpsWake(); aGps = wGps; }
+  if (wGps != aGps) { if (wGps) { myFix.restarted(); gpsSleeping = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsMisses = 0; gpsWinBytes = 0; gpsAwaiting = true; gpsSentAt = millis(); gpsRewakes = 0; gpsFirstDataMs = 0; gpsAdaptiveReset(gpsAd, gps.fix.valid, gps.fix.lat, gps.fix.lon); } else if (gpsSleeping) gpsWake(); aGps = wGps; }
   // Waking: the SD card first, then the panel. After light sleep the panel's first sleep-out command, sent straight away, did not take; the same command
   // sent later (after the SD card was back) did. Going to sleep: panel first, then the SD card.
   if (!wSd && aSd) {
@@ -1362,8 +1368,10 @@ static void chaseTick() {
   if (!chaseFollowing(chase, millis())) return;
   if (wasPaused) dirty = true;
   bool me = chase.followingMe();
-  if (me ? !gps.fix.valid : !chase.have) return;
-  double lat = me ? gps.fix.lat : chase.lat, lon = me ? gps.fix.lon : chase.lon, ax, ay, bx, by;
+  double myLat = gps.fix.lat, myLon = gps.fix.lon; bool myUsable = gps.fix.valid;
+  if (me && !gps.fix.valid) myUsable = myFix.show(millis(), myLat, myLon) == FIX_HELD;       // the estimate over a transmission: the map goes there too
+  if (me ? !myUsable : !chase.have) return;
+  double lat = me ? myLat : chase.lat, lon = me ? myLon : chase.lon, ax, ay, bx, by;
   toPx(lat, lon, ZOOMS[zi], ax, ay); toPx(clat, clon, ZOOMS[zi], bx, by);
   if (fabs(ax - bx) >= 1.0 || fabs(ay - by) >= 1.0) { clat = lat; clon = lon; dirty = true; }
 }
@@ -1538,7 +1546,9 @@ static int txFrame(const unsigned char *f, size_t len) {
   // The antenna icon turns red while we are on the air. transmit() blocks, so it is drawn straight onto the panel just before (a few ms, far
   // quicker than a full redraw), on the map only and never with the screen off; the next redraw puts the normal icon back.
   if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, 65); dirty = true; }
+  uint32_t onAir = millis();
   pstage(22); int st = radio->transmit(f, len); pstage(23);
+  myFix.transmitted(onAir, millis());
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
   rxFlag = false;                                   // the TX-done interrupt shares the receive pin
@@ -1822,6 +1832,7 @@ void loop() {
       if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg)) dirty = true; } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
     if (gps.fix.valid) gpsEverFix = true;
+    myFix.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis(), utcNow());
     // only redraw when my dot would move at least a pixel at this zoom, or the fix appeared/vanished
     static bool lastValid = false; static double lastX = 0, lastY = 0;
     double gx = 0, gy = 0; if (gps.fix.valid) toPx(gps.fix.lat, gps.fix.lon, ZOOMS[zi], gx, gy);
@@ -1906,6 +1917,13 @@ void loop() {
             rstHistPrint();
             Serial.printf("motion reports ignored because of our own buzz: %u\n", (unsigned)motionBuzzIgnored);
             Serial.printf("close-up map: %u draws, last %u ms, longest %u ms; files open %u; read failures %u; terrain %u ms, pictures %u, failed %u; free: loop stack %u bytes at least, PSRAM %u KB, heap %u KB\n", (unsigned)vmDraws, (unsigned)vmDrawMs, (unsigned)vmWorstMs, (unsigned)vmFiles.size(), (unsigned)vmFails, (unsigned)vmReliefMs, (unsigned)vmPics.size(), (unsigned)vmPicFails, (unsigned)uxTaskGetStackHighWaterMark(NULL), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(ESP.getFreeHeap() / 1024));
+            // The app reads nothing while it transmits, so a loss is only timed from when its first report is read, afterwards. After a
+            // transmission the useful figure is when the fix was back, counted from the end of sending.
+            Serial.printf("GPS fix lost %lu times, %lu of them right after our transmissions (%lu sent)\n",
+                          (unsigned long)myFix.losses, (unsigned long)myFix.txLosses, (unsigned long)myFix.sent);
+            for (uint32_t i = myFix.logN > HOLD_LOG ? myFix.logN - HOLD_LOG : 0; i < myFix.logN; i++) { const FixLoss &L = myFix.log[i % HOLD_LOG]; LocalTime t = clockBreak(L.utc);
+              if (L.afterTxMs >= 0) Serial.printf("  %02d:%02d:%02d UTC  after sending: fix back %.1f s after sending ended\n", t.hour, t.min, t.sec, (L.afterTxMs + L.ms) / 1000.0);
+              else Serial.printf("  %02d:%02d:%02d UTC  not near a transmission: no fix for about %.1f s\n", t.hour, t.min, t.sec, L.ms / 1000.0); }
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
             Serial.printf("GPS power off between searches: %s\n", S.gpsPowerOff ? "on" : "off");
             Serial.printf("slow processor setting %s; GPS lines at 80+ MHz: %lu good, %lu bad; below 80 MHz: %lu good, %lu bad\n", S.slow40 ? "on" : "off",
@@ -1989,6 +2007,8 @@ void loop() {
   if (setupMode) { setupTick(); return; }   // while the phone setup screen is open, nothing else runs (receiving still does)
 
   pstage(7);
+  { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind (to the estimate, to old)
+    if (now != was) { was = now; dirty = true; } }
   screenTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {

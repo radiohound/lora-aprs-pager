@@ -69,6 +69,10 @@ placed over a demo map. The other screenshots are real.*
   (tested walking, not yet driving). A beacon sent while
   the screen is off uses the last fix, so it can be a little old. See [Battery life](#battery-life). USB disables the sleep, so the serial
   port stays up.
+- **Short GPS losses when transmitting (new, not yet tried on a pager).** On this pager, transmitting weakens the GPS reception badly (the two
+  antennas are side by side; seen on one pager at 20 dBm). So that your marker does not vanish, the pager estimates where you were half way through the
+  transmission, from your last speed and direction, and keeps the marker there until the fix is back (after 8 seconds it turns **grey**, in the
+  same place). A loss with no transmission just before it leaves a grey marker at your last real position. Beacons and the GPS icon use real fixes only. This does not improve the reception itself.
 - **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
@@ -250,7 +254,7 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 The parsers and engines are plain C++ and are tested on a PC:
 
     for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles credits \
-             buzzquiet chase hapticpower repeater rsthist txbackoff; do
+             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
 They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine
