@@ -102,7 +102,8 @@ placed over a demo map. The other screenshots are real.*
   Tried on drives with one pager, with the screen kept on: it turned correctly and quickly enough. On an earlier heading-up drive 7.2 % of the
   GPS's messages arrived damaged; with a larger receive buffer (now in the firmware), a later drive of about 16 minutes had 0.15 % (29 of
   18,751). One drive each, and not under controlled conditions.
-- **Doubtful GPS positions are held back (new, not yet tried on a pager).** Indoors one afternoon the receiver reported positions 8 and 9 km
+- **Doubtful GPS positions are held back (new).** On one pager the 10 s wait at start-up worked and a walk went normally; **no jump has happened
+  since, so holding one back has only been tried in tests on a computer.** Indoors one afternoon the receiver reported positions 8 and 9 km
   wrong, and two were beaconed within seconds of the fix returning. Now a jump further than could have been travelled since the last trusted
   position is ignored (the map shows that one in grey, nothing is sent; the GPS screen says **CHECKING JUMP**) until the readings have agreed
   for 30 s. And after losing the fix for more than 10 s, and at start-up, the map shows the new fix at once but a beacon waits until it has
@@ -110,11 +111,13 @@ placed over a demo map. The other screenshots are real.*
   enough, still gets through. After a long real gap in which you travelled far (without the speed to explain it), expect the 30 s wait.
 - **Position chevron.** Once the GPS has shown a direction of travel, your position on the map is a red chevron (arrow head) pointing that way,
   with your call sign beside it: straight up on a heading-up map, along your course on a north-up one. It keeps the last direction while you stand
-  still. **After a stop the GPS is checked against the gyro (new, not yet tried on a pager):** on one drive the arrow turned while waiting at a
+  still. **After a stop the GPS is checked against the gyro (new; tried on one walk, not yet on a drive):** on one drive the arrow turned while waiting at a
   light, probably because a wandering GPS position looked like movement. A new direction that matches how far the pager has turned (within
   30 degrees) shows at once; one that does not waits for 30 m of steady travel. At start-up, and just after the screen has been off, there is
   nothing to compare with: it waits until you are about 15 m from where you stopped, or at 10 km/h or more for three readings. The gyro runs
-  only while the screen is on (about 1.5 mA, measured in a sleep test, not with the screen on). Until there is a direction, your own APRS symbol is shown. The symbol you transmit does not change.
+  only while the screen is on (about 1.5 mA, measured in a sleep test, not with the screen on). On the walk, with the screen kept on, its log
+  showed new directions followed where GPS and gyro agreed (3 to 20 degrees apart in the entries logged), one disagreeing GPS direction ignored,
+  and no case of the GPS having to win against the gyro. A turn of the pager of about 90 degrees on a table read 94. Until there is a direction, your own APRS symbol is shown. The symbol you transmit does not change.
 - **GPS screen.** Press **G**, or choose **GPS satellites** in the menu. On the left, a map of the sky: north up, the horizon on the rim, straight
   overhead in the middle. On the right: no fix (with how long it has been searching) or a 2D / 3D fix, satellites in view, heard and in use, HDOP
   (how well the satellites in use are spread across the sky; it is not a distance), position, altitude, speed and course, and signal bars for up to
