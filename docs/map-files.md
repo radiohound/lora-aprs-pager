@@ -21,16 +21,19 @@ shows positions only, whatever is in `Vector/`.
 
 You need the `pmtiles` program (one file, from [its releases page](https://github.com/protomaps/go-pmtiles/releases)) and Python 3.
 
-1. **Pick where to cut from.** Both hold the same kind of public map, and you download only your area, not the whole file.
+1. **Pick where to cut from.** All hold the same kind of public map, and you download only your area, not the whole file.
 
    | Source | Covers | Address to use |
    |---|---|---|
    | The project author's copy | **eastern United States** (37 states and DC) | `https://tiles.aivu.com/pager-maps/base/20261128/us-east_z14.pmtiles` |
+   | The project author's copy | **western United States** (the 11 states from the Rockies west: WA OR CA NV ID MT WY UT CO AZ NM) | `https://tiles.aivu.com/pager-maps/base/20261128/us-west_z14.pmtiles` |
+   | The project author's copy | **Alaska** (without the Aleutian islands west of longitude 180) | `https://tiles.aivu.com/pager-maps/base/20261128/alaska_z14.pmtiles` |
+   | The project author's copy | **Hawaii** | `https://tiles.aivu.com/pager-maps/base/20261128/hawaii_z14.pmtiles` |
    | The project author's copy | **Europe** (longitude -25 to 40, latitude 34 to 72, which takes in some of North Africa and western Asia) | `https://tiles.aivu.com/pager-maps/base/20261128/europe_z14.pmtiles` |
-   | Protomaps | **the whole world**, the western United States included | pick a build at [maps.protomaps.com/builds](https://maps.protomaps.com/builds) and copy its address; builds are made daily and old ones are removed |
+   | Protomaps | **the whole world** | pick a build at [maps.protomaps.com/builds](https://maps.protomaps.com/builds) and copy its address; builds are made daily and old ones are removed |
 
    The author's copies are the Protomaps build of 2026-11-28, cut to those areas and to zoom 14, otherwise unchanged
-   ([credits](https://tiles.aivu.com/pager-maps/base/20261128/CREDITS.txt)). They are not updated on a schedule and may move. Use them to cut
+   (credits: [eastern US and Europe](https://tiles.aivu.com/pager-maps/base/20261128/CREDITS.txt), [western US, Alaska, Hawaii](https://tiles.aivu.com/pager-maps/base/20261128/CREDITS-west.txt)). They are not updated on a schedule and may move. Use them to cut
    out your own area; please do not build a service that links to them.
 2. **Find your area's edges** in degrees, in this order: **west, south, east, north** (longitude comes first; west and south of zero are
    negative). Any web map shows coordinates. An example for the middle of San Francisco: `-122.52,37.70,-122.35,37.84`.
@@ -39,7 +42,7 @@ You need the `pmtiles` program (one file, from [its releases page](https://githu
        pmtiles extract ADDRESS area.pmtiles --bbox=WEST,SOUTH,EAST,NORTH --maxzoom=14 --dry-run
 
    Look for the archive size. A part of one city is a few MB (central Boston, about 3 by 3 km: 2 MB). **If it is far larger than you expect,
-   stop and check the four numbers:** the whole planet is over 100 GB, the author's files 5 and 24 GB, and a missing or empty area can make the
+   stop and check the four numbers:** the whole planet is over 100 GB, the author's largest files 5 and 24 GB, and a missing or empty area can make the
    program fetch all of what it is cut from. A card cannot take a file of 4 GB or more (FAT32).
 4. **Download:** the same line without `--dry-run`. `--maxzoom=14` is all the pager uses; leaving it out makes a much bigger file.
 5. **Copy it to the card** with the credits (change the path of the card; on Windows use `python` and a drive such as `E:\`):
