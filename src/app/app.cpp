@@ -7,6 +7,8 @@
 #include "esp_private/panic_internal.h"
 #include "../rxduty.h"
 #include "../fixhold.h"
+#include "../batterywarn.h"
+#include "speaker.h"
 static const int LORA_SF = 12; static const float LORA_BW_KHZ = 125.0f;   // the channel: LoRa APRS 433.775 MHz, SF12, 125 kHz, 8-symbol preamble
 static void rxApply();
 #include <SPI.h>
@@ -214,7 +216,8 @@ static void say(const char *m) { notice = m; noticeUntil = millis() + 2500; dirt
 // ---- Clock and battery. Time: from GPS (UTC), kept running with millis(), and saved to the RTC chip (PCF85063) so it is right at power-on
 // even with no fix. Shown in local time using the offset from the setup page. Battery: the BQ27220 fuel gauge (percent), BQ25896 charger (charging).
 static uint32_t clkEpoch = 0, clkAt = 0, clkGpsSeen = 0, rtcWrittenAt = 0; static bool rtcWritten = false;
-static int batPct = -1; static bool batCharging = false;
+static int batPct = -1, batMv = 0; static bool batCharging = false;
+static uint32_t batReads = 0;                              // counts the battery readings, for the low battery watch
 static int i2cRead(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n) {
   Wire.beginTransmission(addr); Wire.write(reg); if (Wire.endTransmission(false) != 0) return -1;
   if (Wire.requestFrom(addr, n) != n) return -1;
@@ -244,6 +247,7 @@ static void clockTick() {                                // once a second: take 
   if (!batAt || millis() - batAt > 5000) {
     batAt = millis(); uint8_t b[2];
     if (i2cRead(ADDR_BQ27220, 0x2C, b, 2) == 0) { int p = b[0] | (b[1] << 8); batPct = p > 100 ? 100 : p; }
+    batMv = i2cRead(ADDR_BQ27220, 0x08, b, 2) == 0 ? (b[0] | (b[1] << 8)) : 0; batReads++;
     uint8_t st; if (i2cRead(ADDR_BQ25896, 0x0B, &st, 1) == 0) { int cs = (st >> 3) & 3; batCharging = cs >= 1; }   // 1 = pre-charge, 2 = fast charge, 3 = charge done (still on USB: the bolt stays, as on a phone)
   }
 }
@@ -1049,6 +1053,7 @@ static void saveSettings(const PagerSettings &x) {
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
   p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment);
   p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
+  p.putString("batsnd", x.batSound ? "1" : "0");
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("mapterr", x.terrainLight ? "1" : "0"); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
@@ -1063,6 +1068,7 @@ static PagerSettings loadSettings() {
   p.end();
   return ok ? x : PagerSettings();            // nothing saved yet, or damaged: the defaults
 }
+static const char *batNotice = nullptr;                   // a battery warning given while the screen was off: shown when it is next on
 // ---- Screen timeout: dims, then the backlight goes off. No lock screen: any key or knob turn brings it back at once, showing what was there.
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
 static int screenState = 0;                               // 0 full, 1 dim, 2 off
@@ -1371,6 +1377,7 @@ static bool screenTouch() {
   lastActivity = millis(); bool wasOff = screenState == 2; plog('t', wasOff, screenState);
   if (getCpuFrequencyMhz() < 80) cpuSet(80);                 // back to full bus speed before the card and the display are woken
   if (screenState) { screenState = 0; powerApply(); tft.setBrightness(S.brightness); dirty = true; }
+  if (wasOff && batNotice) { say(batNotice); noticeUntil = millis() + 6000; batNotice = nullptr; }
   return wasOff;
 }
 static void toPx(double lat, double lon, int z, double &x, double &y);
@@ -1682,6 +1689,43 @@ static void powerOff() {
   if (radioOk) rxApply();
   say("Power off did not work"); haptic.play(H_ERROR); dirty = true;
 }
+// ---- Low battery (batterywarn.h): a sound, a buzz and a message at "low" and "very low"; at "empty" a last warning, then a clean power off.
+static BatteryWatch batWatch;
+static const uint32_t BAT_OFF_AFTER_MS = 20000;             // from the last warning to switching off (USB plugged in meanwhile stops it)
+static uint32_t batOffAt = 0;
+static const char *const BAT_TEXT[4] = {"", "Battery low: charge soon", "Battery very low: charge now", "Battery empty: switching off in 20 s"};
+static bool screenTouch();
+static void batteryWarn(int level) {
+  say(BAT_TEXT[level]); batNotice = screenState == 2 ? BAT_TEXT[level] : nullptr;
+  plog('B', level, batMv);
+  haptic.play(H_ERROR);
+  if (S.batSound) {
+    if (getCpuFrequencyMhz() < 80) cpuSet(80);              // the sound clock needs it; screenTick lowers the speed again
+    spkPlay(xp, level);
+    esp_task_wdt_reset();
+  }
+}
+static void batteryWatchTick() {
+  if (batOffAt) {                                           // counting down to the switch-off
+    if (usbPresent()) { batOffAt = 0; batWatch.reset(); say("USB connected: staying on"); return; }
+    if ((int32_t)(millis() - batOffAt) >= 0) { batOffAt = 0; powerOff(); }   // if it does not work, the watch will say "empty" again
+    return;
+  }
+  static uint32_t seen = 0; if (batReads == seen) return; seen = batReads;
+  int pct = batPct, mv = batMv; bool external = batCharging || usbPresent();
+#ifdef BATTERY_TEST
+  // TEST BUILD ONLY (env:battest): on battery the readings are made up, to hear every warning and see the real switch-off in a few minutes.
+  static uint32_t unpluggedAt = 0;
+  if (external) unpluggedAt = 0; else if (!unpluggedAt) unpluggedAt = millis() | 1;
+  uint32_t away = unpluggedAt ? (millis() - unpluggedAt) / 1000 : 0;
+  pct = 80; mv = away >= 180 ? 3290 : away >= 120 ? 3480 : away >= 60 ? 3580 : 3900;
+#endif
+  BatteryEvent e = batWatch.feed(pct, mv, external);
+  if (e == BATW_NONE) return;
+  if (e == BATW_EMPTY) { screenTouch(); render(); batteryWarn(3); batOffAt = (millis() + BAT_OFF_AFTER_MS) | 1; dirty = true; return; }
+  batteryWarn((int)e);
+}
+
 static void openMainMenu() {
   mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Menu");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;                // battery current from the fuel gauge, with words: negative = the battery is giving power
@@ -1921,6 +1965,9 @@ void loop() {
           else if (cmd[1] == '3') { for (const VmTimes *t : {&vmT, &vmWorstT}) Serial.printf("%s ms: total %u | opening files %u (%u) | reading card %u (%u reads, %u KB) | unpacking %u | terrain pictures %u (%u) | turning terrain %u | names %u | lines and the rest %u\n",
                                         t == &vmT ? "LAST" : "LONGEST", (unsigned)(t->total / 1000), (unsigned)(t->open / 1000), t->files, (unsigned)(t->read / 1000), t->reads, (unsigned)(t->kb / 1024), (unsigned)(t->unpack / 1000), (unsigned)(t->jpeg / 1000), t->pics, (unsigned)(t->relief / 1000), (unsigned)(t->names / 1000), (unsigned)(t->lines / 1000)); }
           else lastActivity = millis() - 3600000UL; }
+        else if (cmd[0] == 'W') {   // test: W1, W2, W3 = give that low battery warning now (nothing is switched off); W0 = print what the watch sees
+          if (cmd[1] >= '1' && cmd[1] <= '3') batteryWarn(cmd[1] - '0');
+          Serial.printf("battery watch: %d mV, %d%%, told %u; sounds played %lu, failed %lu\n", batMv, batPct, batWatch.told, (unsigned long)spkPlays, (unsigned long)spkFails); }
         else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
         else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 3); dirty = true; }
         else if (cmd[0] == 'D') { double la, lo; int dz = 0; if (sscanf(cmd + 1, "%lf,%lf,%d", &la, &lo, &dz) >= 2) { for (int i = 0; i < NZ; i++) if (ZOOMS[i] == dz) zi = i;      // optional zoom (G would pause following, and the demo never ends a pause)
@@ -2062,7 +2109,7 @@ void loop() {
   screenTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
-      clkTickAt = millis(); clockTick();
+      clkTickAt = millis(); clockTick(); batteryWatchTick();
       uint32_t u = utcNow(); int mn = u ? (int)(u / 60) : -1;
       if (mn != lastMin || batPct != lastPct || batCharging != lastChg) { lastMin = mn; lastPct = batPct; lastChg = batCharging; if (ui.active()) ui.dirty = true; else dirty = true; }
     } }
