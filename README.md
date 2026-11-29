@@ -32,7 +32,8 @@ placed over a demo map. The other screenshots are real.*
   abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**
   or **Light**, and an optional **trail outline** (Menu, **Map options**, or the phone page). Without terrain, contour lines are drawn.
   Without vector files the map stops at 14, as before. You can now cut the area you want, anywhere in the world, from a free public map of
-  OpenStreetMap (**new and not yet tried on a pager**; no terrain or contours; raster tiles are still needed). How, and the file formats, are in
+  OpenStreetMap (**new and not yet tried on a pager**; no terrain or contours). It is meant to work without raster tiles, at every zoom, with place names and
+  route numbers when zoomed out. How, and the file formats, are in
   [docs/map-files.md](docs/map-files.md). Measured on one pager: a new view takes about 0.7 to 1.4 s, redrawing one already loaded about
   0.14 s in hills and 0.3 to 0.5 s in a dense city. Tried on a drive.
 - **Map credits.** At start-up a small window over the map scrolls through the `credits.txt` files that come with the maps. It closes once all of
@@ -268,7 +269,7 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/gsv.h`, `src/app/gpsscreen.h` | the satellite sentences (plain C++), and the GPS screen |
-| `src/vtiles.h`, `src/vrender.h`, `src/vbase.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
+| `src/vtiles.h`, `src/vrender.h`, `src/vbase.h`, `src/vwide.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
 | `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp` |

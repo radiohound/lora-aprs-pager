@@ -300,7 +300,8 @@ static int drawClockBat(lgfx::LovyanGFX &D, int x, int y, uint16_t bg, bool with
 
 static String root;
 static bool appReady = false;               // setup finished: the main loop may run
-static bool noCard = false, noMaps = false; // no SD card answered at start-up; no maps to draw (no card, or no map folder on it): positions only
+static bool noCard = false, noMaps = false; // no SD card answered at start-up; no raster maps (no card, or no map folder on it)
+static bool haveVector = false;             // the card has a Vector folder: with no raster maps it can still show a map
 static uint8_t *buf = nullptr;
 static const size_t BUFSZ = 400 * 1024;
 static const int ZOOMS[] = {6, 7, 8, 10, 12, 14, 15, 16, 17};   // up to 14: the raster levels the T-Deck card holds; above: the vector map (vecmap.h)
@@ -408,6 +409,15 @@ static lgfx::LGFX_Sprite *getTile(int z, int x, int y) {
 }
 
 #include "vecmap.h"
+// Is there a raster tile for the middle of the map at this zoom? The last answer is remembered; while the card is off it counts as yes.
+static bool hasRasterAt(int z, double lat, double lon) {
+  if (noMaps) return false;
+  if (sdUnpowered) return true;
+  double px, py; vt::worldPx(lat, lon, z, px, py); int x = (int)(px / 256), y = (int)(py / 256);
+  static int lz = -1, lx = -1, ly = -1; static bool last = true;
+  if (z != lz || x != lx || y != ly) { String b = root + "/" + String(z) + "/" + String(x) + "/" + String(y); last = SD.exists(b + ".jpg") || SD.exists(b + ".png"); lz = z; lx = x; ly = y; }
+  return last;
+}
 static void vmRasterFree() { for (auto &c : cache) if (c.s) { c.s->deleteSprite(); delete c.s; } cache.clear(); }
 static void cpuSet(int mhz);
 
@@ -625,8 +635,8 @@ static std::string readText(const String &path) {
 }
 static void creditsLoad() {
   creditLines.clear();
-  if (noMaps) { creditHelp.assign(1, "No maps are loaded."); return; }
-  std::string all = readText("/LoRa_Tracker/Vector/credits.txt"), raster = readText(root + "/credits.txt");
+  if (noMaps && !haveVector) { creditHelp.assign(1, "No maps are loaded."); return; }
+  std::string all = readText("/LoRa_Tracker/Vector/credits.txt"), raster = noMaps ? std::string() : readText(root + "/credits.txt");
   if (!raster.empty()) { if (!all.empty()) all += "\n"; all += raster; }
   if (all.empty()) all = "No map credits were provided with the maps on this card.\n(A credits.txt file in the map folder is shown here.)";
   if (!creditsWrap(all, CREDIT_COLS, CREDIT_ROWS, creditLines)) creditLines.back() = "(more in the credits.txt files on the card)";
@@ -723,7 +733,10 @@ static void render() {
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;   // draw off-screen, then send in one go
   if (stView != 3 && !gpsScreen && !noMaps && !sdUnpowered && zi >= NZ_RASTER && !vmCovers(clat, clon)) zi = NZ_RASTER - 1;    // no close-up map here: raster, zoom 14
   int z = ZOOMS[zi], W = tft.width(), H = tft.height(), nmax = 1 << z;
-  bool vec = zi >= NZ_RASTER && !noMaps, raster = !vec && !noMaps;
+  // The vector map is drawn past zoom 14, and, from the public base map, at any zoom where the card has no raster tile in the middle.
+  bool vec = zi >= NZ_RASTER ? (!noMaps || (haveVector && vmCovers(clat, clon)))
+                             : (haveVector && !hasRasterAt(z, clat, clon) && vmWideCovers(z, clat, clon));
+  bool raster = !vec && !noMaps;
   int x0 = (stView == 0) ? LIST_W : 0;                // map area is x0 .. W-1
   int xc = x0 + (W - x0) / 2;                         // map centre on screen
   if (gpsScreen) { drawGpsScreen(D); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); if (fbOk) fb.pushSprite(0, 0); return; }   // no map behind it
@@ -743,7 +756,7 @@ static void render() {
   int tx0 = (int)floor((tox + ax0) / 256.0), tx1 = (int)floor((tox + ax1 - 1) / 256.0);
   int ty0 = (int)floor((toy + ay0) / 256.0), ty1 = (int)floor((toy + ay1 - 1) / 256.0);
   if (!vec) vmPicsClear();
-  if (noMaps) D.fillRect(x0, 0, W - x0, H, 0x2104);       // a plain background: only the positions
+  if (noMaps && !vec) D.fillRect(x0, 0, W - x0, H, 0x2104);   // a plain background: only the positions
   if (raster) for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
     int dx = (int)floor(tx * 256.0 - tox), dy = (int)floor(ty * 256.0 - toy);
     lgfx::LGFX_Sprite *s = (tx < 0 || ty < 0 || tx >= nmax || ty >= nmax) ? nullptr : getTile(z, tx, ty);
@@ -899,7 +912,7 @@ static void render() {
       D.setCursor(ix - 3 * (int)strlen(um), 139); D.print(um);
     }
   }
-  if (noMaps) {                                             // without a map, a scale bar says how far apart things are
+  if (noMaps && !vec) {                                     // without a map, a scale bar says how far apart things are
     int px; double m = geoScaleBar(geoMetresPerPixel(clat, z), 100, px);
     char t[24]; if (m < 1000) snprintf(t, sizeof t, " %.0f m  no map ", m); else snprintf(t, sizeof t, " %.0f km  no map ", m / 1000);
     int bx = x0 + 6, by = H - 18;
@@ -978,6 +991,7 @@ void setup() {
     r.close();
   }
   if (region == "") noMaps = true; else root = base + "/" + region;
+  haveVector = !noCard && SD.exists(VM_DIR);
 
   // GPS on Serial1 (38400 baud), keyboard, and the radio (receive only)
   // The GPS sends each second's messages in a burst (about 500 to 600 bytes, 3840 a second on the line). The default 256 byte buffer fills in under
@@ -1000,8 +1014,8 @@ void setup() {
   else if (plogRestoreAuto()) { autoBeacon = true; beacon.start(millis()); }
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
   if (rstIsCrash((int)esp_reset_reason())) say("Restarted after a crash: see Help, page 3");
-  creditsLoad(); creditsOn = !noMaps; creditsAt = millis();
-  if (noMaps && !rstIsCrash((int)esp_reset_reason())) say(noCard ? "No SD card: positions only, no maps" : "No maps on the card: positions only");
+  creditsLoad(); creditsOn = !noMaps || haveVector; creditsAt = millis();
+  if (noMaps && !haveVector && !rstIsCrash((int)esp_reset_reason())) say(noCard ? "No SD card: positions only, no maps" : "No maps on the card: positions only");
   appReady = true;
   render();
 }

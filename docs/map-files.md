@@ -14,12 +14,15 @@ There are two ways to get close-up maps:
 * **Files of your own making**, in the layers described under "Format". The author's come from their own map-making pipeline, which is not
   published, and are not offered for download.
 
-**For now a card also needs raster tiles.** Close-up maps are only what you see past zoom 14; with no raster folder on the card the pager
-shows positions only, whatever is in `Vector/`.
+**With the public base map a card needs no raster tiles** (new, **not yet tried on a pager**): it is drawn at every zoom, 6 to 17. If the card
+also has raster tiles, they come first at zooms 6 to 14: the public map is drawn there only where there is no raster tile for the middle of
+the screen. With files of your own making and no public base map, a card still needs raster tiles for zooms up to 14.
 
 ## The public base map
 
 You need the `pmtiles` program (one file, from [its releases page](https://github.com/protomaps/go-pmtiles/releases)) and Python 3.
+
+Cut with zooms 0 to 14, as below: the lower zooms are what the pager draws zoomed out.
 
 1. **Pick where to cut from.** All hold the same kind of public map, and you download only your area, not the whole file.
 
@@ -78,10 +81,13 @@ An area outside what the source covers gives a file with nothing in it. Protomap
 
 ## Format
 
-**base/** files are in the [Protomaps basemap layout](https://docs.protomaps.com/basemaps/layers). The pager draws its roads and paths
+**base/** files are in the [Protomaps basemap layout](https://docs.protomaps.com/basemaps/layers). Zoomed out (14 and below) the pager draws
+fewer roads the further out you are (only motorways at 6 and 7), place names, and route number signs; the rules are in `src/vwide.h`. Close
+in (15 to 17) it draws its roads and paths
 (sidewalks, crossings, railways and platforms are left out; unnamed footways, driveways and car park lanes appear only at zoom 17), its water,
 peaks and a few kinds of points. A name in a script the screen cannot show is replaced by the English one where the map has it, and otherwise
-left out. Peak heights are in feet. Street names are shortened for English words only. The rules are in `src/vbase.h`;
+left out. Peak heights are in feet. Street names are shortened for English words only. Of each tile only the roads, water, places, points
+and outline layers are kept in memory (land use and buildings, often most of a tile, are dropped). The close-in rules are in `src/vbase.h`;
 `tools/vt_preview.cpp` shows on a computer what a file will look like, roughly.
 
 The other files are [PMTiles](https://github.com/protomaps/PMTiles) version 3 with gzip-compressed directories. The roads, trails and land kinds hold

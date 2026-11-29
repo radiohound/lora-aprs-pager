@@ -8,6 +8,7 @@
 #include "vtiles.h"
 #include "vlabels.h"
 #include "vbase.h"
+#include "vwide.h"
 
 namespace vt {
 
@@ -38,7 +39,7 @@ struct RoadKeys {
       if (k.is("class")) cls = (int)i; else if (k.is("name")) name = (int)i; else if (k.is("rank")) rank = (int)i; else if (k.is("surface")) surface = (int)i; else if (k.is("tracktype")) tracktype = (int)i; }
   }
 };
-struct RoadInfo { bool primary = false, secondary = false, local = false, unpaved = false; int rank = 1; Slice name; BaseWay way = BW_NONE; };
+struct RoadInfo { bool primary = false, secondary = false, local = false, unpaved = false; int rank = 1; Slice name; BaseWay way = BW_NONE; uint8_t level = 0; bool link = false; };
 // The same for a road of the base map: its kind says what it is drawn as.
 inline RoadInfo baseRoadInfo(const Layer &L, const RoadKeys &K, const Feature &ft) {
   RoadInfo r; Slice kind, detail, name, english; const uint8_t *p = ft.tags.p, *end = p + ft.tags.n;
@@ -49,6 +50,7 @@ inline RoadInfo baseRoadInfo(const Layer &L, const RoadKeys &K, const Feature &f
     if (key == K.kind) kind = t; else if (key == K.detail) detail = t; else if (key == K.name) name = t; else english = t;
   }
   r.way = baseWay(kind, detail); r.name = baseName(name, english);
+  r.level = (uint8_t)wideLevel(kind, detail); r.link = wideIsLink(detail);
   r.primary = r.way == BW_PRIMARY; r.secondary = r.way == BW_SECONDARY; r.unpaved = r.way == BW_TRACK;
   r.local = r.way == BW_SERVICE || r.way == BW_DRIVEWAY;                     // the two that are hidden as driveways
   r.rank = r.primary ? 3 : r.secondary ? 2 : 1;
@@ -121,12 +123,14 @@ inline bool lineName(int pass, int zoom, const Layer &L, const Feature &ft, cons
   if (pass == PASS_TRAIL && !base) { double num = 0; if (!property(L, ft, "name", num, t)) return false; } else t = road.name;
   if (!t.n) return false;
   int rank = pass == PASS_TRAIL ? 1 : road.rank;
-  if (pass == PASS_TRAIL ? zoom < 15 : zoom < (rank >= 2 ? 15 : 16)) return false;       // not at this zoom: do not even copy the name
+  if (base && zoom == WIDE_MOST) { if (pass == PASS_TRAIL) return false; }                     // the base map names streets at 14 too, where there is room
+  else if (pass == PASS_TRAIL ? zoom < 15 : zoom < (rank >= 2 ? 15 : 16)) return false;       // not at this zoom: do not even copy the name
   char full[64]; asciiName(full, sizeof full, (const char *)t.p, t.n);
   if (numberOnlyName(full)) return false;
   abbreviateStreet(full);
   shortName(out, n, full);
   prio = (uint8_t)(pass == PASS_TRAIL ? 50 : 44 + 4 * rank);
+  if (base && zoom == WIDE_MOST && road.level >= 2 && rank < 2) prio = 50;
   return true;
 }
 
@@ -228,11 +232,19 @@ template <class P> inline void drawPass(const View &v, int pass, const uint8_t *
       Style st; RoadInfo road;
       if (baseRoads) { road = baseRoadInfo(L, keys, ft); if (!baseInPass(trailPass, v.zoom, v.filter, road)) continue; }
       else if (roads) road = roadInfo(L, keys, ft);
+      bool wide = v.base && v.zoom <= WIDE_MOST;
+      if (wide && trailPass && (v.zoom < 13 || road.way != BW_TRAIL)) continue;      // zoomed out: only paths proper, from zoom 13
       if (v.base && pass == PASS_STREAM) {
         if (ft.type != 2) continue;                                          // areas are filled, not outlined
         double num = 0; Slice kind; if (!property(L, ft, "kind", num, kind)) continue;
-        int w = baseStreamWidth(kind, v.zoom); if (!w) continue;
-        st.rgb = 0x3373D9; st.width = (uint8_t)w; st.dash = 0;
+        uint32_t rgb = 0x3373D9; int w = wide ? wideStream(v.zoom, kind, rgb) : baseStreamWidth(kind, v.zoom); if (!w) continue;
+        if (wide && property(L, ft, "layer", num, kind) && (num < 0 || (kind.n && kind.p[0] == '-'))) continue;     // underground
+        st.rgb = rgb; st.width = (uint8_t)w; st.dash = 0;
+      } else if (wide && roads) {
+        uint32_t rgb; int w;
+        if (!wideRoad(v.zoom, road.level, road.link, road.way == BW_TRACK, pass == PASS_ROAD_CASING, rgb, w)) continue;
+        if (road.way == BW_SERVICE || road.way == BW_DRIVEWAY) continue;
+        st.rgb = rgb; st.width = (uint8_t)w; st.dash = 0;
       } else if (!styleFor(pass, v.zoom, v.filter, L, ft, road, st)) continue;
       count.features++;
       char label[28]; uint8_t prio = 0; bool wantName = names && lineName(pass, v.zoom, L, ft, road, label, sizeof label, prio, v.base);
@@ -261,7 +273,7 @@ inline void collectPoints(const View &v, const uint8_t *data, size_t n, int tx, 
   double a = -v.headingDeg * 3.14159265358979323846 / 180.0; float c = (float)cos(a), s = (float)sin(a);
   float ox = (float)(tx * tile - cx), oy = (float)(ty * tile - cy);
   forEachLayer(data, n, [&](const Layer &L) {
-    if (!L.name.is(v.base ? "pois" : "poi")) return;
+    if (!L.name.is(v.base ? "pois" : "poi") || (v.base && v.zoom < 13)) return;
     float k = (float)(tile / L.extent);
     for (const Slice &fs : L.features) {
       Feature ft = feature(fs);
@@ -303,5 +315,49 @@ template <class P> inline void drawBaseAreas(const View &v, const uint8_t *data,
       fillRings(xy, ends, v.x0, v.y0, v.x0 + v.w, v.y0 + v.h, [&](int xa, int xb, int y) { painter.span(xa, xb, y, BASE_WATER_RGB); });
     }
   }, "water");
+}
+
+// Place names and route signs of one base map tile, for the wide views. Positions are relative to the drawing area.
+inline void collectWide(const View &v, const uint8_t *data, size_t n, int tx, int ty, std::vector<Place> &places, std::vector<Shield> &shields) {
+  double cx, cy; worldPx(v.lat, v.lon, v.zoom, cx, cy);
+  double tile = 256.0 * (double)(1 << (v.zoom - v.dataZoom()));
+  double a = -v.headingDeg * 3.14159265358979323846 / 180.0; float c = (float)cos(a), s = (float)sin(a);
+  float ox = (float)(tx * tile - cx), oy = (float)(ty * tile - cy);
+  forEachLayer(data, n, [&](const Layer &L) {
+    bool isPlaces = L.name.is("places"), isRoads = L.name.is("roads");
+    if (!isPlaces && !isRoads) return;
+    float k = (float)(tile / L.extent);
+    auto place = [&](int32_t x, int32_t y, float &X, float &Y) { float dx = ox + x * k, dy = oy + y * k; X = v.w / 2.0f + dx * c - dy * s; Y = v.h / 2.0f + dx * s + dy * c; };
+    for (const Slice &fs : L.features) {
+      Feature ft = feature(fs); double num = 0; Slice kind, detail, t;
+      if (!property(L, ft, "kind", num, kind)) continue;
+      if (property(L, ft, "kind_detail", num, t)) detail = t;
+      if (isPlaces) {
+        if (ft.type != 1) continue;
+        int rank = 0; if (property(L, ft, "population_rank", num, t)) rank = (int)num;
+        bool big = false; int weight = placeWeight(v.zoom, kind, detail, rank, big); if (!weight) continue;
+        float X = -1, Y = -1; forEachPoint(ft, [&](int32_t x, int32_t y) { place(x, y, X, Y); }, [](int32_t, int32_t) {}, [] {});
+        if (X < 0 || Y < 0 || X >= v.w || Y >= v.h) continue;
+        Slice name, english; if (property(L, ft, "name", num, t)) name = t; if (property(L, ft, "name:en", num, t)) english = t;
+        name = baseName(name, english); if (!name.n) continue;
+        Place p; char full[64]; asciiName(full, sizeof full, (const char *)name.p, name.n); shortName(p.text, sizeof p.text, full); p.x = X; p.y = Y; p.weight = weight; p.big = big; places.push_back(p);
+      } else {
+        if (v.zoom > WIDE_MOST || ft.type != 2) continue;
+        int level = wideLevel(kind, detail);
+        int least = v.zoom <= 7 ? 6 : v.zoom <= 9 ? 5 : v.zoom <= 12 ? 4 : 3;
+        if (level < least || wideIsLink(detail)) continue;
+        Slice network, shield, ref; if (property(L, ft, "network", num, t)) network = t; if (property(L, ft, "shield_text", num, t)) shield = t; if (property(L, ft, "ref", num, t)) ref = t;
+        Shield sh; if (!shieldText(network, shield, ref, sh.text, sizeof sh.text)) continue;
+        sh.level = (uint8_t)level;
+        sh.style = (level == 6 && (network.is("US:I") || !(network.n >= 3 && memcmp(network.p, "US:", 3) == 0))) ? 1 : 0;
+        float px = 0, py = 0;
+        forEachPoint(ft, [&](int32_t x, int32_t y) { place(x, y, px, py); },
+          [&](int32_t x, int32_t y) { float X, Y; place(x, y, X, Y); float x0 = px, y0 = py, x1 = X, y1 = Y; px = X; py = Y;
+            if (shields.size() < 600 && clipSegment(x0, y0, x1, y1, 14, 10, v.w - 14.0f, v.h - 10.0f)) { float len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+              if (len >= 6) { sh.x = (x0 + x1) / 2; sh.y = (y0 + y1) / 2; sh.run = len; shields.push_back(sh); } } },
+          [] {});
+      }
+    }
+  });
 }
 }  // namespace vt

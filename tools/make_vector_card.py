@@ -102,8 +102,8 @@ def main():
             sys.exit(f'--raster-credits takes REGION=FILE, and {folder} must exist')
         put_text(src, os.path.join(folder, 'credits.txt'))
     maps = os.path.join(a.card, 'LoRa_Tracker', 'Maps')
-    if jobs and not (os.path.isdir(maps) and any(os.path.isdir(os.path.join(maps, e)) for e in os.listdir(maps))) and not os.path.isdir(os.path.join(a.card, 'maps')):
-        print('NOTE: no raster map folder on the card. For now the pager needs one: without it, it shows positions only.')
+    if jobs and not a.base and not (os.path.isdir(maps) and any(os.path.isdir(os.path.join(maps, e)) for e in os.listdir(maps))) and not os.path.isdir(os.path.join(a.card, 'maps')):
+        print('NOTE: no raster map folder on the card. The public base map works without one; other vector files need one for zooms up to 14.')
     if (a.base or a.cells or a.land or a.terrain) and not a.credits and not os.path.exists(os.path.join(root, 'credits.txt')):
         print('NOTE: no Vector/credits.txt on the card yet. Map data usually has to be credited: add one with --credits.')
     for d, _, files in os.walk(root):                       # macOS leaves "._" companion files on FAT cards

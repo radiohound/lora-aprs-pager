@@ -88,6 +88,33 @@ int main() {
     vt::dropTrailTwins(v); expect(v.size() == 2 && v[0].kind == vt::LB_ROAD && !strcmp(v[1].text, "Ridge Tr"), "the street keeps the name"); }
   { Buf alley = layer("roads", {road("minor_road", "service", "Back Alley")}); Rec a = draw(alley, 15, vt::PASS_ROAD_FILL), b = draw(alley, 17, vt::PASS_ROAD_FILL);
     expect(a.st.size() == 1 && a.st[0].width == 1 && b.st.size() == 1 && b.st[0].width > 1, "a named service road is thinner below zoom 17"); }
+  // the wide zooms (6 to 14): fewer roads further out
+  { uint32_t c; int w;
+    expect(vt::wideRoad(6, 6, false, false, false, c, w) && !vt::wideRoad(6, 5, false, false, false, c, w), "zoom 6: motorways only");
+    expect(vt::wideRoad(10, 4, false, false, false, c, w) && !vt::wideRoad(10, 3, false, false, false, c, w) && !vt::wideRoad(10, 6, true, false, false, c, w), "zoom 10: down to primary, no ramps");
+    expect(vt::wideRoad(12, 3, false, false, false, c, w) && !vt::wideRoad(12, 2, false, false, false, c, w), "zoom 12: down to secondary");
+    expect(vt::wideRoad(14, 1, false, false, false, c, w) && w == 1 && !vt::wideRoad(12, 0, false, true, false, c, w) && vt::wideRoad(14, 0, false, true, false, c, w), "zoom 14: streets thin, tracks shown");
+    expect(!vt::wideRoad(8, 6, false, false, true, c, w), "no road edges far out");
+    uint32_t b; expect(vt::wideStream(10, S("canal"), b) == 0 && vt::wideStream(10, S("river"), b) == 1 && vt::wideStream(12, S("stream"), b) == 0 && vt::wideStream(14, S("stream"), b) == 1, "water lines zoomed out"); }
+  // route signs
+  { char t[9];
+    expect(vt::shieldText(S("US:US"), S("101"), S("US 101;CA 128"), t, sizeof t) && !strcmp(t, "101"), "US: the number alone");
+    expect(vt::shieldText(S("FR:A-road"), S("A41"), S("A 41"), t, sizeof t) && !strcmp(t, "A41"), "elsewhere: the reference without spaces");
+    expect(vt::shieldText(S(""), S(""), S("B 27;E 41"), t, sizeof t) && !strcmp(t, "B27") && !vt::shieldText(S(""), S(""), S(""), t, sizeof t) && !vt::shieldText(S(""), S(""), S("LONGNAME99"), t, sizeof t), "the first of several; none or too long: no sign"); }
+  // placing: bigger places first, one sign per stretch of a route, nothing over anything
+  { std::vector<vt::Place> p = {{"Village", 100, 100, 200, false}, {"City", 103, 102, 500, true}, {"Edge", 2, 50, 900, true}};
+    std::vector<vt::Shield> s = {{"101", 300, 100, 50, 6, 0}, {"101", 340, 100, 40, 6, 0}, {"101", 40, 180, 30, 6, 0}, {"5", 100, 100, 90, 6, 1}};
+    std::vector<vt::Box> used; std::vector<vt::Place> op; std::vector<vt::Shield> os; vt::placeWide(p, s, 10, 480, 222, used, op, os);
+    expect(op.size() == 1 && !strcmp(op[0].text, "City"), "the city wins over the village; nothing past the edge");
+    expect(os.size() == 2 && !strcmp(os[0].text, "101") && os[0].x == 300 && os[1].x == 40, "signs of one route well apart; none over a name"); }
+  // a peak without room for its text loses its cross
+  { std::vector<vt::Candidate> c(2); c[0].kind = vt::LB_PEAK; snprintf(c[0].text, sizeof c[0].text, "100'"); c[1].kind = vt::LB_PEAK; snprintf(c[1].text, sizeof c[1].text, "200'");
+    std::vector<vt::Placed> m = {{1, 1, &c[0], 0}, {2, 2, &c[1], 0}}, t = {{1, 1, &c[1], 0}}; vt::dropBarePeaks(m, t); expect(m.size() == 1 && m[0].c == &c[1], "no bare crosses"); }
+  // cutting a tile down to what is drawn
+  { Buf t = layer("landuse", {road("x", "y", "Big")}); Buf r = layer("roads", {road("major_road", "primary", "Grand Avenue")}), b = layer("buildings", {road("a", "b", "c")}), e = layer("earth", {road("earth", "", nullptr)});
+    Buf all = t; all.insert(all.end(), r.begin(), r.end()); all.insert(all.end(), b.begin(), b.end()); all.insert(all.end(), e.begin(), e.end());
+    Buf want = r; want.insert(want.end(), e.begin(), e.end()); vt::keepBaseLayers(all); expect(all == want, "land use and buildings dropped, roads and earth kept as they were");
+    Buf none; vt::keepBaseLayers(none); expect(none.empty(), "an empty tile stays empty"); }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

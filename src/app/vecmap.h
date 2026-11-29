@@ -92,6 +92,12 @@ static bool vmCovers(double lat, double lon) {
   double x, y; vt::worldPx(lat, lon, 14, x, y);
   return vmBaseTile(14, (int)(x / 256), (int)(y / 256)) != nullptr;            // read once, then from memory
 }
+// Zoomed out (14 and below): is there a base map tile for this place at this zoom? Only the base map is drawn there.
+static bool vmWideCovers(int z, double lat, double lon) {
+  if (sdUnpowered) return false;
+  double x, y; vt::worldPx(lat, lon, z, x, y);
+  return vmBaseTile(z, (int)(x / 256), (int)(y / 256)) != nullptr;
+}
 // Is this tile to come from the base map? Only where there is no roads file for it.
 static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most);
 static bool vmUsesBase(int z, int x, int y) {
@@ -121,6 +127,7 @@ static const std::vector<uint8_t> *vmTileFrom(const String &path, int z, int x, 
   VmFile *f = vmOpen(path); if (!f) return nullptr;
   VmTile *t = new VmTile(); t->path = path; t->z = z; t->x = x; t->y = y; t->used = ++vmTick;
   if (!f->map.tile(z, x, y, t->data)) t->data.clear();
+  else if (path.indexOf("/base/") >= 0) vt::keepBaseLayers(t->data);        // only what is drawn is kept in memory
   vmTiles.push_back(t);
   size_t bytes = 0; for (auto *k : vmTiles) bytes += k->data.size();
   while (vmTiles.size() > VM_TILES || (bytes > VM_TILE_BYTES && vmTiles.size() > 1)) {     // never the one just read: it is the newest
@@ -266,8 +273,9 @@ static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double 
   VmPainter paint(D); vt::DrawCount count;
   paint.trailWidth = relief ? 2 : 1;
   vt::View bv = v; bv.base = true;                                          // for tiles from the base map
+  bool wide = zoom <= vt::WIDE_MOST;                                        // zoomed out: only the base map, whatever else the card has
   bool anyBase = false;
-  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) if (vmUsesBase(dz, tx, ty)) {      // its water areas first, under everything
+  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) if (wide || vmUsesBase(dz, tx, ty)) {      // its water areas first, under everything
     if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) { vt::drawBaseAreas(bv, d->data(), d->size(), tx, ty, paint, count); anyBase = true; }
     esp_task_wdt_reset();
   }
@@ -275,21 +283,30 @@ static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double 
     bool trail = pass == vt::PASS_TRAIL_CASING || pass == vt::PASS_TRAIL;
     if (pass == vt::PASS_CONTOUR && relief) continue;                      // shaded terrain shows the ground better than contour lines
     for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
-      bool base = vmUsesBase(dz, tx, ty);                                  // then: contours still from a land file; everything else from the base map
-      if (base && pass != vt::PASS_CONTOUR) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::drawPass(bv, pass, d->data(), d->size(), tx, ty, paint, count, &cand); }
+      bool base = wide || vmUsesBase(dz, tx, ty);                          // then: contours still from a land file; everything else from the base map
+      if (wide && pass == vt::PASS_CONTOUR) {}
+      else if (base && pass != vt::PASS_CONTOUR) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::drawPass(bv, pass, d->data(), d->size(), tx, ty, paint, count, &cand); }
       else if (const std::vector<uint8_t> *d = vmTile(vt::passUsesRoadFile(pass) ? VM_ROADS : VM_LAND, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand);
-      if (trail) if (const std::vector<uint8_t> *d = vmTile(VM_TRAILS, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand, "trails");
+      if (trail && !wide) if (const std::vector<uint8_t> *d = vmTile(VM_TRAILS, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand, "trails");
       esp_task_wdt_reset();
     }
   }
   for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
-    if (vmUsesBase(dz, tx, ty)) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::collectPoints(bv, d->data(), d->size(), tx, ty, cand); }
+    if (wide || vmUsesBase(dz, tx, ty)) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::collectPoints(bv, d->data(), d->size(), tx, ty, cand); }
     else if (const std::vector<uint8_t> *d = vmTile(VM_ROADS, dz, tx, ty)) vt::collectPoints(v, d->data(), d->size(), tx, ty, cand);
   }
   if (anyBase) vt::dropTrailTwins(cand);
   static std::vector<vt::Placed> marks, texts;
   uint32_t nameAt = micros();
-  vt::placeLabels(cand, w, h, keepClear, marks, texts);
+  static std::vector<vt::Place> places, shownPlaces; static std::vector<vt::Shield> signs, shownSigns;
+  places.clear(); signs.clear(); shownPlaces.clear(); shownSigns.clear();
+  std::vector<vt::Box> keep = keepClear;
+  if (wide) {                                                                // place names and route signs take their room first
+    for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::collectWide(bv, d->data(), d->size(), tx, ty, places, signs); esp_task_wdt_reset(); }
+    vt::placeWide(places, signs, zoom, w, h, keep, shownPlaces, shownSigns);
+  }
+  vt::placeLabels(cand, w, h, keep, marks, texts);
+  if (anyBase) vt::dropBarePeaks(marks, texts);
   D.setTextSize(1);
   for (auto &m : marks) {
     int X = x0 + m.x, Y = m.y;
@@ -309,6 +326,14 @@ static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double 
     uint16_t ink = t.c->kind == vt::LB_TRAIL ? D.color565(130, 10, 10) : t.c->kind == vt::LB_POINT ? D.color565(20, 60, 140) : D.color565(20, 20, 20);
     uint32_t road = t.c->kind != vt::LB_ROAD ? 0 : t.c->prio >= 56 ? 0xFFC85A : t.c->prio >= 52 ? 0xFFE182 : 0xFFFFFF;   // the priority says the road's rank (vrender.h)
     if (line) vmAlong(D, x0 + t.x, t.y, t.c->text, t.angle, ink, t.c->kind == vt::LB_TRAIL, road); else vmHalo(D, x0 + t.x, t.y, t.c->text, ink);
+  }
+  D.setTextSize(1);
+  for (auto &p : shownPlaces) vmHalo(D, x0 + (int)p.x - 3 * (int)strlen(p.text), (int)p.y - 4, p.text, p.big ? D.color565(30, 30, 30) : D.color565(75, 75, 75));
+  for (auto &q : shownSigns) {                                               // route number signs
+    int half = vt::shieldHalfWidth(q.text), X = x0 + (int)q.x, Y = (int)q.y;
+    D.fillRoundRect(X - half, Y - 7, 2 * half + 1, 15, 4, q.style ? D.color565(30, 70, 160) : TFT_WHITE);
+    D.drawRoundRect(X - half, Y - 7, 2 * half + 1, 15, 4, q.style ? TFT_WHITE : D.color565(40, 40, 40));
+    D.setTextColor(q.style ? TFT_WHITE : TFT_BLACK); D.setCursor(X - 3 * (int)strlen(q.text) + 1, Y - 3); D.print(q.text);
   }
   vmT.names = micros() - nameAt;
   D.clearClipRect();

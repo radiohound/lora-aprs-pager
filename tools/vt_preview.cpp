@@ -34,16 +34,26 @@ int main(int argc, char **argv) {
   int tx0, ty0, tx1, ty1; vt::tileRange(v, tx0, ty0, tx1, ty1);
   std::vector<std::vector<uint8_t>> tiles; std::vector<std::pair<int, int>> at; size_t biggest = 0;
   for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) { std::vector<uint8_t> d; if (map.tile(v.dataZoom(), tx, ty, d)) { if (d.size() > biggest) biggest = d.size(); tiles.push_back(std::move(d)); at.push_back({tx, ty}); } }
+  size_t whole = 0, kept = 0; for (auto &d : tiles) { whole += d.size(); if (!getenv("VT_WHOLE")) vt::keepBaseLayers(d); kept += d.size(); }   // as the pager keeps them
+  printf("unpacked %zu KB, kept %zu KB; ", whole / 1024, kept / 1024);
   vt::DrawCount count; std::vector<vt::Candidate> cand;
   for (size_t i = 0; i < tiles.size(); i++) vt::drawBaseAreas(v, tiles[i].data(), tiles[i].size(), at[i].first, at[i].second, pic, count);
   for (int pass = 0; pass < vt::PASS_COUNT; pass++) for (size_t i = 0; i < tiles.size(); i++) vt::drawPass(v, pass, tiles[i].data(), tiles[i].size(), at[i].first, at[i].second, pic, count, &cand);
   for (size_t i = 0; i < tiles.size(); i++) vt::collectPoints(v, tiles[i].data(), tiles[i].size(), at[i].first, at[i].second, cand);
   vt::dropTrailTwins(cand);
-  std::vector<vt::Placed> marks, names; vt::placeLabels(cand, W, H, {{233, 104, 248, 119}}, marks, names);
+  std::vector<vt::Box> keep = {{233, 104, 248, 119}};
+  std::vector<vt::Place> places, shownPlaces; std::vector<vt::Shield> signs, shownSigns;
+  if (v.zoom <= vt::WIDE_MOST) { for (size_t i = 0; i < tiles.size(); i++) vt::collectWide(v, tiles[i].data(), tiles[i].size(), at[i].first, at[i].second, places, signs);
+    vt::placeWide(places, signs, v.zoom, W, H, keep, shownPlaces, shownSigns); }
+  std::vector<vt::Placed> marks, names; vt::placeLabels(cand, W, H, keep, marks, names);
+  vt::dropBarePeaks(marks, names);
   FILE *o = fopen(argv[6], "wb"); fprintf(o, "P6\n%d %d\n255\n", W, H); fwrite(pic.px.data(), 1, pic.px.size(), o); fclose(o);
   FILE *l = fopen(argv[7], "w"); int nb; const vt::Badge *B = vt::badges(nb);
   for (auto &m : marks) fprintf(l, "mark\t%d\t%d\t%d\t%s\t%06x\n", m.x, m.y, m.c->kind == vt::LB_PEAK, m.c->kind == vt::LB_PEAK ? "x" : B[m.c->badge].letters, m.c->kind == vt::LB_PEAK ? 0 : B[m.c->badge].rgb);
   for (auto &t : names) if (t.c->text[0] != ' ') fprintf(l, "name\t%d\t%d\t%.1f\t%d\t%d\t%s\n", t.x, t.y, t.angle, t.c->kind, t.c->prio, t.c->text);
+  for (auto &p : shownPlaces) fprintf(l, "place\t%d\t%d\t%d\t%s\n", (int)p.x, (int)p.y, p.big, p.text);
+  for (auto &q : shownSigns) fprintf(l, "shield\t%d\t%d\t%d\t%s\n", (int)q.x, (int)q.y, q.style, q.text);
   fclose(l);
+  printf("%zu signs, %zu places; ", shownSigns.size(), shownPlaces.size());
   printf("%zu tiles, largest %zu KB, %lu pieces, %zu names\n", tiles.size(), biggest / 1024, count.segments, names.size());
 }

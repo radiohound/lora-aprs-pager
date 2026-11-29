@@ -15,6 +15,16 @@ except OSError:
     font = ImageFont.load_default()
 for line in open(sys.argv[2], encoding='utf-8'):
     p = line.rstrip('\n').split('\t')
+    if p[0] == 'place':
+        x, y, big, text = int(p[1]) * S, int(p[2]) * S, p[3] == '1', p[4]
+        d.text((x, y), text, font=font, fill=(30, 30, 30) if big else (75, 75, 75), anchor='mm', stroke_width=S, stroke_fill=(250, 249, 244))
+        continue
+    if p[0] == 'shield':
+        x, y, blue, text = int(p[1]) * S, int(p[2]) * S, p[3] == '1', p[4]
+        half = (3 * len(text) + 3) * S
+        d.rounded_rectangle((x - half, y - 7 * S, x + half, y + 7 * S), radius=4 * S, fill=(30, 70, 160) if blue else 'white', outline='white' if blue else (40, 40, 40), width=S)
+        d.text((x, y), text, font=font, fill='white' if blue else 'black', anchor='mm')
+        continue
     if p[0] == 'mark':
         x, y, peak = int(p[1]) * S, int(p[2]) * S, p[3] == '1'
         if peak:

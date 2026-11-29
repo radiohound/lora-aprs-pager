@@ -72,6 +72,23 @@ inline const char *basePoiKind(const Slice &k) {
   return nullptr;
 }
 
+// Cuts an unpacked base map tile down to the layers the pager uses, in place, and gives back the rest of the memory. Land use and buildings
+// are often most of a tile (96 % of it in one view of the French Alps) and are never drawn. "earth" is small and is kept so that a tile with
+// nothing else on it still counts as a tile.
+inline bool baseLayerUsed(const Slice &name) { return name.is("roads") || name.is("water") || name.is("places") || name.is("pois") || name.is("earth"); }
+inline void keepBaseLayers(std::vector<uint8_t> &tile) {
+  uint8_t *data = tile.data(); const uint8_t *p = data, *end = data + tile.size(); size_t out = 0; Field f;
+  const uint8_t *start = p;
+  while (nextField(p, end, f)) {
+    bool keep = false;
+    if (f.number == 3 && f.wire == 2) { const uint8_t *q = f.bytes.p, *qe = q + f.bytes.n; Field g; while (nextField(q, qe, g)) if (g.number == 1) { keep = baseLayerUsed(g.bytes); break; } }
+    size_t n = (size_t)(p - start);
+    if (keep) { memmove(data + out, start, n); out += n; }
+    start = p;
+  }
+  std::vector<uint8_t>(data, data + out).swap(tile);
+}
+
 // Water: areas (lakes, sea, wide rivers) are filled, lines (rivers, canals, streams) are drawn.
 inline bool baseAreaShown(const Slice &kind, int zoom) { return zoom >= 17 || !(kind.is("swimming_pool") || kind.is("fountain")); }
 // The width of a water line at this zoom, 0 = not drawn.
