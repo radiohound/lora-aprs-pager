@@ -1,8 +1,9 @@
 # Low power on the LilyGO T-LoRa Pager
 
 What we measured and learned about where this device spends its battery, what we changed because of it, and what did not work.
-Everything here was measured on one pager (SX1262, 433 MHz, 1500 mAh cell) with the firmware in this repository. Numbers are rough
-(see "How we measured"); treat differences smaller than about 3 mA as noise.
+Everything here was measured on one pager (SX1262, 433 MHz, 1500 mAh cell) with the firmware in this repository. **The power analyser
+figures (from 2026-11-25) are precise measurements:** repeats of the same state within one automatic test mostly agreed within about 0.1 mA.
+Only the earlier fuel gauge readings are rough, good to about 3 mA; they are marked "gauge" or described as such (see "How we measured").
 
 ## The short version
 
@@ -157,7 +158,7 @@ only means something with USB unplugged.
   current, which made our first results nonsense (a "nothing saved" step read 37 mA, lower than every other step). Do not use it for
   short steps.
 * **Remaining capacity (0x10)** counts whole mAh. Over 30 minutes at 16 mA that is 8 mAh, an error of about +/-12%. Longer is better.
-* The gauge wanders by roughly +/-3 mA between identical runs. Everything below should be read with that in mind.
+* The gauge wanders by roughly +/-3 mA between identical runs. Read every gauge figure with that in mind.
 * We found no current offset or overall accuracy figure in mA in the BQ27220 data sheet's specification tables, so the absolute values at
   around 20 mA are unverified. Comparing runs on the same pager is likely to be more reliable than any single value. Later analyser measurements (about
   19.5 mA between searches) agreed with the about 19 mA we had estimated from gauge runs; they were not taken at the same time.
