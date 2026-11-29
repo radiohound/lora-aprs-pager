@@ -757,7 +757,8 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
 // The low battery warning: a box in the middle of whatever is on the screen. For "empty" it counts down to the switch-off.
 static const uint32_t BAT_BOX_MS = 30000;
 static void drawRefusalBox(lgfx::LovyanGFX &D);
-// A passing notice: large letters in a banner across the top of whatever is on the screen (small ones could not be read).
+// A passing notice: large letters in a banner across the BOTTOM of the screen (the top of a heading-up map is the road ahead; small letters
+// could not be read). On the GPS screen it is at the top, because the signal bars are at the bottom.
 static void drawBanner(lgfx::LovyanGFX &D) {
   bool bad = false; const char *t = ui.active() ? ui.banner(bad) : nullptr;
   if (!t && notice && millis() < noticeUntil) t = notice;
@@ -766,9 +767,10 @@ static void drawBanner(lgfx::LovyanGFX &D) {
   if (lines.empty()) return;
   const int h = 8 + 20 * (int)lines.size();
   uint16_t edge = bad ? TFT_RED : TFT_GREEN;
-  D.fillRect(0, 0, 480, h + 3, edge); D.fillRect(0, 0, 480, h, TFT_BLACK);
+  const int top = gpsScreen && !ui.active() ? 0 : 222 - h;
+  D.fillRect(0, top ? top - 3 : 0, 480, h + 3, edge); D.fillRect(0, top, 480, h, TFT_BLACK);
   D.setTextSize(2); D.setTextColor(TFT_WHITE);
-  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(240 - 6 * (int)lines[i].size(), 6 + 20 * (int)i); D.print(lines[i].c_str()); }
+  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(240 - 6 * (int)lines[i].size(), top + 6 + 20 * (int)i); D.print(lines[i].c_str()); }
   D.setTextSize(1);
 }
 static void drawBatBox(lgfx::LovyanGFX &D) {
@@ -776,41 +778,41 @@ static void drawBatBox(lgfx::LovyanGFX &D) {
   if (!batBoxLevel) { drawRefusalBox(D); return; }        // a battery warning matters more
   uint32_t now = millis();
   if (!batOff.counting() && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
-  const int w = 400, h = 96, x = (480 - w) / 2, y = (222 - h) / 2;
+  const int w = 460, h = 92, x = (480 - w) / 2, y = 222 - h - 3;
   uint16_t edge = batBoxLevel == 1 ? TFT_YELLOW : TFT_RED;
   D.fillRect(x - 3, y - 3, w + 6, h + 6, edge); D.fillRect(x, y, w, h, TFT_BLACK);
   const char *title = batBoxLevel == 1 ? "BATTERY LOW" : batBoxLevel == 2 ? "BATTERY VERY LOW" : "BATTERY EMPTY";
-  D.setTextSize(3); D.setTextColor(edge); D.setCursor(240 - 9 * (int)strlen(title), y + 18); D.print(title);
+  D.setTextSize(3); D.setTextColor(edge); D.setCursor(240 - 9 * (int)strlen(title), y + 14); D.print(title);
   char line[40];
   if (batOff.counting()) snprintf(line, sizeof line, "Switching off in %d s", batOff.secondsLeft(now));
   else snprintf(line, sizeof line, batBoxLevel == 1 ? "Charge soon" : "Charge now");
-  D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(240 - 6 * (int)strlen(line), y + 62); D.print(line);
+  D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(240 - 6 * (int)strlen(line), y + 58); D.print(line);
   D.setTextSize(1);
 }
 static void drawMailBox(lgfx::LovyanGFX &D) {
   if (!mailOn) return;
   if (millis() - mailAt >= MAIL_BOX_MS) { mailOn = false; return; }
-  std::vector<std::string> lines; bool all = creditsWrap(mailText, 35, 4, lines);
-  if (!all && !lines.empty()) { std::string &l = lines.back(); if (l.size() > 32) l.resize(32); l += "..."; }
-  const int w = 440, h = 62 + 20 * (int)(lines.empty() ? 1 : lines.size()), x = (480 - w) / 2, y = (222 - h) / 2;
+  std::vector<std::string> lines; bool all = creditsWrap(mailText, 37, 3, lines);
+  if (!all && !lines.empty()) { std::string &l = lines.back(); if (l.size() > 34) l.resize(34); l += "..."; }
+  const int w = 460, h = 40 + 20 * (int)(lines.empty() ? 1 : lines.size()), x = (480 - w) / 2, y = 222 - h - 1;   // at the bottom, below my marker
   D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_GREEN); D.fillRect(x, y, w, h, TFT_BLACK);
   char title[32]; snprintf(title, sizeof title, "MESSAGE from %s", mailFrom);
-  D.setTextSize(2); D.setTextColor(TFT_GREEN); D.setCursor(240 - 6 * (int)strlen(title), y + 10); D.print(title);
+  D.setTextSize(2); D.setTextColor(TFT_GREEN); D.setCursor(240 - 6 * (int)strlen(title), y + 4); D.print(title);
   D.setTextColor(TFT_WHITE);
-  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(x + 10, y + 38 + 20 * (int)i); D.print(lines[i].c_str()); }
-  D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(x + 10, y + h - 14); D.print("M: open messages        any other key: close");
+  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(x + 8, y + 24 + 20 * (int)i); D.print(lines[i].c_str()); }
+  D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(x + 8, y + h - 11); D.print("M: open messages        any other key: close");
 }
 // Why something asked for cannot be done: a box over whatever is on the screen.
 static void drawRefusalBox(lgfx::LovyanGFX &D) {
   if (!refusalOn) { drawMailBox(D); return; }
   if (millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; return; }
   RefusalText t = refusalText(refusalOn);
-  const int w = 440, h = 112, x = (480 - w) / 2, y = (222 - h) / 2;
+  const int w = 460, h = 92, x = (480 - w) / 2, y = 222 - h - 3;
   D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_CYAN); D.fillRect(x, y, w, h, TFT_BLACK);
-  D.setTextSize(3); D.setTextColor(TFT_CYAN); D.setCursor(240 - 9 * (int)strlen(t.title), y + 16); D.print(t.title);
+  D.setTextSize(3); D.setTextColor(TFT_CYAN); D.setCursor(240 - 9 * (int)strlen(t.title), y + 8); D.print(t.title);
   D.setTextSize(2); D.setTextColor(TFT_WHITE);
-  D.setCursor(240 - 6 * (int)strlen(t.why), y + 56); D.print(t.why);
-  D.setCursor(240 - 6 * (int)strlen(t.todo), y + 82); D.print(t.todo);
+  D.setCursor(240 - 6 * (int)strlen(t.why), y + 44); D.print(t.why);
+  D.setCursor(240 - 6 * (int)strlen(t.todo), y + 68); D.print(t.todo);
   D.setTextSize(1);
 }
 static void render() {
@@ -878,7 +880,7 @@ static void render() {
   }
   if (vec) {                                                  // the close-up map, drawn before anything that goes on top of it
     std::vector<vt::Box> keep = {{W - x0 - ICON_COL_W, 0, W - x0, 178}, {0, H - 12, W - x0, H}, {(W - x0) / 2 - 7, H / 2 - 7, (W - x0) / 2 + 8, H / 2 + 8}};
-    if (notice && millis() < noticeUntil) keep.push_back({0, 0, W - x0, 51});      // the banner: no map names under it
+    if (notice && millis() < noticeUntil) keep.push_back({0, H - 51, W - x0, H});  // the banner: no map names under it
     if (turned) keep.push_back({0, 12, 32, 52});                                     // the north arrow
     if (hasMe) { int sx = mx - x0, lw = 6 * (int)strlen(S.call) + 4; keep.push_back({sx - 16, my - 16, sx + 17, my + 17}); keep.push_back({sx + 16, my - 7, sx + 20 + lw, my + 7}); }
     if (stView != 2) for (auto &st : stations) {              // stations' icons and call signs: no map name under them either

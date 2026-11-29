@@ -78,12 +78,13 @@ placed over a demo map. The other screenshots are real.*
   10 minutes with one pager: the marker was much better to follow, the pager reported all 10 beacons sent while moving, and 9 of them showed up on
   aprs.fi (why one did not is not known). Losses around a transmission lasted about 1 to 3 seconds. The log also showed losses with no
   transmission of the pager's near them; their cause is not known.
-- **Low battery warnings (new, not yet tried on a pager).** A sound from the speaker, a buzz and a large box on the screen (30 seconds; one given while the screen is off shows when you wake it) when the battery is low (20 %, or
+- **Low battery warnings (new, not yet tried on a pager).** A sound from the speaker, a buzz and a large box across the bottom of the screen (30 seconds; one given while the screen is off shows when you wake it) when the battery is low (20 %, or
   3.6 V) and again when very low (10 %, or 3.5 V), also with the screen off. At 3.3 V the pager gives a last warning with a countdown and 30 seconds later
   switches itself off; plugging in USB stops that. It switches off on voltage only, because the fuel gauge's percentage is not reliable yet. The
   voltages are first choices, **not checked on this battery**. The sound can be switched off on the phone setup page.
 - **Notices you can read (new, not yet tried on a pager).** Passing notices ("Beacon sent", "Auto beacon ON" and the like) are a banner in
-  large letters across the top for 4 seconds.
+  large letters across the bottom for 4 seconds (at the top on the GPS screen). Notices and the warning and message boxes sit at the bottom,
+  so the top of a heading-up map, the way ahead, stays in view.
 - **A new message is hard to miss (new, not yet tried on a pager).** A large box shows who it is from and what it says, for 30 seconds or
   until a key (M opens the messages), and a sound is played once for each new message, also with the screen off. Choose on
   the phone setup page: **robot chirps** (the default, made for this project), **"You've got packet!"** (a synthetic voice, spoken by
