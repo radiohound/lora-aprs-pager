@@ -578,7 +578,8 @@ The first run was stopped a little early: its last off block had only about 14 s
 figures before this day were taken with the keyboard disconnected; whether the same difference applies to the normal firmware has not been
 checked, so they have not been corrected.
 
-The application does not use the gyroscope. The idea tried in test builds is to let it notice turns while the GPS sleeps, for turn beacons. The
+The application uses the gyroscope only while the screen is on, to check the direction arrow after a stop (not with the screen off, and its
+cost with the screen on has not been measured). The idea tried in test builds is to let it notice turns while the GPS sleeps, for turn beacons. The
 plan, **not built**: on while travelling, off after the pager has sat still for several minutes, so it would add nothing to the still figures.
 
 ## Leak test, round 3 (2026-11-28)

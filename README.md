@@ -104,7 +104,11 @@ placed over a demo map. The other screenshots are real.*
   18,751). One drive each, and not under controlled conditions.
 - **Position chevron.** Once the GPS has shown a direction of travel, your position on the map is a red chevron (arrow head) pointing that way,
   with your call sign beside it: straight up on a heading-up map, along your course on a north-up one. It keeps the last direction while you stand
-  still. Until there is a direction, your own APRS symbol is shown. The symbol you transmit does not change.
+  still. **After a stop the GPS is checked against the gyro (new, not yet tried on a pager):** on one drive the arrow turned while waiting at a
+  light, probably because a wandering GPS position looked like movement. A new direction that matches how far the pager has turned (within
+  30 degrees) shows at once; one that does not waits for 30 m of steady travel. At start-up, and just after the screen has been off, there is
+  nothing to compare with: it waits until you are about 15 m from where you stopped, or at 10 km/h or more for three readings. The gyro runs
+  only while the screen is on (about 1.5 mA, measured in a sleep test, not with the screen on). Until there is a direction, your own APRS symbol is shown. The symbol you transmit does not change.
 - **GPS screen.** Press **G**, or choose **GPS satellites** in the menu. On the left, a map of the sky: north up, the horizon on the rim, straight
   overhead in the middle. On the right: no fix (with how long it has been searching) or a 2D / 3D fix, satellites in view, heard and in use, HDOP
   (how well the satellites in use are spread across the sky; it is not a distance), position, altitude, speed and course, and signal bars for up to

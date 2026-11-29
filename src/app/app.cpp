@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include "motion.h"
+#include "gyro.h"
 #include "esp_private/panic_internal.h"
 #include "../rxduty.h"
 #include "../fixhold.h"
@@ -1652,7 +1653,7 @@ static void gpsRead() {
     satFeed(gc);
     if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
-      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg)) dirty = true; } }      // north-up too: my chevron turns
+      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true; } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
     if (gps.fix.valid) gpsEverFix = true;
     myFix.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis(), utcNow());
@@ -2168,6 +2169,13 @@ void loop() {
               if (L.afterTxMs >= 0) Serial.printf("  %02d:%02d:%02d UTC  with a transmission: no fix for about %.1f s (began %s)\n", t.hour, t.min, t.sec, L.ms / 1000.0, L.afterTxMs == 0 ? "while sending" : "just after sending");
               else Serial.printf("  %02d:%02d:%02d UTC  not near a transmission: no fix for about %.1f s\n", t.hour, t.min, t.sec, L.ms / 1000.0); }
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
+            Serial.printf("turn sensor: %s, %lu readings, turned %.0f, run %lu\n", gyroMissing ? "NOT AVAILABLE" : !gyroOn ? "off" : gyroTurnReady(gyroT, millis()) ? "on, ready" : "on, NO readings",
+                          (unsigned long)gyroT.samples, gyroT.deg, (unsigned long)gyroT.run);
+            // the last changes of my direction, to explain an arrow that turned oddly
+            for (uint32_t i = heading.logN > HU_LOG_N ? heading.logN - HU_LOG_N : 0; i < heading.logN; i++) { const HuLog &L = heading.log[i % HU_LOG_N]; LocalTime t = clockBreak(L.utc);
+              Serial.printf("  %02d:%02d:%02d UTC  %-24s %3d km/h  course %4d  shown before %4d  gyro expects %4d\n", t.hour, t.min, t.sec,
+                            L.what == HU_LOG_AGREE ? "gyro agrees, turned" : L.what == HU_LOG_OVER ? "GPS won over gyro" : L.what == HU_LOG_STOP ? "stopped, holding" : L.what == HU_LOG_FAR ? "moving again (distance)" : L.what == HU_LOG_FAST ? "moving again (speed)" : L.what == HU_LOG_HELD ? "ignored while stopped" : "turned",
+                            L.kmh, L.course, L.held, L.gyro); }
             Serial.printf("GPS power off between searches: %s\n", S.gpsPowerOff ? "on" : "off");
             Serial.printf("slow processor setting %s; GPS lines at 80+ MHz: %lu good, %lu bad; below 80 MHz: %lu good, %lu bad\n", S.slow40 ? "on" : "off",
                           (unsigned long)nmeaOk[0], (unsigned long)nmeaBad[0], (unsigned long)nmeaOk[1], (unsigned long)nmeaBad[1]);
@@ -2253,7 +2261,7 @@ void loop() {
   pstage(7);
   { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind or the estimate steps on
     static double wasLat = 0, wasLon = 0; if (now != was || (now != FIX_LIVE && (la != wasLat || lo != wasLon))) { was = now; wasLat = la; wasLon = lo; dirty = true; } }
-  screenTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
+  screenTick(); gyroTick(screenState != 2 && !setupMode); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick(); batteryWatchTick();

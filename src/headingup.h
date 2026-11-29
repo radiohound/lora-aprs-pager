@@ -3,15 +3,58 @@
 // Until a direction is known the map stays north-up. Plain C++, tested in test/host/test_headingup.cpp.
 #pragma once
 #include <math.h>
+#include <stdint.h>
 
 static const double HU_MIN_KMH = 4.0;      // slower than this the course is not believed
 static const double HU_STEP_DEG = 5.0;     // smaller changes of direction do not turn the map (it would redraw all the time)
 static const int HU_MOVING_FIXES = 2;      // this many readings in a row above the minimum speed first (one jump on a still pager can show speed)
+// Waiting at a light, a wandering position (signals off buildings) can look like movement for a few seconds and turn the arrow. So after a
+// stop (and at start-up) more is asked. The gyro (gyroturn.h), when it has run since before the stop, knows how far the pager has turned: a
+// course that agrees with the direction I had before the stop plus that turn is believed at once. One that disagrees must show real, steady
+// travel first (the pager may have been moved, or the held direction may be wrong). Without the gyro: the position has moved well away from
+// where I stopped, or the speed is clearly a moving one.
+static const int HU_STOP_FIXES = 3;        // this many readings in a row below the minimum speed make a stop (one slow reading does not)
+static const double HU_LEAVE_M = 15.0;     // moved this far from where I stopped: believed again
+static const double HU_SURE_KMH = 10.0;    // or this fast,
+static const int HU_SURE_FIXES = 3;        // for this many readings in a row
+static const double HU_AGREE_DEG = 30.0;   // GPS and gyro agree within this
+static const double HU_OVER_M = 30.0;      // against the gyro the GPS wins only this far from the stop,
+static const int HU_OVER_FIXES = 8;        // after this many moving readings in a row,
+static const double HU_OVER_SPREAD = 30.0; // each within this of the one before
+struct HuGyro { bool ok; uint32_t run; double deg; };    // ok: readings are arriving; deg: degrees turned within this run
+
+// What happened to the direction, for the log (times, speeds and directions only, no positions).
+static const char HU_LOG_STOP = 'S';       // a stop: the direction is held
+static const char HU_LOG_FAR = 'D';        // believed again: moved far enough
+static const char HU_LOG_FAST = 'F';       // believed again: fast enough
+static const char HU_LOG_HELD = 'H';       // after a stop, ignored a direction well away from the one held (once a stop)
+static const char HU_LOG_AGREE = 'G';      // after a stop, a new direction believed because the gyro turned the same way
+static const char HU_LOG_OVER = 'O';       // believed against the gyro: steady travel
+static const char HU_LOG_TURN = 'T';       // the direction is now well away from the one last logged
+static const double HU_LOG_DEG = 30.0;     // "well away"
+static const int HU_LOG_N = 96;
+struct HuLog { uint32_t utc; char what; int16_t kmh, course, held, gyro; };  // held: shown before this; gyro: what it expected; -1 = none
 
 struct HeadingUp {
   bool have = false;                       // a direction has been seen since start-up
   double deg = 0;                          // the direction at the top of the screen, 0..360, clockwise from north
   int moving = 0;                          // readings in a row at or above HU_MIN_KMH
+  bool stopped = true;                     // the stricter rules apply
+  int slow = 0, sure = 0;                  // readings in a row below HU_MIN_KMH / at or above HU_SURE_KMH
+  bool anchored = false; double stopLat = 0, stopLon = 0;     // where I stopped
+  bool heldLogged = false, agreeLogged = false; double loggedDeg = -1;
+  bool ref = false; double refDeg = 0, refGyro = 0; uint32_t refRun = 0;     // a direction believed while moving, and the gyro then
+  int steady = 0; double lastCourse = 0;                                     // moving readings in a row with much the same course
+  double expected(const HuGyro &g) const {                                   // the direction the gyro says I have now; -1 = it cannot say
+    if (!ref || !g.ok || g.run != refRun) return -1;
+    double d = fmod(refDeg + g.deg - refGyro, 360.0); return d < 0 ? d + 360.0 : d;
+  }
+  HuLog log[HU_LOG_N]; uint32_t logN = 0;
+  void note(char what, uint32_t utc, double kmh, double course, const HuGyro &g) {
+    double e = expected(g);
+    log[logN++ % HU_LOG_N] = {utc, what, (int16_t)lround(kmh), (int16_t)(course < 0 || course > 360 ? -1 : lround(course)),
+                              (int16_t)(have ? lround(deg) : -1), (int16_t)(e < 0 ? -1 : lround(e))};
+  }
 };
 
 inline double huWrap(double d) { d = fmod(d, 360.0); return d < 0 ? d + 360.0 : d; }
@@ -28,11 +71,45 @@ inline Chevron huChevron(double deg, double cx, double cy, double scale) {
 }
 
 // One velocity reading from the GPS. course < 0 = the receiver gave none. Returns true when the direction at the top has changed.
-inline bool headingUpFeed(HeadingUp &h, double speedKmh, double course) {
-  if (speedKmh < HU_MIN_KMH || course < 0 || course > 360) { h.moving = 0; return false; }
+inline double huMetres(double lat1, double lon1, double lat2, double lon2) {    // short distances only
+  double k = 3.14159265358979323846 / 180.0, y = (lat2 - lat1) * k, x = (lon2 - lon1) * k * cos((lat1 + lat2) * k / 2);
+  return sqrt(x * x + y * y) * 6371000.0;
+}
+inline bool headingUpFeed(HeadingUp &h, double speedKmh, double course, double lat, double lon, uint32_t utc = 0, HuGyro gyro = {false, 0, 0}) {
+  if (!h.anchored) { h.anchored = true; h.stopLat = lat; h.stopLon = lon; }
+  if (speedKmh < HU_MIN_KMH) {
+    h.moving = h.sure = h.steady = 0;
+    if (h.slow < HU_STOP_FIXES && ++h.slow == HU_STOP_FIXES && !h.stopped) {
+      h.stopped = true; h.heldLogged = h.agreeLogged = false; h.stopLat = lat; h.stopLon = lon; h.note(HU_LOG_STOP, utc, speedKmh, course, gyro);
+    }
+    return false;
+  }
+  h.slow = 0;
+  if (course < 0 || course > 360) { h.moving = h.sure = h.steady = 0; return false; }
   if (h.moving < HU_MOVING_FIXES) h.moving++;
+  h.sure = speedKmh >= HU_SURE_KMH ? (h.sure < HU_SURE_FIXES ? h.sure + 1 : h.sure) : 0;
+  h.steady = h.steady && huDiff(course, h.lastCourse) <= HU_OVER_SPREAD ? (h.steady < HU_OVER_FIXES ? h.steady + 1 : h.steady) : 1;
+  h.lastCourse = course;
   if (h.moving < HU_MOVING_FIXES) return false;
+  bool release = false; char why = 0;
+  if (h.stopped) {
+    double expect = h.expected(gyro), moved = huMetres(h.stopLat, h.stopLon, lat, lon);
+    bool far = moved >= HU_LEAVE_M, fast = h.sure >= HU_SURE_FIXES;
+    bool agree = expect >= 0 && huDiff(course, expect) <= HU_AGREE_DEG;
+    if (expect < 0) { release = far || fast; why = far ? HU_LOG_FAR : HU_LOG_FAST; }
+    else if (agree) { release = far || fast; why = far ? HU_LOG_FAR : HU_LOG_FAST; }
+    else { release = moved >= HU_OVER_M && h.steady >= HU_OVER_FIXES; why = HU_LOG_OVER; }
+    if (!release && !agree) {
+      if (!h.heldLogged && (!h.have || huDiff(course, h.deg) >= HU_LOG_DEG)) { h.heldLogged = true; h.note(HU_LOG_HELD, utc, speedKmh, course, gyro); }
+      return false;
+    }
+    if (!release && !h.agreeLogged && huDiff(course, h.deg) >= HU_LOG_DEG) { h.agreeLogged = true; h.note(HU_LOG_AGREE, utc, speedKmh, course, gyro); h.loggedDeg = huWrap(course); }
+    if (release) { h.stopped = false; h.note(why, utc, speedKmh, course, gyro); h.loggedDeg = huWrap(course); }
+  }
+  // only a direction believed while properly moving is kept to compare the gyro with: while stopped it stays the one from before the stop
+  if (!h.stopped) { h.ref = gyro.ok; h.refDeg = huWrap(course); h.refGyro = gyro.deg; h.refRun = gyro.run; }
   if (h.have && huDiff(course, h.deg) < HU_STEP_DEG) return false;
+  if (!h.stopped && h.loggedDeg >= 0 && huDiff(course, h.loggedDeg) >= HU_LOG_DEG) { h.note(HU_LOG_TURN, utc, speedKmh, course, gyro); h.loggedDeg = huWrap(course); }
   h.have = true; h.deg = huWrap(course); return true;
 }
 
