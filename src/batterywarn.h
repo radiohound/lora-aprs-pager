@@ -34,3 +34,20 @@ struct BatteryWatch {
     return BATW_NONE;
   }
 };
+
+// The countdown after the last warning. It ends one of two ways: external power arrives (stay on), or the time is up (switch off).
+enum BatteryOffStep : uint8_t { BATOFF_IDLE, BATOFF_COUNTING, BATOFF_CANCELLED, BATOFF_NOW };
+struct BatteryOff {
+  static const uint32_t AFTER_MS = 30000;
+  uint32_t at = 0;                        // when to switch off, in millis(); 0 = not counting
+  void start(uint32_t now) { at = (now + AFTER_MS) | 1; }
+  bool counting() const { return at != 0; }
+  int secondsLeft(uint32_t now) const { int32_t ms = (int32_t)(at - now); return !at || ms <= 0 ? 0 : (ms + 999) / 1000; }
+  // CANCELLED and NOW are each answered once, and the countdown is over.
+  BatteryOffStep step(uint32_t now, bool external) {
+    if (!at) return BATOFF_IDLE;
+    if (external) { at = 0; return BATOFF_CANCELLED; }
+    if ((int32_t)(now - at) >= 0) { at = 0; return BATOFF_NOW; }
+    return BATOFF_COUNTING;
+  }
+};

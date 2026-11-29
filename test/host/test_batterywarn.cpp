@@ -24,6 +24,14 @@ int main() {
   { BatteryWatch w; expect(feed(w, 20, -1, 0) == 0, "no readings: nothing");
     expect(feed(w, 3, -1, 3290) == 0 && feed(w, 1, -1, 0) == 0 && feed(w, 1, -1, 3290) == BATW_EMPTY, "a failed reading does not break the row");
     BatteryWatch v; expect(feed(v, 8, 18, 9999) == BATW_LOW, "a nonsense voltage is ignored, the percentage still counts"); }
+  // the countdown to the switch-off: at zero it MUST say "now", once
+  { BatteryOff o; expect(o.step(5000, false) == BATOFF_IDLE && !o.counting(), "not counting until started");
+    o.start(100000); expect(o.counting() && o.secondsLeft(100000) >= 30 && o.step(100000, false) == BATOFF_COUNTING, "30 s to go");
+    expect(o.step(129000, false) == BATOFF_COUNTING && o.secondsLeft(129000) == 2, "still counting at 29 s");
+    expect(o.step(130001, false) == BATOFF_NOW, "time is up: switch off");
+    expect(o.step(130002, false) == BATOFF_IDLE && o.secondsLeft(130002) == 0, "said once"); }
+  { BatteryOff o; o.start(100000); expect(o.step(110000, true) == BATOFF_CANCELLED && !o.counting() && o.step(200000, false) == BATOFF_IDLE, "USB cancels it for good");
+    o.start(0xFFFFF000u); expect(o.step(0xFFFFF100u, false) == BATOFF_COUNTING && o.step(0xFFFFF000u + 31000u, false) == BATOFF_NOW, "across the millisecond counter's wrap"); }
   // the sounds
   int lengths[4] = {0}; for (int k = 1; k <= 3; k++) { int n = 0; const Tone *t = warningTones(k, n); std::vector<int16_t> s; bool quietEnds = true;
     for (int i = 0; i < n; i++) { size_t at = s.size(); makeTone(t[i], 12000, s); lengths[k] += t[i].ms; if (s.size() > at && (abs(s[at]) > 200 || abs(s.back()) > 200)) quietEnds = false; }

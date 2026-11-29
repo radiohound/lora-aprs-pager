@@ -176,7 +176,8 @@ static void stationRepeatedUs(const char *call, float rssi, float snr, const cha
 static NmeaParser gps;
 static FixHold myFix;                      // my own marker through the short losses a transmission causes (fixhold.h)
 static bool txOnAir = false;                // we are transmitting now (the antenna icon is red)
-static int batBoxLevel = 0; static uint32_t batBoxUntil = 0, batOffAt = 0;   // the low battery box over the screen; the time of the switch-off
+static int batBoxLevel = 0; static uint32_t batBoxUntil = 0;   // the low battery box over the screen
+static BatteryOff batOff;                   // the countdown to the switch-off
 
 // Demo data for screenshots (test hook D<lat>,<lon>): simulated stations around a place, with obviously fake call signs.
 // The pager acts as if it were at that place and sends nothing at all until it is restarted.
@@ -741,14 +742,14 @@ static const uint32_t BAT_BOX_MS = 30000;
 static void drawBatBox(lgfx::LovyanGFX &D) {
   if (!batBoxLevel) return;
   uint32_t now = millis();
-  if (!batOffAt && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
+  if (!batOff.counting() && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
   const int w = 400, h = 96, x = (480 - w) / 2, y = (222 - h) / 2;
   uint16_t edge = batBoxLevel == 1 ? TFT_YELLOW : TFT_RED;
   D.fillRect(x - 3, y - 3, w + 6, h + 6, edge); D.fillRect(x, y, w, h, TFT_BLACK);
   const char *title = batBoxLevel == 1 ? "BATTERY LOW" : batBoxLevel == 2 ? "BATTERY VERY LOW" : "BATTERY EMPTY";
   D.setTextSize(3); D.setTextColor(edge); D.setCursor(240 - 9 * (int)strlen(title), y + 18); D.print(title);
   char line[40];
-  if (batOffAt) { int left = (int32_t)(batOffAt - now) > 0 ? (int)((batOffAt - now + 999) / 1000) : 0; snprintf(line, sizeof line, "Switching off in %d s", left); }
+  if (batOff.counting()) snprintf(line, sizeof line, "Switching off in %d s", batOff.secondsLeft(now));
   else snprintf(line, sizeof line, batBoxLevel == 1 ? "Charge soon" : "Charge now");
   D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(240 - 6 * (int)strlen(line), y + 62); D.print(line);
   D.setTextSize(1);
@@ -1710,7 +1711,6 @@ static void powerOff() {
 }
 // ---- Low battery (batterywarn.h): a sound, a buzz and a message at "low" and "very low"; at "empty" a last warning, then a clean power off.
 static BatteryWatch batWatch;
-static const uint32_t BAT_OFF_AFTER_MS = 30000;             // from the last warning to switching off (USB plugged in meanwhile stops it)
 static bool screenTouch();
 static void batteryBox(int level) {
   batBoxLevel = level; batBoxUntil = millis() + BAT_BOX_MS; dirty = true; ui.dirty = true;
@@ -1730,9 +1730,17 @@ static void batteryWarn(int level) {
   }
 }
 static void batteryWatchTick() {
-  if (batOffAt) {                                           // counting down to the switch-off
-    if (usbPresent()) { batOffAt = 0; batBoxLevel = 0; batWatch.reset(); say("USB connected: staying on"); return; }
-    static uint32_t countAt = 0; if (millis() - countAt >= 1000) { countAt = millis(); if (screenState != 2) { if (ui.active()) ui.dirty = true; else dirty = true; } }   // the countdown    if ((int32_t)(millis() - batOffAt) >= 0) { batOffAt = 0; powerOff(); }   // if it does not work, the watch will say "empty" again
+  if (batOff.counting()) {                                  // counting down to the switch-off
+    switch (batOff.step(millis(), usbPresent())) {
+      case BATOFF_CANCELLED: batBoxLevel = 0; batWatch.reset(); say("USB connected: staying on"); break;
+      case BATOFF_NOW:
+        powerOff();                                         // if it does not work, the watch will say "empty" again
+        break;
+      default: {                                            // redraw the countdown once a second
+        static uint32_t countAt = 0;
+        if (millis() - countAt >= 1000) { countAt = millis(); if (screenState != 2) { if (ui.active()) ui.dirty = true; else dirty = true; } }
+      }
+    }
     return;
   }
   static uint32_t seen = 0; if (batReads == seen) return; seen = batReads;
@@ -1746,7 +1754,7 @@ static void batteryWatchTick() {
 #endif
   BatteryEvent e = batWatch.feed(pct, mv, external);
   if (e == BATW_NONE) return;
-  if (e == BATW_EMPTY) { screenTouch(); batOffAt = (millis() + BAT_OFF_AFTER_MS) | 1; batteryWarn(3); return; }
+  if (e == BATW_EMPTY) { screenTouch(); batOff.start(millis()); batteryWarn(3); return; }
   batteryWarn((int)e);
 }
 
@@ -2134,7 +2142,7 @@ void loop() {
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick(); batteryWatchTick();
-      if (batBoxLevel && !batOffAt && (int32_t)(millis() - batBoxUntil) >= 0) { batBoxLevel = 0; dirty = true; if (ui.active()) ui.dirty = true; }
+      if (batBoxLevel && !batOff.counting() && (int32_t)(millis() - batBoxUntil) >= 0) { batBoxLevel = 0; dirty = true; if (ui.active()) ui.dirty = true; }
       uint32_t u = utcNow(); int mn = u ? (int)(u / 60) : -1;
       if (mn != lastMin || batPct != lastPct || batCharging != lastChg) { lastMin = mn; lastPct = batPct; lastChg = batCharging; if (ui.active()) ui.dirty = true; else dirty = true; }
     } }
