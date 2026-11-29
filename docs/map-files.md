@@ -7,11 +7,60 @@ The pager draws two kinds of map from a FAT32 card, which it only reads.
   folder found is used).
 * **Close-up maps**, zooms 15 to 17, in `/LoRa_Tracker/Vector/`. **All optional.** Where there is no roads file, the zoom stops at 14.
 
-There are **no ready-made close-up map downloads yet**. The author's files come from their own map-making pipeline, which is not published.
-What follows is what a file needs, so that you can make your own.
+There are two ways to get close-up maps:
+
+* **The public base map** (new; **not yet tried on a pager**): cut your own area, anywhere in the world, from the free Protomaps map of
+  OpenStreetMap. See the next section. It has **no terrain and no contour lines**.
+* **Files of your own making**, in the layers described under "Format". The author's come from their own map-making pipeline, which is not
+  published, and are not offered for download.
+
+**With the public base map a card needs no raster tiles** (new, **not yet tried on a pager**): it is drawn at every zoom, 6 to 17. If the card
+also has raster tiles, they come first at zooms 6 to 14: the public map is drawn there only where there is no raster tile for the middle of
+the screen. With files of your own making and no public base map, a card still needs raster tiles for zooms up to 14.
+
+## The public base map
+
+You need the `pmtiles` program (one file, from [its releases page](https://github.com/protomaps/go-pmtiles/releases)) and Python 3.
+
+Cut with zooms 0 to 14, as below: the lower zooms are what the pager draws zoomed out.
+
+1. **Pick where to cut from.** All hold the same kind of public map, and you download only your area, not the whole file.
+
+   | Source | Covers | Address to use |
+   |---|---|---|
+   | The project author's copy | **eastern United States** (37 states and DC) | `https://tiles.aivu.com/pager-maps/base/20261128/us-east_z14.pmtiles` |
+   | The project author's copy | **western United States** (the 11 states from the Rockies west: WA OR CA NV ID MT WY UT CO AZ NM) | `https://tiles.aivu.com/pager-maps/base/20261128/us-west_z14.pmtiles` |
+   | The project author's copy | **Alaska** (without the Aleutian islands west of longitude 180) | `https://tiles.aivu.com/pager-maps/base/20261128/alaska_z14.pmtiles` |
+   | The project author's copy | **Hawaii** | `https://tiles.aivu.com/pager-maps/base/20261128/hawaii_z14.pmtiles` |
+   | The project author's copy | **Europe** (longitude -25 to 40, latitude 34 to 72, which takes in some of North Africa and western Asia) | `https://tiles.aivu.com/pager-maps/base/20261128/europe_z14.pmtiles` |
+   | Protomaps | **the whole world** | pick a build at [maps.protomaps.com/builds](https://maps.protomaps.com/builds) and copy its address; builds are made daily and old ones are removed |
+
+   The author's copies are the Protomaps build of 2026-11-28, cut to those areas and to zoom 14, otherwise unchanged
+   (credits: [eastern US and Europe](https://tiles.aivu.com/pager-maps/base/20261128/CREDITS.txt), [western US, Alaska, Hawaii](https://tiles.aivu.com/pager-maps/base/20261128/CREDITS-west.txt)). They are not updated on a schedule and may move. Use them to cut
+   out your own area; please do not build a service that links to them.
+2. **Find your area's edges** in degrees, in this order: **west, south, east, north** (longitude comes first; west and south of zero are
+   negative). Any web map shows coordinates. An example for the middle of San Francisco: `-122.52,37.70,-122.35,37.84`.
+3. **Check the size first.** `--dry-run` works it out without downloading the map:
+
+       pmtiles extract ADDRESS area.pmtiles --bbox=WEST,SOUTH,EAST,NORTH --maxzoom=14 --dry-run
+
+   Look for the archive size. A part of one city is a few MB (central Boston, about 3 by 3 km: 2 MB). **If it is far larger than you expect,
+   stop and check the four numbers:** the whole planet is over 100 GB, the author's largest files 5 and 24 GB, and a missing or empty area can make the
+   program fetch all of what it is cut from. A card cannot take a file of 4 GB or more (FAT32).
+4. **Download:** the same line without `--dry-run`. `--maxzoom=14` is all the pager uses; leaving it out makes a much bigger file.
+5. **Copy it to the card** with the credits (change the path of the card; on Windows use `python` and a drive such as `E:\`):
+
+       python3 tools/make_vector_card.py /Volumes/CARD --base area=area.pmtiles --credits docs/credits-basemap.txt
+
+   `--credits` replaces `Vector/credits.txt`. If the card already has other maps, make one file that credits all of them.
+
+An area outside what the source covers gives a file with nothing in it. Protomaps asks people not to build services that link straight to its downloads; copy what you need and keep your copy
+([their notes](https://docs.protomaps.com/basemaps/downloads)). The map is an
+[Open Database License](https://opendatacommons.org/licenses/odbl/) "produced work" and OpenStreetMap must be credited.
 
 ```
 /LoRa_Tracker/Vector/
+    base/anything.pmtiles      the public base map (above)
     roads/n36w122.pmtiles      roads, trails and points of interest
     trails/n36w122.pmtiles     more trails (for example from land agencies)
     land/anything.pmtiles      streams, water, contour lines
@@ -25,12 +74,23 @@ What follows is what a file needs, so that you can make your own.
 
 * **roads/ and trails/** are named by a 2 x 2 degree square, after its south and west edges: `n36w122` covers latitude 36 to 38 and
   longitude -122 to -120; `n50e006` covers 50 to 52 north, 6 to 8 east. The name is worked out from the position, so it must be exact.
-* **land/ and terrain/** may have any name ending in `.pmtiles`. The pager reads each file's coverage (the bounds in its header) and uses
+* **base/** is used for any part of the view that has **no roads file** for its square: your own roads file always comes first. Terrain, if
+  you have it, is drawn under either, and contour lines from a `land/` file are still drawn where there is no terrain.
+* **base/, land/ and terrain/** may have any name ending in `.pmtiles`. The pager reads each file's coverage (the bounds in its header) and uses
   the files that cover the place, trying the next one when a file has no tile there.
 
 ## Format
 
-All files are [PMTiles](https://github.com/protomaps/PMTiles) version 3 with gzip-compressed directories. The first three kinds hold
+**base/** files are in the [Protomaps basemap layout](https://docs.protomaps.com/basemaps/layers). Zoomed out (14 and below) the pager draws
+fewer roads the further out you are (only motorways at 6 and 7), place names, and route number signs; the rules are in `src/vwide.h`. Close
+in (15 to 17) it draws its roads and paths
+(sidewalks, crossings, railways and platforms are left out; unnamed footways, driveways and car park lanes appear only at zoom 17), its water,
+peaks and a few kinds of points. A name in a script the screen cannot show is replaced by the English one where the map has it, and otherwise
+left out. Peak heights are in feet. Street names are shortened for English words only. Of each tile only the roads, water, places, points
+and outline layers are kept in memory (land use and buildings, often most of a tile, are dropped). The close-in rules are in `src/vbase.h`;
+`tools/vt_preview.cpp` shows on a computer what a file will look like, roughly.
+
+The other files are [PMTiles](https://github.com/protomaps/PMTiles) version 3 with gzip-compressed directories. The roads, trails and land kinds hold
 [Mapbox Vector Tiles](https://github.com/mapbox/vector-tile-spec), gzip-compressed. **They need zoom 14 tiles**: the pager draws zooms 15, 16 and
 17 from them. Keep tiles small: they are unpacked into the pager's memory (the largest in the author's maps is about 120 KB unpacked), and
 dense city views take the longest to draw.
@@ -50,8 +110,11 @@ dense city views take the longest to draw.
 kinds are not shown. Which zoom each shows at and which wins where they crowd are in `src/vrender.h`; as are the road and trail rules (paved
 local roads without a name, mostly driveways, appear only at zoom 17).
 
-**terrain/** holds ordinary pictures: 256 px JPEG tiles (grey shaded relief works well) **at zooms 15, 16 and 17**; the pager does not enlarge
-lower zooms. The author's are shaded relief from 1 m lidar, which stays sharp at these zooms; coarser elevation data looks blurred.
+**terrain/** holds ordinary pictures: 256 px JPEG tiles of **grey** shaded relief. Where there is none for the zoom being drawn, the pager
+enlarges one from up to three zooms out (**new, not yet tried on a pager**), so a file that goes to zoom 14 also serves 15 to 17. Where files
+overlap, a tile of the right zoom wins over an enlarged one, and of two the file that goes closest. Shading from 1 m lidar (the author's) stays
+sharp close in; from 10 m data a zoom 14 picture holds about all there is, looks good enlarged to 15, soft at 16 and blurred at 17. Pictures
+at zooms 10 to 14 are drawn under the public map when it is used zoomed out.
 
 ## Credits and licences
 

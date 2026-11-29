@@ -4,6 +4,7 @@
 //   /LoRa_Tracker/Vector/trails/n36w122.pmtiles   agency trails, the same names
 //   /LoRa_Tracker/Vector/land/<any>.pmtiles       streams, water, contours; picked by what each file says it covers
 //   /LoRa_Tracker/Vector/terrain/<any>.pmtiles    shaded relief (grey JPEG tiles, up to zoom 17, e.g. a park's 1 m lidar); picked the same way
+//   /LoRa_Tracker/Vector/base/<any>.pmtiles       the public base map (Protomaps layout, vbase.h); used for a tile whose roads file is not there
 // The files are PMTiles with Mapbox Vector Tiles inside (src/vtiles.h), drawn by src/vrender.h up to zoom 17 from their zoom 14 tiles.
 // Only a few files are open at a time (the card library has a fixed number of file slots). Everything is closed before the card is
 // powered down (vmClose) and opened again when next needed. Nothing is written to the card.
@@ -11,14 +12,16 @@
 #include <esp32s3/rom/miniz.h>
 #include "../vrender.h"
 #include "../vfiles.h"
+#include "../vterrain.h"
 
 static const char *const VM_DIR = "/LoRa_Tracker/Vector";
 enum VmKind { VM_LAND, VM_ROADS, VM_TRAILS };
 struct VmFile { String path; File f; vt::PmTiles map; uint32_t used = 0; };
 static const size_t VM_OPEN = 4;                                        // at most this many vector files open (SD.begin allows 8 files)
 static std::vector<VmFile *> vmFiles;
-struct VmLand { String path; vt::Bounds b; };
+struct VmLand { String path; vt::Bounds b; uint8_t maxZoom; };
 static std::vector<VmLand> vmLands; static bool vmLandsRead = false;
+static std::vector<VmLand> vmBases; static bool vmBasesRead = false;
 static std::vector<String> vmAbsent;                                    // files already found not to be there
 struct VmTile { String path; int z, x, y; std::vector<uint8_t> data; uint32_t used; };
 static std::vector<VmTile *> vmTiles;
@@ -27,7 +30,7 @@ static uint32_t vmTick = 0, vmFails = 0, vmDrawMs = 0, vmDraws = 0, vmWorstMs = 
 // Terrain pictures, decoded (128 KB each, in PSRAM). They and the raster tiles are not kept at the same time: each side frees the other's.
 static std::vector<VmLand> vmTerrains; static bool vmTerrainsRead = false;
 struct VmPic { int z, x, y; bool light; lgfx::LGFX_Sprite *s; uint32_t used; };
-static std::vector<VmPic> vmPics; static const size_t VM_PICS = 18;                    // the turning picture can touch 16 tiles
+static std::vector<VmPic> vmPics; static const size_t VM_PICS = 22;                    // the turning picture can touch 16 tiles, plus the coarser ones being enlarged
 static std::vector<uint64_t> vmNoPic;                                                  // places known to have no terrain
 static uint32_t vmPicFails = 0, vmReliefMs = 0;
 static void vmPicsClear() { for (auto &p : vmPics) { p.s->deleteSprite(); delete p.s; } vmPics.clear(); }
@@ -61,7 +64,7 @@ static void vmClose() {
   vmFiles.clear();
   for (auto *t : vmTiles) delete t;
   vmTiles.clear();
-  vmAbsent.clear(); vmLands.clear(); vmLandsRead = false;
+  vmAbsent.clear(); vmLands.clear(); vmLandsRead = false; vmBases.clear(); vmBasesRead = false;
   vmPicsClear(); vmNoPic.clear(); vmTerrains.clear(); vmTerrainsRead = false;
 }
 // The file, opened if need be (the one used longest ago is closed to make room). nullptr = not on the card, or not a map file.
@@ -81,8 +84,30 @@ static VmFile *vmOpen(const String &path) {
   return f;
 }
 static String vmCellPath(const char *folder, double lat, double lon) { char c[10]; vt::gridCell(lat, lon, c, sizeof c); return String(VM_DIR) + "/" + folder + "/" + c + ".pmtiles"; }
-// Is there a close-up map for this place?
-static bool vmCovers(double lat, double lon) { return vmOpen(vmCellPath("roads", lat, lon)) != nullptr; }
+static const std::vector<uint8_t> *vmBaseTile(int z, int x, int y);
+// Is there a close-up map for this place? A roads file for its square, or a base map file that has the tile here. (A file cut to the outline of
+// a country or state also "covers", by its bounds, places it has nothing for.)
+static bool vmCovers(double lat, double lon) {
+  if (vmOpen(vmCellPath("roads", lat, lon))) return true;
+  if (sdUnpowered) return false;
+  double x, y; vt::worldPx(lat, lon, 14, x, y);
+  return vmBaseTile(14, (int)(x / 256), (int)(y / 256)) != nullptr;            // read once, then from memory
+}
+// Zoomed out (14 and below): is there a base map tile for this place at this zoom? Only the base map is drawn there.
+static bool vmWideCovers(int z, double lat, double lon) {
+  if (sdUnpowered) return false;
+  double x, y; vt::worldPx(lat, lon, z, x, y);
+  return vmBaseTile(z, (int)(x / 256), (int)(y / 256)) != nullptr;
+}
+// Is this tile to come from the base map? Only where there is no roads file for it.
+static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most);
+static bool vmUsesBase(int z, int x, int y) {
+  double lat, lon; vt::tileCentre(z, x, y, lat, lon);
+  if (vmOpen(vmCellPath("roads", lat, lon))) return false;
+  vmReadCoverage("base", vmBases, vmBasesRead, 64);
+  for (const VmLand &b : vmBases) if (b.b.overlapsTile(z, x, y)) return true;
+  return false;
+}
 // What each land or terrain file covers (read once: a few bytes from each).
 static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most) {
   if (done) return;
@@ -92,7 +117,7 @@ static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &
     File e = d.openNextFile(); if (!e) break;
     String name = e.name(); uint8_t h[127];
     if (!e.isDirectory() && !name.startsWith(".") && name.endsWith(".pmtiles") && e.read(h, 127) == 127 && memcmp(h, "PMTiles", 7) == 0)
-      list.push_back({String(VM_DIR) + "/" + folder + "/" + name, vt::headerBounds(h)});
+      list.push_back({String(VM_DIR) + "/" + folder + "/" + name, vt::headerBounds(h), h[101]});
     e.close(); esp_task_wdt_reset();
   }
   d.close();
@@ -103,6 +128,7 @@ static const std::vector<uint8_t> *vmTileFrom(const String &path, int z, int x, 
   VmFile *f = vmOpen(path); if (!f) return nullptr;
   VmTile *t = new VmTile(); t->path = path; t->z = z; t->x = x; t->y = y; t->used = ++vmTick;
   if (!f->map.tile(z, x, y, t->data)) t->data.clear();
+  else if (path.indexOf("/base/") >= 0) vt::keepBaseLayers(t->data);        // only what is drawn is kept in memory
   vmTiles.push_back(t);
   size_t bytes = 0; for (auto *k : vmTiles) bytes += k->data.size();
   while (vmTiles.size() > VM_TILES || (bytes > VM_TILE_BYTES && vmTiles.size() > 1)) {     // never the one just read: it is the newest
@@ -120,6 +146,13 @@ static const std::vector<uint8_t> *vmTile(VmKind kind, int z, int x, int y) {
   return nullptr;
 }
 
+// The base map's tile. Where pieces overlap, the first file that has the tile gives it. The pointer is good until the next call.
+static const std::vector<uint8_t> *vmBaseTile(int z, int x, int y) {
+  vmReadCoverage("base", vmBases, vmBasesRead, 64);
+  for (const VmLand &b : vmBases) if (b.b.overlapsTile(z, x, y)) if (const std::vector<uint8_t> *d = vmTileFrom(b.path, z, x, y)) return d;
+  return nullptr;
+}
+
 // ---- terrain ----
 // "Light": the shades pulled towards white (255 - (255 - v) * 0.6), so that lines and names stand out. Done once, when a tile is decoded.
 static void vmLighten(lgfx::LGFX_Sprite *s) {
@@ -128,19 +161,29 @@ static void vmLighten(lgfx::LGFX_Sprite *s) {
   uint16_t *px = (uint16_t *)s->getBuffer();                                  // pixels are stored byte-swapped
   for (int i = 0; i < 256 * 256; i++) { uint16_t c = (uint16_t)((px[i] << 8) | (px[i] >> 8)); px[i] = lut[(c >> 5) & 63]; }
 }
-// One decoded terrain tile, from memory or the card. nullptr = no terrain there.
-static lgfx::LGFX_Sprite *vmPicture(int z, int x, int y, bool light) {
+// Room for one more terrain picture: the one used longest ago goes.
+static void vmPicRoom() {
+  if (vmPics.size() < VM_PICS) return;
+  size_t lru = 0; for (size_t i = 1; i < vmPics.size(); i++) if (vmPics[i].used < vmPics[lru].used) lru = i;
+  vmPics[lru].s->deleteSprite(); delete vmPics[lru].s; vmPics.erase(vmPics.begin() + lru);
+}
+// One decoded terrain tile of exactly this zoom (or one already made for it), from memory or the card. nullptr = no file has it. Where files
+// overlap, the one that goes closest (the most detailed) is asked first.
+static lgfx::LGFX_Sprite *vmExactPicture(int z, int x, int y, bool light) {
   for (auto &p : vmPics) if (p.z == z && p.x == x && p.y == y && p.light == light) { p.used = ++vmTick; return p.s; }
   uint64_t key = ((uint64_t)z << 48) | ((uint64_t)(uint32_t)x << 24) | (uint32_t)y;
   for (uint64_t k : vmNoPic) if (k == key) return nullptr;
   if (sdUnpowered) return nullptr;
-  vmReadCoverage("terrain", vmTerrains, vmTerrainsRead, 64);
+  if (!vmTerrainsRead) {
+    vmReadCoverage("terrain", vmTerrains, vmTerrainsRead, 64);
+    std::stable_sort(vmTerrains.begin(), vmTerrains.end(), [](const VmLand &a, const VmLand &b) { return a.maxZoom > b.maxZoom; });
+  }
   static std::vector<uint8_t> jpg;
   for (const VmLand &t : vmTerrains) {
     if (!t.b.overlapsTile(z, x, y)) continue;                                    // parks' boxes overlap: the first that has the tile wins
     VmFile *f = vmOpen(t.path);
     if (!f || !f->map.tile(z, x, y, jpg) || jpg.empty()) continue;
-    if (vmPics.size() >= VM_PICS) { size_t lru = 0; for (size_t i = 1; i < vmPics.size(); i++) if (vmPics[i].used < vmPics[lru].used) lru = i; vmPics[lru].s->deleteSprite(); delete vmPics[lru].s; vmPics.erase(vmPics.begin() + lru); }
+    vmPicRoom();
     lgfx::LGFX_Sprite *s = new lgfx::LGFX_Sprite(&tft); s->setPsram(true); s->setColorDepth(16);
     uint32_t u0 = micros(); vmT.pics++;
     if (!s->createSprite(256, 256) || !s->drawJpg(jpg.data(), jpg.size(), 0, 0)) { s->deleteSprite(); delete s; vmPicFails++; return nullptr; }
@@ -149,8 +192,25 @@ static lgfx::LGFX_Sprite *vmPicture(int z, int x, int y, bool light) {
     vmPics.push_back({z, x, y, light, s, ++vmTick});
     return s;
   }
-  if (vmNoPic.size() >= 64) vmNoPic.erase(vmNoPic.begin());
+  if (vmNoPic.size() >= 128) vmNoPic.erase(vmNoPic.begin());
   vmNoPic.push_back(key);
+  return nullptr;
+}
+// The terrain for one tile: its own picture, else the piece of a coarser one (up to three zooms out) enlarged. nullptr = no terrain there.
+static lgfx::LGFX_Sprite *vmPicture(int z, int x, int y, bool light) {
+  if (lgfx::LGFX_Sprite *s = vmExactPicture(z, x, y, light)) return s;
+  for (int up = 1; up <= vt::TERRAIN_MOST_UP && z - up >= 0; up++) {
+    lgfx::LGFX_Sprite *from = vmExactPicture(z - up, x >> up, y >> up, light);          // already lightened, if asked for
+    if (!from) continue;
+    lgfx::LGFX_Sprite *s = new lgfx::LGFX_Sprite(&tft); s->setPsram(true); s->setColorDepth(16);
+    if (!s->createSprite(256, 256)) { delete s; vmPicFails++; return nullptr; }
+    uint32_t u0 = micros();
+    vt::enlargeTerrain((const uint16_t *)from->getBuffer(), up, (uint32_t)x, (uint32_t)y, (uint16_t *)s->getBuffer());
+    vmT.jpeg += micros() - u0;                                          // before making room: that may drop the picture it came from
+    vmPicRoom();
+    vmPics.push_back({z, x, y, light, s, ++vmTick});
+    return s;
+  }
   return nullptr;
 }
 // The terrain under a view: tiles put together north-up in the app's turning picture (rotMap), then turned onto D as one. Where there is no
@@ -184,6 +244,10 @@ struct VmPainter {
   lgfx::LovyanGFX &D; uint32_t lastRgb = 0xFFFFFFFF; uint16_t c = 0;
   int trailWidth = 1;                                                  // 2 over terrain: a thin dashed line gets lost on shaded ground
   VmPainter(lgfx::LovyanGFX &d) : D(d) {}
+  void span(int xa, int xb, int y, uint32_t rgb) {                       // a level run of a filled area
+    if (rgb != lastRgb) { lastRgb = rgb; c = D.color565(rgb >> 16, (rgb >> 8) & 255, rgb & 255); }
+    D.drawFastHLine(xa, y, xb - xa + 1, c);
+  }
   void segment(float x0, float y0, float x1, float y1, const vt::Style &st) {
     if (st.rgb != lastRgb) { lastRgb = st.rgb; c = D.color565(st.rgb >> 16, (st.rgb >> 8) & 255, st.rgb & 255); }
     if (st.dash) {                                                       // dashes along this piece
@@ -236,19 +300,41 @@ static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double 
   int tx0, ty0, tx1, ty1; vt::tileRange(v, tx0, ty0, tx1, ty1); int dz = v.dataZoom();
   VmPainter paint(D); vt::DrawCount count;
   paint.trailWidth = relief ? 2 : 1;
+  vt::View bv = v; bv.base = true;                                          // for tiles from the base map
+  bool wide = zoom <= vt::WIDE_MOST;                                        // zoomed out: only the base map, whatever else the card has
+  bool anyBase = false;
+  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) if (wide || vmUsesBase(dz, tx, ty)) {      // its water areas first, under everything
+    if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) { vt::drawBaseAreas(bv, d->data(), d->size(), tx, ty, paint, count); anyBase = true; }
+    esp_task_wdt_reset();
+  }
   for (int pass = 0; pass < vt::PASS_COUNT; pass++) {
     bool trail = pass == vt::PASS_TRAIL_CASING || pass == vt::PASS_TRAIL;
     if (pass == vt::PASS_CONTOUR && relief) continue;                      // shaded terrain shows the ground better than contour lines
     for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
-      if (const std::vector<uint8_t> *d = vmTile(vt::passUsesRoadFile(pass) ? VM_ROADS : VM_LAND, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand);
-      if (trail) if (const std::vector<uint8_t> *d = vmTile(VM_TRAILS, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand, "trails");
+      bool base = wide || vmUsesBase(dz, tx, ty);                          // then: contours still from a land file; everything else from the base map
+      if (wide && pass == vt::PASS_CONTOUR) {}
+      else if (base && pass != vt::PASS_CONTOUR) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::drawPass(bv, pass, d->data(), d->size(), tx, ty, paint, count, &cand); }
+      else if (const std::vector<uint8_t> *d = vmTile(vt::passUsesRoadFile(pass) ? VM_ROADS : VM_LAND, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand);
+      if (trail && !wide) if (const std::vector<uint8_t> *d = vmTile(VM_TRAILS, dz, tx, ty)) vt::drawPass(v, pass, d->data(), d->size(), tx, ty, paint, count, &cand, "trails");
       esp_task_wdt_reset();
     }
   }
-  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) if (const std::vector<uint8_t> *d = vmTile(VM_ROADS, dz, tx, ty)) vt::collectPoints(v, d->data(), d->size(), tx, ty, cand);
+  for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) {
+    if (wide || vmUsesBase(dz, tx, ty)) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::collectPoints(bv, d->data(), d->size(), tx, ty, cand); }
+    else if (const std::vector<uint8_t> *d = vmTile(VM_ROADS, dz, tx, ty)) vt::collectPoints(v, d->data(), d->size(), tx, ty, cand);
+  }
+  if (anyBase) vt::dropTrailTwins(cand);
   static std::vector<vt::Placed> marks, texts;
   uint32_t nameAt = micros();
-  vt::placeLabels(cand, w, h, keepClear, marks, texts);
+  static std::vector<vt::Place> places, shownPlaces; static std::vector<vt::Shield> signs, shownSigns;
+  places.clear(); signs.clear(); shownPlaces.clear(); shownSigns.clear();
+  std::vector<vt::Box> keep = keepClear;
+  if (wide) {                                                                // place names and route signs take their room first
+    for (int ty = ty0; ty <= ty1; ty++) for (int tx = tx0; tx <= tx1; tx++) { if (const std::vector<uint8_t> *d = vmBaseTile(dz, tx, ty)) vt::collectWide(bv, d->data(), d->size(), tx, ty, places, signs); esp_task_wdt_reset(); }
+    vt::placeWide(places, signs, zoom, w, h, keep, shownPlaces, shownSigns);
+  }
+  vt::placeLabels(cand, w, h, keep, marks, texts);
+  if (anyBase) vt::dropBarePeaks(marks, texts);
   D.setTextSize(1);
   for (auto &m : marks) {
     int X = x0 + m.x, Y = m.y;
@@ -268,6 +354,14 @@ static void vmDraw(lgfx::LovyanGFX &D, int x0, int w, int h, double lat, double 
     uint16_t ink = t.c->kind == vt::LB_TRAIL ? D.color565(130, 10, 10) : t.c->kind == vt::LB_POINT ? D.color565(20, 60, 140) : D.color565(20, 20, 20);
     uint32_t road = t.c->kind != vt::LB_ROAD ? 0 : t.c->prio >= 56 ? 0xFFC85A : t.c->prio >= 52 ? 0xFFE182 : 0xFFFFFF;   // the priority says the road's rank (vrender.h)
     if (line) vmAlong(D, x0 + t.x, t.y, t.c->text, t.angle, ink, t.c->kind == vt::LB_TRAIL, road); else vmHalo(D, x0 + t.x, t.y, t.c->text, ink);
+  }
+  D.setTextSize(1);
+  for (auto &p : shownPlaces) vmHalo(D, x0 + (int)p.x - 3 * (int)strlen(p.text), (int)p.y - 4, p.text, p.big ? D.color565(30, 30, 30) : D.color565(75, 75, 75));
+  for (auto &q : shownSigns) {                                               // route number signs
+    int half = vt::shieldHalfWidth(q.text), X = x0 + (int)q.x, Y = (int)q.y;
+    D.fillRoundRect(X - half, Y - 7, 2 * half + 1, 15, 4, q.style ? D.color565(30, 70, 160) : TFT_WHITE);
+    D.drawRoundRect(X - half, Y - 7, 2 * half + 1, 15, 4, q.style ? TFT_WHITE : D.color565(40, 40, 40));
+    D.setTextColor(q.style ? TFT_WHITE : TFT_BLACK); D.setCursor(X - 3 * (int)strlen(q.text) + 1, Y - 3); D.print(q.text);
   }
   vmT.names = micros() - nameAt;
   D.clearClipRect();
