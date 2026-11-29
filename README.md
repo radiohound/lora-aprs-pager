@@ -11,9 +11,9 @@ the top (heading-up), and a GPS screen shows the satellites in the sky and their
 > for ways to reduce power ([notes](docs/low-power.md)).
 > **It transmits.** You need an amateur radio licence and your own call sign. The pager will not transmit until a call sign is saved.
 
-![The T-LoRa Pager showing the map, status icons and an unread message](docs/screenshots/pager-photo.jpg)
+![The T-LoRa Pager showing a close-up map with shaded terrain, named trails and a station list](docs/screenshots/pager-photo.jpg)
 
-*Illustration: a photo of the pager with a demo screen (simulated stations) and status icons placed into it, including the unread-message envelope.*
+*A photo of the pager showing a close-up vector map with shaded terrain at Henry Coe State Park, in demo mode: the stations are simulated.*
 
 *The screenshots with stations and with the full list show **demo data**: simulated stations (`N0DEMO-1` to `-8`) in South San Francisco and at Henry Coe State Park, produced by the
 firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
