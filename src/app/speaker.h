@@ -10,7 +10,7 @@
 #include "../pins.h"
 
 static const int SPK_MCLK = 10, SPK_BCLK = 11, SPK_WS = 18, SPK_DOUT = 45, SPK_DIN = 17;   // LilyGO's pin map
-static const uint8_t SPK_VOLUME = 0xBF;                     // the sound chip's volume register: 0xBF = 0 dB, each step 0.5 dB
+static uint8_t spkVolume = 0xBF;                            // the sound chip's volume register (levels.h): 0xBF = 0 dB, each count 0.5 dB
 static const int16_t SPK_PEAK = 12000;                      // how high the samples swing (32767 is the most)
 static uint32_t spkPlays = 0, spkFails = 0;
 
@@ -23,8 +23,11 @@ static int spkCodecOn() {                                   // LilyGoLib's open,
     {0x09, 0x0C}, {0x0A, 0x0C},                                                                          // 16 bit, I2S format
     {0x02, 0x00}, {0x05, 0x00}, {0x03, 0x10}, {0x04, 0x20}, {0x07, 0x00}, {0x08, 0xFF}, {0x06, 0x03},    // 4.096 MHz to 16 kHz
     {0x00, 0x80}, {0x01, 0x3F}, {0x09, 0x0C}, {0x0A, 0x4C}, {0x17, 0xBF}, {0x0E, 0x02}, {0x12, 0x00}, {0x14, 0x1A}, {0x0D, 0x01},   // start: playback only
-    {0x15, 0x40}, {0x37, 0x08}, {0x45, 0x00}, {0x32, SPK_VOLUME}, {0x31, 0x00}};
-  return spkWriteAll(SEQ, sizeof SEQ / sizeof SEQ[0]);
+    {0x15, 0x40}, {0x37, 0x08}, {0x45, 0x00}};
+  int bad = spkWriteAll(SEQ, sizeof SEQ / sizeof SEQ[0]);
+  if (!spkWrite(0x32, spkVolume)) bad++;                     // volume, then unmute
+  if (!spkWrite(0x31, 0x00)) bad++;
+  return bad;
 }
 static int spkCodecOff() {                                  // LilyGoLib's es8311_suspend(), same registers in the same order
   static const uint8_t SEQ[][2] = {{0x32, 0x00}, {0x17, 0x00}, {0x0E, 0xFF}, {0x12, 0x02}, {0x14, 0x00}, {0x0D, 0xFA}, {0x15, 0x00}, {0x02, 0x10},

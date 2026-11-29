@@ -30,7 +30,7 @@ placed over a demo map. The other screenshots are real.*
 - **Close-up vector maps, zooms 15 to 17 (new).** With vector files on the card, zooming past 14 shows roads, trails, points of interest,
   streams and water drawn by the pager itself, with street and trail names written along their lines (and kept upright as the map turns),
   abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**
-  or **Light**, and an optional **trail outline** (Menu, **Map options**, or the phone page). Without terrain, contour lines are drawn.
+  or **Light**, and an optional **trail outline** (Menu, **Options**, or the phone page). Without terrain, contour lines are drawn.
   Without vector files the map stops at 14, as before. You can now cut the area you want, anywhere in the world, from a free public map of
   OpenStreetMap (**new and not yet tried on a pager**; no terrain or contours). It is meant to work without raster tiles, at every zoom, with place names and
   route numbers when zoomed out. How, and the file formats, are in
@@ -165,8 +165,9 @@ button and a power-on the same way.
 **Keep screen on** (Backspace menu; the confirmation starts on "No"): the screen does not dim or switch off, which uses much more battery, and a
 padlock shows on the map. It is a separate choice from what the map follows, and is always off after a restart.
 
-**Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close. **Map options** in it holds heading-up, terrain
-(Full / Light) and the trail outline.
+**Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close. **Options** in it holds heading-up, terrain
+(Full / Light), the trail outline, the **speaker volume** (5 steps; each press goes one up and plays your message sound) and the **screen
+brightness** (5 steps). Volume and brightness are on the phone setup page too. Battery warnings are never quieter than volume 3.
 
 **Full list view:** turn = select a station, press = write a message to it, long press = show it on the map.
 **Messages:** `N` new message, turn = move, press = open / reply / send, long press = menu (reply, cancel retries, delete message,
@@ -269,7 +270,7 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 The parsers and engines are plain C++ and are tested on a PC:
 
     for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles vbase vterrain credits \
-             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal; do
+             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
 They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine

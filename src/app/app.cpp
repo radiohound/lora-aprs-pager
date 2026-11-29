@@ -11,6 +11,7 @@
 #include "speaker.h"
 #include "../msgsounds.h"
 #include "../refusal.h"
+#include "../levels.h"
 extern const uint8_t refuseStart[] asm("_binary_src_voice_refuse_pcm_start");
 extern const uint8_t refuseEnd[] asm("_binary_src_voice_refuse_pcm_end");
 static const int SOUND_REFUSAL = 100;       // in msgSoundDue: the spoken refusal
@@ -620,7 +621,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][32]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static RstHist rstHist;                                          // restart history, kept in flash (rsthist.h)
@@ -1098,7 +1099,7 @@ static void saveSettings(const PagerSettings &x) {
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
   p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment);
   p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
-  p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound));
+  p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("mapterr", x.terrainLight ? "1" : "0"); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
@@ -1488,9 +1489,9 @@ static void handleSave() {
   PagerSettings n; std::string err;
   bool ok = settingsParse([&](const char *k, std::string &v) { if (!web.hasArg(k)) return false; v = web.arg(k).c_str(); return true; }, n, err);
   if (!ok) { webReply(400, "application/json", String("{\"ok\":false,\"error\":\"") + settingsJsonEscape(err.c_str()).c_str() + "\"}"); return; }
-  bool newSound = n.msgSound != S.msgSound;
+  bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
   S = n; saveSettings(S); applySettings(); savedAt = millis();
-  if (newSound) msgSoundDue = S.msgSound;                   // chosen on the phone: hear it
+  if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
   webReply(200, "application/json", "{\"ok\":true}");
 }
 static void startSetup() {
@@ -1749,6 +1750,7 @@ static void msgSoundTick() {
   if (!msgSoundDue) return;
   int k = msgSoundDue; msgSoundDue = 0;
   if (getCpuFrequencyMhz() < 80) cpuSet(80);                // the sound clock needs it; screenTick lowers the speed again
+  spkVolume = volumeRegister(S.volume);
   if (k == SOUND_REFUSAL) spkPlaySamples(xp, (const int16_t *)refuseStart, (size_t)(refuseEnd - refuseStart) / 2);
   else if (k == MSND_VOICE) spkPlaySamples(xp, (const int16_t *)voiceStart, (size_t)(voiceEnd - voiceStart) / 2);
   else { std::vector<int16_t> s; if (makeMsgSound(k, SPK_PEAK, s)) spkPlaySamples(xp, s.data(), s.size()); }
@@ -1768,6 +1770,7 @@ static void batteryWarn(int level) {
   haptic.play(H_ERROR);
   if (S.batSound) {
     if (getCpuFrequencyMhz() < 80) cpuSet(80);              // the sound clock needs it; screenTick lowers the speed again
+    spkVolume = volumeRegister(warningVolume(S.volume));
     spkPlay(xp, level);
     esp_task_wdt_reset();
   }
@@ -1815,7 +1818,7 @@ static void openMainMenu() {
   else if (nOrd && selCall[0]) { char t[32]; snprintf(t, sizeof t, "Follow %s", selCall); mmAdd(t, MA_FOLLOW_STATION); }     // the station selected in the list
   mmAdd(chase.keepScreen ? "Screen is kept on: turn off" : "Keep screen on...", chase.keepScreen ? MA_KEEP_OFF : MA_KEEP_ASK);
   mmAdd(autoBeacon ? "Auto-beacon is ON: turn off" : "Auto-beacon is OFF: turn on", MA_AUTO);
-  mmAdd("Map options...", MA_MAPOPTS);
+  mmAdd("Options: map, volume, light...", MA_MAPOPTS);
   mmAdd("GPS satellites", MA_GPS);
   mmAdd("Help, restart history", MA_HELP); mmAdd("Power off", MA_POWEROFF_ASK); mmAdd("Close menu", MA_CLOSE);
   dirty = true;
@@ -1827,11 +1830,13 @@ static void toggleHeadingUp() {
 }
 // Heading-up, terrain and trail outline. It stays open after a change, so the result of one press is visible in the row.
 static void openMapMenu(int sel) {
-  mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Map options");
+  mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Options");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;
   mmAdd(S.headingUp ? "Heading up: ON" : "Heading up: off", MA_HEADING);
   mmAdd(S.terrainLight ? "Terrain: LIGHT" : "Terrain: FULL", MA_TERRAIN);
   mmAdd(S.trailEdge ? "Trail outline: ON" : "Trail outline: off", MA_TRAILEDGE);
+  { char t[32]; snprintf(t, sizeof t, "Speaker volume: %d of %d", S.volume, VOLUME_MOST); mmAdd(t, MA_VOLUME);
+    snprintf(t, sizeof t, "Brightness: %d of %d", brightStep(S.brightness) + 1, BRIGHT_STEPS); mmAdd(t, MA_BRIGHT); }
   mmAdd("Close menu", MA_CLOSE);
   mainMenu.sel = sel; dirty = true;
 }
@@ -1845,6 +1850,14 @@ static void mainMenuAct(MenuAct a) {
     case MA_TERRAIN: S.terrainLight = !S.terrainLight; saveFlag("mapterr", S.terrainLight); openMapMenu(1); break;
     case MA_TRAILEDGE: S.trailEdge = !S.trailEdge; saveFlag("tedge", S.trailEdge); openMapMenu(2); break;
     case MA_GPS: gpsScreenOpen(true); break;
+    case MA_VOLUME:                                          // one step up each press, then round to the quietest; each is heard
+      S.volume = S.volume >= VOLUME_MOST ? 1 : S.volume + 1;
+      { Preferences p; p.begin("pgr-aprs", false); p.putString("vol", String(S.volume)); p.end(); }
+      msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT; openMapMenu(3); break;
+    case MA_BRIGHT:
+      S.brightness = BRIGHT_LEVEL[(brightStep(S.brightness) + 1) % BRIGHT_STEPS];
+      { Preferences p; p.begin("pgr-aprs", false); p.putString("bright", String(S.brightness)); p.end(); }
+      tft.setBrightness(S.brightness); openMapMenu(4); break;
     case MA_HELP: helpOn = true; helpPage = 0; break;
     case MA_SETUP: startSetup(); drawSetup(); break;
     case MA_BEACON: if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); break;
