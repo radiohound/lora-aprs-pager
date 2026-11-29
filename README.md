@@ -85,6 +85,9 @@ placed over a demo map. The other screenshots are real.*
 - **A sound for a received message (new, not yet tried on a pager).** Played once for each new message, also with the screen off. Choose on
   the phone setup page: **robot chirps** (the default, made for this project), **"You've got packet!"** (a synthetic voice, spoken by
   espeak-ng), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
+- **It says when it cannot (new, not yet tried on a pager).** Asked by hand for something it cannot do (Power off with USB plugged in, a
+  beacon with no GPS fix or no call sign), it shows a box that says why and what to do, and a synthetic voice (espeak-ng) says "I'm afraid I
+  can't do that". The voice can be switched off on the phone setup page.
 - **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
@@ -266,7 +269,7 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 The parsers and engines are plain C++ and are tested on a PC:
 
     for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles vbase vterrain credits \
-             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds; do
+             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
 They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine

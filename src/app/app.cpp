@@ -10,6 +10,10 @@
 #include "../batterywarn.h"
 #include "speaker.h"
 #include "../msgsounds.h"
+#include "../refusal.h"
+extern const uint8_t refuseStart[] asm("_binary_src_voice_refuse_pcm_start");
+extern const uint8_t refuseEnd[] asm("_binary_src_voice_refuse_pcm_end");
+static const int SOUND_REFUSAL = 100;       // in msgSoundDue: the spoken refusal
 // "You've got packet!": 16 kHz 16 bit samples built into the firmware
 extern const uint8_t voiceStart[] asm("_binary_src_voice_packet_pcm_start");
 extern const uint8_t voiceEnd[] asm("_binary_src_voice_packet_pcm_end");
@@ -183,6 +187,8 @@ static bool txOnAir = false;                // we are transmitting now (the ante
 static int batBoxLevel = 0; static uint32_t batBoxUntil = 0;   // the low battery box over the screen
 static BatteryOff batOff;                   // the countdown to the switch-off
 static int msgSoundDue = 0;                 // a message sound waiting to be played (msgsounds.h)
+static int refusalOn = 0; static uint32_t refusalAt = 0;   // the box that says why something asked for cannot be done (refusal.h)
+static void refuse(int why);
 
 // Demo data for screenshots (test hook D<lat>,<lon>): simulated stations around a place, with obviously fake call signs.
 // The pager acts as if it were at that place and sends nothing at all until it is restarted.
@@ -744,8 +750,9 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
 
 // The low battery warning: a box in the middle of whatever is on the screen. For "empty" it counts down to the switch-off.
 static const uint32_t BAT_BOX_MS = 30000;
+static void drawRefusalBox(lgfx::LovyanGFX &D);
 static void drawBatBox(lgfx::LovyanGFX &D) {
-  if (!batBoxLevel) return;
+  if (!batBoxLevel) { drawRefusalBox(D); return; }        // a battery warning matters more
   uint32_t now = millis();
   if (!batOff.counting() && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
   const int w = 400, h = 96, x = (480 - w) / 2, y = (222 - h) / 2;
@@ -757,6 +764,19 @@ static void drawBatBox(lgfx::LovyanGFX &D) {
   if (batOff.counting()) snprintf(line, sizeof line, "Switching off in %d s", batOff.secondsLeft(now));
   else snprintf(line, sizeof line, batBoxLevel == 1 ? "Charge soon" : "Charge now");
   D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(240 - 6 * (int)strlen(line), y + 62); D.print(line);
+  D.setTextSize(1);
+}
+// Why something asked for cannot be done: a box over whatever is on the screen.
+static void drawRefusalBox(lgfx::LovyanGFX &D) {
+  if (!refusalOn) return;
+  if (millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; return; }
+  RefusalText t = refusalText(refusalOn);
+  const int w = 440, h = 112, x = (480 - w) / 2, y = (222 - h) / 2;
+  D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_CYAN); D.fillRect(x, y, w, h, TFT_BLACK);
+  D.setTextSize(3); D.setTextColor(TFT_CYAN); D.setCursor(240 - 9 * (int)strlen(t.title), y + 16); D.print(t.title);
+  D.setTextSize(2); D.setTextColor(TFT_WHITE);
+  D.setCursor(240 - 6 * (int)strlen(t.why), y + 56); D.print(t.why);
+  D.setCursor(240 - 6 * (int)strlen(t.todo), y + 82); D.print(t.todo);
   D.setTextSize(1);
 }
 static void render() {
@@ -1673,8 +1693,8 @@ static bool sendBeacon(bool automatic = false) {
   pstage(19);
   if (demoMode) { say("Demo mode: nothing is sent"); return false; }
   if (!radioOk) { say("No radio"); return false; }
-  if (strcmp(S.call, "N0CALL") == 0) { say("Set your call sign: press Enter"); haptic.play(H_ERROR); return false; }
-  if (!gps.fix.valid) { blogBeacon('N', 0); say("No GPS fix: no beacon"); haptic.play(H_ERROR); return false; }
+  if (strcmp(S.call, "N0CALL") == 0) { if (!automatic) refuse(REF_NO_CALL); else { say("Set your call sign: press Enter"); haptic.play(H_ERROR); } return false; }
+  if (!gps.fix.valid) { blogBeacon('N', 0); if (!automatic) refuse(REF_NO_FIX); else { say("No GPS fix: no beacon"); haptic.play(H_ERROR); } return false; }
   unsigned char f[200];
   size_t len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, S.comment);
   if (!len) { say("Beacon too long"); return false; }
@@ -1701,7 +1721,7 @@ static bool usbPresent() {                              // register 0B bits 7..5
   int st = (v >> 5) & 7; return st >= 1 && st <= 6;
 }
 static void powerOff() {
-  if (usbPresent()) { say("Unplug USB first, then power off"); haptic.play(H_ERROR); return; }
+  if (usbPresent()) { refuse(REF_POWER_USB); return; }
   autoBeacon = false;                                   // tidy up first: nothing on the air, messages saved
   if (M.changed) { msgSave(); M.changed = false; }
   if (radioOk) radio->sleep();
@@ -1720,11 +1740,17 @@ static void powerOff() {
 static BatteryWatch batWatch;
 // The sound for a received message (the setting "msgSound"). It is asked for here and played on the next pass of the loop, so the message
 // is on the screen first.
+static void refuse(int why) {
+  refusalOn = why; refusalAt = millis(); dirty = true; ui.dirty = true;
+  haptic.play(H_ERROR);
+  if (S.refuseVoice) msgSoundDue = SOUND_REFUSAL;           // played on the next pass, with the box already on the screen
+}
 static void msgSoundTick() {
   if (!msgSoundDue) return;
   int k = msgSoundDue; msgSoundDue = 0;
   if (getCpuFrequencyMhz() < 80) cpuSet(80);                // the sound clock needs it; screenTick lowers the speed again
-  if (k == MSND_VOICE) spkPlaySamples(xp, (const int16_t *)voiceStart, (size_t)(voiceEnd - voiceStart) / 2);
+  if (k == SOUND_REFUSAL) spkPlaySamples(xp, (const int16_t *)refuseStart, (size_t)(refuseEnd - refuseStart) / 2);
+  else if (k == MSND_VOICE) spkPlaySamples(xp, (const int16_t *)voiceStart, (size_t)(voiceEnd - voiceStart) / 2);
   else { std::vector<int16_t> s; if (makeMsgSound(k, SPK_PEAK, s)) spkPlaySamples(xp, s.data(), s.size()); }
   esp_task_wdt_reset();
 }
@@ -2014,6 +2040,7 @@ void loop() {
           else if (cmd[1] == '3') { for (const VmTimes *t : {&vmT, &vmWorstT}) Serial.printf("%s ms: total %u | opening files %u (%u) | reading card %u (%u reads, %u KB) | unpacking %u | terrain pictures %u (%u) | turning terrain %u | names %u | lines and the rest %u\n",
                                         t == &vmT ? "LAST" : "LONGEST", (unsigned)(t->total / 1000), (unsigned)(t->open / 1000), t->files, (unsigned)(t->read / 1000), t->reads, (unsigned)(t->kb / 1024), (unsigned)(t->unpack / 1000), (unsigned)(t->jpeg / 1000), t->pics, (unsigned)(t->relief / 1000), (unsigned)(t->names / 1000), (unsigned)(t->lines / 1000)); }
           else lastActivity = millis() - 3600000UL; }
+        else if (cmd[0] == 'E') { refuse(constrain(atoi(cmd + 1), 1, (int)REF_COUNT - 1)); }   // test: E1..E3 = show that refusal (nothing else happens)
         else if (cmd[0] == 'N') {   // test: N1..N4 = play that message sound now (not saved); N0 = print what has been played
           if (cmd[1] >= '1' && cmd[1] <= '4') msgSoundDue = cmd[1] - '0';
           Serial.printf("message sound setting %d (%s); sounds played %lu, failed %lu\n", S.msgSound, msgSoundName(S.msgSound), (unsigned long)spkPlays, (unsigned long)spkFails); }
@@ -2163,6 +2190,7 @@ void loop() {
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick(); batteryWatchTick();
+      if (refusalOn && millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; dirty = true; ui.dirty = true; }
       if (batBoxLevel && !batOff.counting() && (int32_t)(millis() - batBoxUntil) >= 0) { batBoxLevel = 0; dirty = true; if (ui.active()) ui.dirty = true; }
       uint32_t u = utcNow(); int mn = u ? (int)(u / 60) : -1;
       if (mn != lastMin || batPct != lastPct || batCharging != lastChg) { lastMin = mn; lastPct = batPct; lastChg = batCharging; if (ui.active()) ui.dirty = true; else dirty = true; }
@@ -2180,6 +2208,7 @@ void loop() {
   if (uint8_t e = keyFiltered()) {
     Serial.printf("key raw=%u %s char='%c' ui=%d\n", e & 0x7F, (e & 0x80) ? "down" : "up", keyLookup(e & 0x7F).ch ? keyLookup(e & 0x7F).ch : '?', (int)ui.scr);
     if (creditsOn) { if (e & 0x80) creditsClose(); }
+    else if (refusalOn && (e & 0x80)) { refusalOn = 0; dirty = true; ui.dirty = true; }   // any key closes the box
     else if (ui.active()) { ui.key(e & 0x7F, e & 0x80); if (!ui.active()) dirty = true; }
     else if (helpOn) { if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER || (e & 0x7F) == KEY_BACKSPACE) helpOn = false; else helpPage = (helpPage + 1) % 4; dirty = true; } }
     else if (mainMenu.on) {

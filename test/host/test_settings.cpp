@@ -5,7 +5,7 @@
 static int fails = 0;
 static void expect(bool c, const char *w) { if (!c) { fails++; printf("FAIL: %s\n", w); } }
 using M = std::map<std::string, std::string>;
-static M good() { return {{"call","k6atv-6"},{"path","wide1-1"},{"table","/"},{"sym","["},{"comment","T-LoRa Pager"},{"txdbm","20"},{"moving","60"},{"stationary","10"},{"movem","150"},{"auto","0"},{"haptic","1"},{"batsnd","1"},{"msgsnd","1"},{"bright","160"},{"tz","-8"},{"dst","1"},{"baticon","1"},{"dim","60"},{"off","300"},{"gpssl","1"},{"gpsmv","60"},{"gpsst","5"},{"gpsmo","0"},{"gpsbk","60"},{"rxd","0"},{"slow40","0"},{"gpsoff","0"},{"headup","0"},{"mapterr","0"},{"tedge","0"}}; }
+static M good() { return {{"call","k6atv-6"},{"path","wide1-1"},{"table","/"},{"sym","["},{"comment","T-LoRa Pager"},{"txdbm","20"},{"moving","60"},{"stationary","10"},{"movem","150"},{"auto","0"},{"haptic","1"},{"batsnd","1"},{"msgsnd","1"},{"refv","1"},{"bright","160"},{"tz","-8"},{"dst","1"},{"baticon","1"},{"dim","60"},{"off","300"},{"gpssl","1"},{"gpsmv","60"},{"gpsst","5"},{"gpsmo","0"},{"gpsbk","60"},{"rxd","0"},{"slow40","0"},{"gpsoff","0"},{"headup","0"},{"mapterr","0"},{"tedge","0"}}; }
 static bool parse(const M &m, PagerSettings &s, std::string &err) { return settingsParse([&](const char *k, std::string &v) { auto i = m.find(k); if (i == m.end()) return false; v = i->second; return true; }, s, err); }
 int main() {
   PagerSettings s; std::string err;
@@ -36,7 +36,7 @@ int main() {
       PagerSettings d2; expect(!d2.gpsMotion && d2.gpsBackstopMin == 60, "defaults: motion wake off, 60 min backstop"); }
     PagerSettings d; expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 5, "defaults: GPS sleeps, 60 s moving, 5 min still"); }
   { // a pager saved by the first release has none of the later settings: they must read as defaults and everything else must load
-    M old = good(); for (const char *k : {"tz", "dst", "baticon", "dim", "off", "gpssl", "gpsmv", "gpsst", "gpsmo", "gpsbk", "rxd", "slow40", "gpsoff", "headup", "mapterr", "tedge", "batsnd", "msgsnd"}) old.erase(k);
+    M old = good(); for (const char *k : {"tz", "dst", "baticon", "dim", "off", "gpssl", "gpsmv", "gpsst", "gpsmo", "gpsbk", "rxd", "slow40", "gpsoff", "headup", "mapterr", "tedge", "batsnd", "msgsnd", "refv"}) old.erase(k);
     PagerSettings t; std::string e;
     bool ok = settingsParse([&](const char *k, std::string &v) { auto i = old.find(k); if (i != old.end()) { v = i->second; return true; } return settingsLaterDefault(k, v); }, t, e);
     expect(ok && std::string(t.call) == "K6ATV-6" && t.gpsSleep && t.gpsMoveSec == 60 && t.gpsStillMin == 5 && t.offSec == 300 && t.dimSec == 60 && t.utcOffset == -8 && t.usDst && t.batIcon, "settings saved by an older version load with the defaults for the new ones");
@@ -63,6 +63,8 @@ int main() {
   { PagerSettings d10; expect(d10.msgSound == 1, "the robot chirps are the default message sound");
     M m10 = good(); m10["msgsnd"] = "4"; PagerSettings u10; std::string e10; expect(parse(m10, u10, e10) && u10.msgSound == 4 && settingsToJson(u10).find("\"msgsnd\":4,") != std::string::npos, "another can be chosen, and the JSON carries it");
     m10["msgsnd"] = "5"; expect(!parse(m10, u10, e10), "no sound number 5"); }
+  { PagerSettings d11; expect(d11.refuseVoice, "the spoken refusal is on by default");
+    M m11 = good(); m11["refv"] = "0"; PagerSettings u11; std::string e11; expect(parse(m11, u11, e11) && !u11.refuseVoice && settingsToJson(u11).find("\"refv\":0,") != std::string::npos, "it can be switched off, and the JSON carries it"); }
   { PagerSettings d6; expect(d6.moveMetres == 200, "moved distance defaults to 200 m");
     PagerSettings a1; a1.moveMetres = 150; settingsUpgradeMove(a1, false); expect(a1.moveMetres == 200, "an old saved 150 m becomes 200");
     PagerSettings a2; a2.moveMetres = 150; settingsUpgradeMove(a2, true); expect(a2.moveMetres == 150, "150 chosen since then is kept");
