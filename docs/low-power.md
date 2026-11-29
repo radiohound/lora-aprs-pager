@@ -61,7 +61,7 @@ pager's fuel gauge (rougher, about +/- 3 mA). Figures marked "pager" are the who
 
 | Part | Draws, or what changing it did | How known | What the firmware does |
 |---|---|---|---|
-| Whole pager asleep, radio receiving | 19.5 mA normal; 11.9 with GPS supply off; **10.9** with both power options | analyser | |
+| Whole pager asleep, radio receiving | 19.5 mA normal; 11.9 with GPS supply off; **10.9** with both power options (keyboard disconnected; connected, about 0.39 less) | analyser | |
 | Whole pager, screen on | about 96 mA bright, 71 dimmed (pager) | analyser, during start-up | dims, then switches off |
 | Processor awake, GPS asleep (pager) | 80 MHz 40.8, 40 MHz 31.3, 20 MHz 28.1 mA | analyser | light sleep when idle (saved about 22 mA, gauge); optional 40 MHz |
 | Wakes once a second | 0.14 mA | analyser | |
