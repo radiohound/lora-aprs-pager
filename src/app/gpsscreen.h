@@ -45,6 +45,7 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
   const int X = 228;
   D.setTextSize(2); D.setCursor(X, 2);
   if (gps.fix.valid) { D.setTextColor(TFT_GREEN, TFT_BLACK); D.print(gsvFixMode(satTable, now) == 3 ? "3D FIX" : gsvFixMode(satTable, now) == 2 ? "2D FIX" : "FIX"); }
+  else if (fixGate.held) { D.setTextColor(TFT_YELLOW, TFT_BLACK); D.print("CHECKING JUMP"); }
   else { uint32_t s = (now - gpsLostAt) / 1000; D.setTextColor(TFT_YELLOW, TFT_BLACK); D.printf("SEARCHING %lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60)); }
   D.setTextSize(1); D.setTextColor(0x8410, TFT_BLACK); D.setCursor(480 - 6 * 8 - 3, 3); D.print("G: close");
   D.setTextColor(TFT_WHITE, TFT_BLACK); D.setCursor(X, 21); D.printf("Satellites: %d in view, %d heard", sum.inView, sum.heard);

@@ -102,6 +102,12 @@ placed over a demo map. The other screenshots are real.*
   Tried on drives with one pager, with the screen kept on: it turned correctly and quickly enough. On an earlier heading-up drive 7.2 % of the
   GPS's messages arrived damaged; with a larger receive buffer (now in the firmware), a later drive of about 16 minutes had 0.15 % (29 of
   18,751). One drive each, and not under controlled conditions.
+- **Doubtful GPS positions are held back (new, not yet tried on a pager).** Indoors one afternoon the receiver reported positions 8 and 9 km
+  wrong, and two were beaconed within seconds of the fix returning. Now a jump further than could have been travelled since the last trusted
+  position is ignored (the map shows that one in grey, nothing is sent; the GPS screen says **CHECKING JUMP**) until the readings have agreed
+  for 30 s. And after losing the fix for more than 10 s, and at start-up, the map shows the new fix at once but a beacon waits until it has
+  been steady for 10 s. Switching the GPS off to save power does not count as losing it. A wrong position that is near, or stays put long
+  enough, still gets through. After a long real gap in which you travelled far (without the speed to explain it), expect the 30 s wait.
 - **Position chevron.** Once the GPS has shown a direction of travel, your position on the map is a red chevron (arrow head) pointing that way,
   with your call sign beside it: straight up on a heading-up map, along your course on a north-up one. It keeps the last direction while you stand
   still. **After a stop the GPS is checked against the gyro (new, not yet tried on a pager):** on one drive the arrow turned while waiting at a
@@ -281,7 +287,7 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 The parsers and engines are plain C++ and are tested on a PC:
 
     for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles vbase vterrain credits \
-             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels; do
+             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
 They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine

@@ -54,6 +54,7 @@ static void rxApply();
 #include <soc/gpio_sig_map.h>
 #include "chase.h"
 #include "headingup.h"
+#include "fixgate.h"
 #include "txbackoff.h"
 #include "repeater.h"
 #include "rsthist.h"
@@ -345,6 +346,8 @@ static bool sortByDistance = true;          // S key: nearest first, or most rec
 static char selCall[10] = "";               // selected station (kept by call sign so it survives re-sorting)
 static Chase chase;                          // what the map follows (me unless a station is chosen) and "keep screen on" (chase.h)
 static HeadingUp heading;                    // the direction of travel, for the heading-up map (headingup.h)
+static FixGate fixGate;                      // which GPS positions are believed (fixgate.h)
+static void gateFix();
 static const int LIST_W = 130;
 // The four views of the L key, named: shown as a pop-up when you switch.
 //   LIST+MAP      list of heard stations on the left, map on the right, station icons on the map
@@ -1373,6 +1376,7 @@ static void gpsBackup(bool gotFix) {
     // about 12 to 14 s after this point (suspected cause, not proven). So: close the port, hold both lines idle-high, reopen at wake-up.
     Serial1.end(); pinMode(PIN_GPS_RX, INPUT_PULLUP); pinMode(PIN_GPS_TX, OUTPUT); digitalWrite(PIN_GPS_TX, HIGH);
   }
+  fixGate.restarted(); myFix.restarted();                       // asleep on purpose: not a lost fix
   gpsSleeping = true; gpsWakeAt = millis() + gpsIntervalMs; plog('b', (int)(gpsIntervalMs / 1000), gpsAd.still);
 }
 static void gpsWake() {
@@ -1418,7 +1422,7 @@ static void gpsDuty() {                                     // called every pass
   if (gpsSleeping) { if ((int32_t)(now - gpsWakeAt) >= 0) gpsWake(); return; }
   bool fresh = gps.fix.valid && gps.fix.epoch != gpsEpochAtOn;        // a fix from this wake-up, not the one from before
   if (fresh && now - gpsOnAt > GPS_ON_MIN_MS) gpsBackup(true);
-  else if (now - gpsOnAt > gpsAwakeLimit(gpsEverFix, gpsMisses)) gpsBackup(false);
+  else if (now - gpsOnAt > gpsAwakeLimit(gpsEverFix, gpsMisses) && !(fixGate.held && now - gpsOnAt <= gpsAwakeLimit(gpsEverFix, gpsMisses) + 40000)) gpsBackup(false);   // a jump being checked gets time to finish
 }
 // What the screen being off switches off. The SD card's chip-select is floated too: driven high into an unpowered card it leaked about 14 mA.
 // The panel's sleep command saves about 13 mA.
@@ -1645,6 +1649,15 @@ static int scanChannelBounded() {
 
 // Reads what the GPS has sent: the position, the satellites for the GPS screen, the heading. Called from the main loop, and while a
 // transmission is on the air with the screen on.
+// Every position report passes here before anything uses it. A position that is not believed counts as no fix, and gps.fix keeps the last
+// one that was: the map, the beacons, distances and the saved position never see the other.
+static void gateFix() {
+  static double okLat = 0, okLon = 0; static bool okHave = false;
+  bool ok = fixGate.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, millis(), utcNow(), gps.fix.sats, gps.fix.hdop);
+  if (ok) { okLat = gps.fix.lat; okLon = gps.fix.lon; okHave = true; return; }
+  gps.fix.valid = false;
+  if (okHave) { gps.fix.lat = okLat; gps.fix.lon = okLon; }
+}
 static void gpsRead() {
   while (Serial1.available()) {
     lastGpsByte = millis(); gpsWinBytes++;
@@ -1655,6 +1668,7 @@ static void gpsRead() {
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
       if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true; } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
+    gateFix();
     if (gps.fix.valid) gpsEverFix = true;
     myFix.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis(), utcNow());
     // only redraw when my dot would move at least a pixel at this zoom, or the fix appeared/vanished
@@ -1740,6 +1754,7 @@ static bool sendBeacon(bool automatic = false) {
   if (!radioOk) { say("No radio"); return false; }
   if (strcmp(S.call, "N0CALL") == 0) { if (!automatic) refuse(REF_NO_CALL); else { say("Set your call sign: press Enter"); haptic.play(H_ERROR); } return false; }
   if (!gps.fix.valid) { blogBeacon('N', 0); if (!automatic) refuse(REF_NO_FIX); else { say("No GPS fix: no beacon"); haptic.play(H_ERROR); } return false; }
+  if (!fixGate.beaconOk()) { if (!automatic) { say("GPS not steady yet: try again shortly"); haptic.play(H_ERROR); } return false; }
   unsigned char f[200];
   size_t len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, S.comment);
   if (!len) { say("Beacon too long"); return false; }
@@ -2168,6 +2183,11 @@ void loop() {
             for (uint32_t i = myFix.logN > HOLD_LOG ? myFix.logN - HOLD_LOG : 0; i < myFix.logN; i++) { const FixLoss &L = myFix.log[i % HOLD_LOG]; LocalTime t = clockBreak(L.utc);
               if (L.afterTxMs >= 0) Serial.printf("  %02d:%02d:%02d UTC  with a transmission: no fix for about %.1f s (began %s)\n", t.hour, t.min, t.sec, L.ms / 1000.0, L.afterTxMs == 0 ? "while sending" : "just after sending");
               else Serial.printf("  %02d:%02d:%02d UTC  not near a transmission: no fix for about %.1f s\n", t.hour, t.min, t.sec, L.ms / 1000.0); }
+            Serial.printf("GPS position checks: %lu jumps held; beacons %s\n", (unsigned long)fixGate.jumps, fixGate.beaconOk() ? "allowed" : fixGate.held ? "waiting: checking a jump" : "waiting for a steady fix");
+            for (uint32_t i = fixGate.logN > FG_LOG_N ? fixGate.logN - FG_LOG_N : 0; i < fixGate.logN; i++) { const FgLog &L = fixGate.log[i % FG_LOG_N]; LocalTime t = clockBreak(L.utc);
+              Serial.printf("  %02d:%02d:%02d UTC  %-28s %2d sats  HDOP %4.1f  %6ld m away  %u s\n", t.hour, t.min, t.sec,
+                            L.what == FG_LOG_REGAIN ? "fix again after a long loss" : L.what == FG_LOG_STEADY ? "steady: beacons allowed" : L.what == FG_LOG_JUMP ? "JUMP held back" : L.what == FG_LOG_ACCEPT ? "jump believed after 30 s" : "held jump gone",
+                            L.sats, L.hdop10 / 10.0, (long)L.metres, L.secs); }
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
             Serial.printf("turn sensor: %s, %lu readings, turned %.0f, run %lu\n", gyroMissing ? "NOT AVAILABLE" : !gyroOn ? "off" : gyroTurnReady(gyroT, millis()) ? "on, ready" : "on, NO readings",
                           (unsigned long)gyroT.samples, gyroT.deg, (unsigned long)gyroT.run);
@@ -2365,7 +2385,7 @@ void loop() {
   if (gps.fix.valid && !firstFixNoted && !demoMode) { firstFixNoted = true; blogBeacon('F', 0); }
   if (!autoBeacon || gps.fix.valid) noFixNoted = false;
   else if (!noFixNoted && beacon.due(millis(), true, gps.fix.lat, gps.fix.lon)) { noFixNoted = true; blogBeacon('N', 1); }   // would be due if there were a fix
-  if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis()) && beacon.due(millis(), gps.fix.valid, gps.fix.lat, gps.fix.lon)) { if (!sendBeacon(true)) nextTry = millis() + 10000; }
+  if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis()) && beacon.due(millis(), gps.fix.valid && fixGate.beaconOk(), gps.fix.lat, gps.fix.lon)) { if (!sendBeacon(true)) nextTry = millis() + 10000; }
 
   pstage(10);
   // messages and acks waiting to go out
