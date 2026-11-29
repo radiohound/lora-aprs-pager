@@ -32,8 +32,10 @@ placed over a demo map. The other screenshots are real.*
   abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**
   or **Light**, and an optional **trail outline** (Menu, **Options**, or the phone page). Without terrain, contour lines are drawn.
   Without vector files the map stops at 14, as before. You can now cut the area you want, anywhere in the world, from a free public map of
-  OpenStreetMap (**new and not yet tried on a pager**; no terrain or contours). It is meant to work without raster tiles, at every zoom, with place names and
-  route numbers when zoomed out. How, and the file formats, are in
+  OpenStreetMap (no terrain or contours). It is drawn at every zoom where there is no raster tile, with place names and route numbers when
+  zoomed out. **New, tried only with the pager sitting still, on sample areas (demo mode); not road tested, and not tried on a card with no
+  raster folder at all.** In that test a first view took 0.6 to 1.6 s zoomed out, except one at zoom 8 that took 4.8 s; redraws took 0.2 to
+  0.3 s, and 0.7 s for a city at zoom 14. How, and the file formats, are in
   [docs/map-files.md](docs/map-files.md). Measured on one pager: a new view takes about 0.7 to 1.4 s, redrawing one already loaded about
   0.14 s in hills and 0.3 to 0.5 s in a dense city. Tried on a drive.
 - **Map credits.** At start-up a small window over the map scrolls through the `credits.txt` files that come with the maps. It closes once all of
@@ -78,18 +80,19 @@ placed over a demo map. The other screenshots are real.*
   10 minutes with one pager: the marker was much better to follow, the pager reported all 10 beacons sent while moving, and 9 of them showed up on
   aprs.fi (why one did not is not known). Losses around a transmission lasted about 1 to 3 seconds. The log also showed losses with no
   transmission of the pager's near them; their cause is not known.
-- **Low battery warnings (new, not yet tried on a pager).** A sound from the speaker, a buzz and a large box across the bottom of the screen (30 seconds; one given while the screen is off shows when you wake it) when the battery is low (20 %, or
+- **Low battery warnings (new).** A sound from the speaker, a buzz and a large box across the bottom of the screen (30 seconds; one given while the screen is off shows when you wake it) when the battery is low (20 %, or
   3.6 V) and again when very low (10 %, or 3.5 V), also with the screen off. At 3.3 V the pager gives a last warning with a countdown and 30 seconds later
   switches itself off; plugging in USB stops that. It switches off on voltage only, because the fuel gauge's percentage is not reliable yet. The
-  voltages are first choices, **not checked on this battery**. The sound can be switched off on the phone setup page.
-- **Notices you can read (new, not yet tried on a pager).** Passing notices ("Beacon sent", "Auto beacon ON" and the like) are a banner in
+  voltages are first choices, **not checked on this battery**: warnings, sounds and the switch-off were tried on one pager with made-up
+  readings (the `battest` build), not by running a battery down. The sound can be switched off on the phone setup page.
+- **Notices you can read (new).** Passing notices ("Beacon sent", "Auto beacon ON" and the like) are a banner in
   large letters across the bottom for 4 seconds (at the top on the GPS screen). Notices and the warning and message boxes sit at the bottom,
   so the top of a heading-up map, the way ahead, stays in view.
-- **A new message is hard to miss (new, not yet tried on a pager).** A large box shows who it is from and what it says, for 30 seconds or
+- **A new message is hard to miss (new; tried on one pager with a real message).** A large box shows who it is from and what it says, for 30 seconds or
   until a key (M opens the messages), and a sound is played once for each new message, also with the screen off. Choose on
   the phone setup page: **robot chirps** (the default, made for this project), **"You've got packet!"** (a synthetic voice, spoken by
   espeak-ng), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
-- **It says when it cannot (new, not yet tried on a pager).** Asked by hand for something it cannot do (Power off with USB plugged in, a
+- **It says when it cannot (new; the Power off case tried on one pager, the other two not yet).** Asked by hand for something it cannot do (Power off with USB plugged in, a
   beacon with no GPS fix or no call sign), it shows a box that says why and what to do, and a synthetic voice (espeak-ng) says "I'm afraid I
   can't do that". The voice can be switched off on the phone setup page.
 - **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
@@ -332,7 +335,10 @@ These pictures are **not** covered by this project's own licence:
   LICENSE-GRAPHICS), built into `src/emoji18.bin` by `tools/make_emoji.py`.
 
 Libraries: LovyanGFX (display), RadioLib (radio), and the Arduino-ESP32 core; see each project for its licence. Pin numbers and the board's
-start-up order were checked against LilyGO's LilyGoLib (MIT). The map tiles belong to whoever made them: credit them where they are shown.
+start-up order were checked against LilyGO's LilyGoLib (MIT). The sound chip's register values (`src/app/speaker.h`) follow `es8311.c` in
+LilyGoLib, from Espressif's esp_codec_dev (Apache-2.0, (c) 2023 Espressif Systems). The two spoken sounds (`src/voice_packet.pcm`,
+`src/voice_refuse.pcm`) were generated with the espeak-ng speech synthesiser, with pauses and lengths adjusted for one of them. The map tiles
+belong to whoever made them: credit them where they are shown.
 
 ## Prior art (searched 2026-11-22)
 

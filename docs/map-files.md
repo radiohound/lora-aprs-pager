@@ -9,12 +9,12 @@ The pager draws two kinds of map from a FAT32 card, which it only reads.
 
 There are two ways to get close-up maps:
 
-* **The public base map** (new; **not yet tried on a pager**): cut your own area, anywhere in the world, from the free Protomaps map of
+* **The public base map** (new; tried with the pager sitting still, not yet road tested): cut your own area, anywhere in the world, from the free Protomaps map of
   OpenStreetMap. See the next section. It has **no terrain and no contour lines**.
 * **Files of your own making**, in the layers described under "Format". The author's come from their own map-making pipeline, which is not
   published, and are not offered for download.
 
-**With the public base map a card needs no raster tiles** (new, **not yet tried on a pager**): it is drawn at every zoom, 6 to 17. Where it has no tile at a zoom from 6 to 14 (as at the
+**With the public base map a card needs no raster tiles** (new; **a card with no raster folder at all has not been tried yet**): it is drawn at every zoom, 6 to 17. Where it has no tile at a zoom from 6 to 14 (as at the
 edge of a downloaded area, where wider tiles reach further than close ones) the nearest wider one is drawn larger; where there is nothing
 to draw at all the screen says "No map here at this zoom". If the card
 also has raster tiles, they come first at zooms 6 to 14: the public map is drawn there only where there is no raster tile for the middle of
@@ -113,7 +113,7 @@ kinds are not shown. Which zoom each shows at and which wins where they crowd ar
 local roads without a name, mostly driveways, appear only at zoom 17).
 
 **terrain/** holds ordinary pictures: 256 px JPEG tiles of **grey** shaded relief. Where there is none for the zoom being drawn, the pager
-enlarges one from up to three zooms out (**new, not yet tried on a pager**), so a file that goes to zoom 14 also serves 15 to 17. Where files
+enlarges one from up to three zooms out (new; tried with the pager sitting still), so a file that goes to zoom 14 also serves 15 to 17. Where files
 overlap, a tile of the right zoom wins over an enlarged one, and of two the file that goes closest. Shading from 1 m lidar (the author's) stays
 sharp close in; from 10 m data a zoom 14 picture holds about all there is, looks good enlarged to 15, soft at 16 and blurred at 17. Pictures
 at zooms 10 to 14 are drawn under the public map when it is used zoomed out.
