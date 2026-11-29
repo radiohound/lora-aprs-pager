@@ -69,10 +69,13 @@ placed over a demo map. The other screenshots are real.*
   (tested walking, not yet driving). A beacon sent while
   the screen is off uses the last fix, so it can be a little old. See [Battery life](#battery-life). USB disables the sleep, so the serial
   port stays up.
-- **Short GPS losses when transmitting (new, not yet tried on a pager).** On this pager, transmitting weakens the GPS reception badly (the two
+- **Short GPS losses when transmitting (new).** On this pager, transmitting weakens the GPS reception badly (the two
   antennas are side by side; seen on one pager at 20 dBm). It does not happen every time, so nothing is estimated unless the receiver reports no fix. Then, so that your marker does
   not vanish, it moves on once a second at your last speed and direction, at most three times, and waits there for the fix (after 8 seconds it
-  turns **grey**, in the same place). To make this possible the pager now keeps reading the GPS and drawing while it sends with the screen on. A loss with no transmission just before it leaves a grey marker at your last real position. Beacons and the GPS icon use real fixes only. This does not improve the reception itself.
+  turns **grey**, in the same place). To make this possible the pager now keeps reading the GPS and drawing while it sends with the screen on. A loss with no transmission just before it leaves a grey marker at your last real position. Beacons and the GPS icon use real fixes only. This does not improve the reception itself. Tried on one drive of about
+  10 minutes with one pager: the marker was much better to follow, the pager reported all 10 beacons sent while moving, and 9 of them showed up on
+  aprs.fi (why one did not is not known). Losses around a transmission lasted about 1 to 3 seconds. The log also showed losses with no
+  transmission of the pager's near them; their cause is not known.
 - **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
