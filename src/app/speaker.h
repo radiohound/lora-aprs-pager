@@ -1,0 +1,63 @@
+// The speaker: an ES8311 sound chip (I2C 0x18, sound data over I2S) and an amplifier switched by the I/O expander. Everything is set up to
+// play one sound and is then put away again: the amplifier off, the sound chip suspended, the I2S pins left floating as they are when the
+// application never touches them (pulling them cost about 0.2 mA in the leak test). The call returns when the sound has been played.
+// The chip's register values follow es8311.c in LilyGO's LilyGoLib (from Espressif's esp_codec_dev, SPDX Apache-2.0, (c) 2023 Espressif
+// Systems), for playback only: 16 kHz, 16 bit, the processor supplying a 4.096 MHz master clock.
+#pragma once
+#include <Wire.h>
+#include <driver/i2s.h>
+#include "../tones.h"
+#include "../pins.h"
+
+static const int SPK_MCLK = 10, SPK_BCLK = 11, SPK_WS = 18, SPK_DOUT = 45, SPK_DIN = 17;   // LilyGO's pin map
+static const uint8_t SPK_VOLUME = 0xBF;                     // the sound chip's volume register: 0xBF = 0 dB, each step 0.5 dB
+static const int16_t SPK_PEAK = 12000;                      // how high the samples swing (32767 is the most)
+static uint32_t spkPlays = 0, spkFails = 0;
+
+static bool spkWrite(uint8_t reg, uint8_t v) { Wire.beginTransmission(ADDR_ES8311); Wire.write(reg); Wire.write(v); return Wire.endTransmission() == 0; }
+static int spkWriteAll(const uint8_t (*seq)[2], size_t n) { int bad = 0; for (size_t i = 0; i < n; i++) if (!spkWrite(seq[i][0], seq[i][1])) bad++; return bad; }
+static int spkCodecOn() {                                   // LilyGoLib's open, sample rate, start, volume, unmute. Returns the writes not answered.
+  static const uint8_t SEQ[][2] = {
+    {0x44, 0x08}, {0x44, 0x08}, {0x01, 0x30}, {0x02, 0x00}, {0x03, 0x10}, {0x16, 0x24}, {0x04, 0x10}, {0x05, 0x00}, {0x0B, 0x00}, {0x0C, 0x00},
+    {0x10, 0x1F}, {0x11, 0x7F}, {0x00, 0x80}, {0x01, 0x3F}, {0x06, 0x00}, {0x13, 0x10}, {0x1B, 0x0A}, {0x1C, 0x6A}, {0x44, 0x08},
+    {0x09, 0x0C}, {0x0A, 0x0C},                                                                          // 16 bit, I2S format
+    {0x02, 0x00}, {0x05, 0x00}, {0x03, 0x10}, {0x04, 0x20}, {0x07, 0x00}, {0x08, 0xFF}, {0x06, 0x03},    // 4.096 MHz to 16 kHz
+    {0x00, 0x80}, {0x01, 0x3F}, {0x09, 0x0C}, {0x0A, 0x4C}, {0x17, 0xBF}, {0x0E, 0x02}, {0x12, 0x00}, {0x14, 0x1A}, {0x0D, 0x01},   // start: playback only
+    {0x15, 0x40}, {0x37, 0x08}, {0x45, 0x00}, {0x32, SPK_VOLUME}, {0x31, 0x00}};
+  return spkWriteAll(SEQ, sizeof SEQ / sizeof SEQ[0]);
+}
+static int spkCodecOff() {                                  // LilyGoLib's es8311_suspend(), same registers in the same order
+  static const uint8_t SEQ[][2] = {{0x32, 0x00}, {0x17, 0x00}, {0x0E, 0xFF}, {0x12, 0x02}, {0x14, 0x00}, {0x0D, 0xFA}, {0x15, 0x00}, {0x02, 0x10},
+                                   {0x00, 0x00}, {0x00, 0x1F}, {0x01, 0x30}, {0x01, 0x00}, {0x45, 0x00}, {0x0D, 0xFC}, {0x02, 0x00}};
+  return spkWriteAll(SEQ, sizeof SEQ / sizeof SEQ[0]);
+}
+// Plays warning sound `kind` (tones.h). The processor must be at 80 MHz or more (the sound clock needs it). false = something did not answer.
+template <class Expander> static bool spkPlay(Expander &xp, int kind) {
+  int n = 0; const Tone *t = warningTones(kind, n); if (!n) return false;
+  i2s_config_t c = {};
+  c.mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_TX); c.sample_rate = TONE_RATE; c.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
+  c.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT; c.communication_format = I2S_COMM_FORMAT_STAND_I2S; c.dma_buf_count = 6; c.dma_buf_len = 256;
+  c.tx_desc_auto_clear = true; c.mclk_multiple = I2S_MCLK_MULTIPLE_256;
+  if (i2s_driver_install(I2S_NUM_0, &c, 0, nullptr) != ESP_OK) { spkFails++; return false; }
+  i2s_pin_config_t p = {}; p.mck_io_num = SPK_MCLK; p.bck_io_num = SPK_BCLK; p.ws_io_num = SPK_WS; p.data_out_num = SPK_DOUT; p.data_in_num = I2S_PIN_NO_CHANGE;
+  bool ok = i2s_set_pin(I2S_NUM_0, &p) == ESP_OK;
+  if (ok) {
+    delay(5);
+    ok = spkCodecOn() == 0;
+    xp.output(XP_AMP_EN, HIGH); delay(30);
+    static std::vector<int16_t> mono, both;
+    for (int i = -1; ok && i <= n; i++) {                       // a little silence before and after, so nothing is cut off
+      mono.clear(); const Tone quiet{0, 60}; makeTone((i < 0 || i == n) ? quiet : t[i], SPK_PEAK, mono);
+      both.clear(); for (int16_t s : mono) { both.push_back(s); both.push_back(s); }
+      size_t done = 0; ok = i2s_write(I2S_NUM_0, both.data(), both.size() * 2, &done, pdMS_TO_TICKS(2000)) == ESP_OK && done == both.size() * 2;
+    }
+    delay(120);                                                 // let the last of it out of the buffers
+    mono.clear(); mono.shrink_to_fit(); both.clear(); both.shrink_to_fit();
+  }
+  xp.output(XP_AMP_EN, LOW); xp.input(XP_AMP_EN);               // back as the application otherwise leaves it: pulled down by the board, off
+  spkCodecOff();
+  i2s_driver_uninstall(I2S_NUM_0);
+  for (int pin : {SPK_MCLK, SPK_BCLK, SPK_WS, SPK_DOUT, SPK_DIN}) pinMode(pin, INPUT);
+  if (ok) spkPlays++; else spkFails++;
+  return ok;
+}

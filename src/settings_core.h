@@ -19,6 +19,7 @@ struct PagerSettings {
   int moveMetres = 200;            // how far counts as "moved" (GPS drift on a still pager has reached about 170 m)
   bool autoAtBoot = false;         // start auto-beaconing at power-on
   bool haptic = true;
+  bool batSound = true;            // the speaker sounds when the battery gets low (off: vibration and the message only)
   int brightness = 160;
   int utcOffset = -8;              // hours from UTC for the clock on the screen (Pacific standard time)
   bool usDst = true;               // add one hour in US daylight saving time
@@ -90,7 +91,7 @@ inline bool settingsValidSymbol(char table, char code) {
 // field is missing the whole load fails and the pager silently falls back to factory settings (the call sign would be lost).
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "0"}, {"mapterr", "0"}, {"tedge", "0"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "0"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }
@@ -105,7 +106,7 @@ inline void settingsUpgradeMove(PagerSettings &s, bool savedSince200) { if (!sav
 inline void settingsUpgradePower(PagerSettings &s, bool savedSincePowerOn) { if (!savedSincePowerOn) { s.slow40 = true; s.gpsPowerOff = true; } }
 
 // Read all fields through get(name, value). Returns true and fills `out` only if EVERY field is valid; otherwise `err` says
-// which one is wrong and `out` is left untouched. Fields: call path table sym comment txdbm moving stationary movem auto haptic bright tz dst baticon dim off gpssl gpsmv gpsst gpsmo gpsbk rxd slow40 gpsoff headup mapterr tedge
+// which one is wrong and `out` is left untouched. Fields: call path table sym comment txdbm moving stationary movem auto haptic batsnd bright tz dst baticon dim off gpssl gpsmv gpsst gpsmo gpsbk rxd slow40 gpsoff headup mapterr tedge
 using SettingsGet = std::function<bool(const char *, std::string &)>;
 inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::string &err) {
   using namespace settings_detail;
@@ -138,6 +139,8 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
   n.autoAtBoot = b;
   if (!num("haptic", 0, 1, b, "Haptics: 0 or 1")) return false;
   n.haptic = b;
+  if (!num("batsnd", 0, 1, b, "Low battery sound: 0 or 1")) return false;
+  n.batSound = b;
   if (!num("bright", 10, 255, n.brightness, "Brightness: 10 to 255")) return false;
   if (!num("tz", -12, 14, n.utcOffset, "Time zone: -12 to 14 hours from UTC")) return false;
   if (!num("dst", 0, 1, b, "Daylight saving: 0 or 1")) return false;
@@ -178,8 +181,8 @@ inline std::string settingsToJson(const PagerSettings &s) {
   std::string cm = settingsJsonEscape(s.comment), pa = settingsJsonEscape(s.path);
   char t[3] = {s.table, 0, 0}; std::string tb = settingsJsonEscape(t); char y[2] = {s.sym, 0}; std::string sy = settingsJsonEscape(y);
   snprintf(b, sizeof b, "{\"call\":\"%s\",\"path\":\"%s\",\"table\":\"%s\",\"sym\":\"%s\",\"comment\":\"%s\",\"txdbm\":%d,\"moving\":%d,"
-           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d}",
+           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d}",
            s.call, pa.c_str(), tb.c_str(), sy.c_str(), cm.c_str(), s.txDbm, s.movingSec, s.stationaryMin, s.moveMetres,
-           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrainLight ? 1 : 0, s.trailEdge ? 1 : 0);
+           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrainLight ? 1 : 0, s.trailEdge ? 1 : 0);
   return b;
 }
