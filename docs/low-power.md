@@ -54,6 +54,44 @@ The "moving" figure is for driving with a beacon about every 68 s: about 19 mA o
 drive log) and about 5 mA for transmitting. The screen-on figures were read during start-up, depend on the brightness, and leave out beacons.
 Cold, battery age, weak GPS reception, messages and busy use all change these figures.
 
+## At a glance: each part, what it draws, and what we tried
+
+From the sections below, where the conditions are. "Analyser" = PPK2 power analyser, mostly with the keyboard disconnected; "gauge" = the
+pager's fuel gauge (rougher, about +/- 3 mA). Figures marked "pager" are the whole pager; the others are the difference one change made.
+
+| Part | Draws, or what changing it did | How known | What the firmware does |
+|---|---|---|---|
+| Whole pager asleep, radio receiving | 19.5 mA normal; 11.9 with GPS supply off; **10.9** with both power options | analyser | |
+| Whole pager, screen on | about 96 mA bright, 71 dimmed (pager) | analyser, during start-up | dims, then switches off |
+| Processor awake, GPS asleep (pager) | 80 MHz 40.8, 40 MHz 31.3, 20 MHz 28.1 mA | analyser | light sleep when idle (saved about 22 mA, gauge); optional 40 MHz |
+| Wakes once a second | 0.14 mA | analyser | |
+| Radio, receiving | **6.1 mA** | analyser | always receiving; listening in bursts is a setting, about 2 mA expected, not tested on air |
+| Radio, transmitting a beacon (pager) | about 130 to 150 mA for about 2.5 s | analyser | |
+| Radio supply cut | 18 mA **worse** while its lines were still driven | gauge | left powered |
+| GPS searching | about 10 to 11 mA for the GPS itself | analyser | searches on an adaptive schedule |
+| GPS backup mode instead of supply off | **7.7 mA more** | analyser | supply off between searches is an option |
+| GPS supply off but serial lines still driven | about 28 mA leak | gauge | lines released |
+| Display panel asleep (not only the backlight) | saves about 13 mA | gauge | panel sleeps |
+| SD card powered and idle | 0.4 mA | analyser | switched off with the screen |
+| SD card off but its lines still driven | chip-select high: about 14 mA; SCK and MOSI high: 16.4 mA | gauge; analyser | lines released; chip-select driven only to talk to the radio |
+| NFC chip powered | **20.2 mA more** | analyser | kept off |
+| Haptic driver left enabled | 0.47 mA | analyser | enabled only around a buzz |
+| Gyroscope on, readings collected (not used by the app) | **1.47 mA more** | analyser | off |
+| Motion sensor's tilt and movement detectors | about 0.07 mA | data sheet only | on for motion wake |
+| Motion chip without its firmware | 0.27 mA **more** than with it running | analyser | no change made |
+| Keyboard connected, against disconnected | about **0.39 mA less** (cause unknown) | analyser, gyroscope test build | |
+| Keyboard supply and light, speaker amplifier, backlight pin, header pin | within 0.11 mA (keyboard disconnected) | analyser | no change made |
+| Audio chip put to sleep; charger converter | no change (the converter was already off) | analyser | no change made |
+| Unused audio lines pulled low or high | no saving over how the app leaves them | analyser | left alone |
+| Display lines, shared MISO line, clock and NFC interrupt lines, unused serial pins, pulled | -0.02 to +0.08 mA | analyser | left alone |
+| NFC chip-select floating or low | no change | analyser | |
+| SD card pull-up supply and line states with the card off | no saving found (pull-up supply high: 0.87 mA more) | analyser | |
+| Clock chip's output off | not tested: it was already off | analyser | |
+| **Not traced** | **about 4.6 mA** of the 10.9; about 4.8 to 5 mA with radio asleep and GPS off (keyboard connected) | | see "Open questions" |
+
+Not measured at all: what drawing the close-up maps adds while the screen is on, and what brightness, transmit power or beacon interval
+change on their own.
+
 ## How to save energy
 
 ### If you use the pager
@@ -95,7 +133,7 @@ The order that mattered, biggest first:
 7. **Measure with the instantaneous gauge register, on battery, and log the time spent asleep.** If the processor is being woken half the
    time, no other saving will show.
 
-Small or no gain here (power analyser): the amplifier control, keyboard supply and light, and backlight pin (within 0.11 mA). **Keep NFC off**
+Small or no gain here (power analyser): the amplifier control, keyboard supply and light (keyboard disconnected), and backlight pin (within 0.11 mA). **Keep NFC off**
 (powering it added 20 mA). Disabling the haptic driver saved about 0.5 mA; the firmware now disables it between buzzes.
 
 **Processor speed** also counts while it is awake: 40 MHz instead of 80 saved about 9.5 mA (an option, off by default).
