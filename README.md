@@ -251,7 +251,7 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 
 The parsers and engines are plain C++ and are tested on a PC:
 
-    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles vbase credits \
+    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles vbase vterrain credits \
              buzzquiet chase hapticpower repeater rsthist txbackoff; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
@@ -269,7 +269,7 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/gsv.h`, `src/app/gpsscreen.h` | the satellite sentences (plain C++), and the GPS screen |
-| `src/vtiles.h`, `src/vrender.h`, `src/vbase.h`, `src/vwide.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
+| `src/vtiles.h`, `src/vrender.h`, `src/vbase.h`, `src/vwide.h`, `src/vterrain.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
 | `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp` |

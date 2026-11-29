@@ -12,13 +12,14 @@
 #include <esp32s3/rom/miniz.h>
 #include "../vrender.h"
 #include "../vfiles.h"
+#include "../vterrain.h"
 
 static const char *const VM_DIR = "/LoRa_Tracker/Vector";
 enum VmKind { VM_LAND, VM_ROADS, VM_TRAILS };
 struct VmFile { String path; File f; vt::PmTiles map; uint32_t used = 0; };
 static const size_t VM_OPEN = 4;                                        // at most this many vector files open (SD.begin allows 8 files)
 static std::vector<VmFile *> vmFiles;
-struct VmLand { String path; vt::Bounds b; };
+struct VmLand { String path; vt::Bounds b; uint8_t maxZoom; };
 static std::vector<VmLand> vmLands; static bool vmLandsRead = false;
 static std::vector<VmLand> vmBases; static bool vmBasesRead = false;
 static std::vector<String> vmAbsent;                                    // files already found not to be there
@@ -29,7 +30,7 @@ static uint32_t vmTick = 0, vmFails = 0, vmDrawMs = 0, vmDraws = 0, vmWorstMs = 
 // Terrain pictures, decoded (128 KB each, in PSRAM). They and the raster tiles are not kept at the same time: each side frees the other's.
 static std::vector<VmLand> vmTerrains; static bool vmTerrainsRead = false;
 struct VmPic { int z, x, y; bool light; lgfx::LGFX_Sprite *s; uint32_t used; };
-static std::vector<VmPic> vmPics; static const size_t VM_PICS = 18;                    // the turning picture can touch 16 tiles
+static std::vector<VmPic> vmPics; static const size_t VM_PICS = 22;                    // the turning picture can touch 16 tiles, plus the coarser ones being enlarged
 static std::vector<uint64_t> vmNoPic;                                                  // places known to have no terrain
 static uint32_t vmPicFails = 0, vmReliefMs = 0;
 static void vmPicsClear() { for (auto &p : vmPics) { p.s->deleteSprite(); delete p.s; } vmPics.clear(); }
@@ -116,7 +117,7 @@ static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &
     File e = d.openNextFile(); if (!e) break;
     String name = e.name(); uint8_t h[127];
     if (!e.isDirectory() && !name.startsWith(".") && name.endsWith(".pmtiles") && e.read(h, 127) == 127 && memcmp(h, "PMTiles", 7) == 0)
-      list.push_back({String(VM_DIR) + "/" + folder + "/" + name, vt::headerBounds(h)});
+      list.push_back({String(VM_DIR) + "/" + folder + "/" + name, vt::headerBounds(h), h[101]});
     e.close(); esp_task_wdt_reset();
   }
   d.close();
@@ -160,19 +161,29 @@ static void vmLighten(lgfx::LGFX_Sprite *s) {
   uint16_t *px = (uint16_t *)s->getBuffer();                                  // pixels are stored byte-swapped
   for (int i = 0; i < 256 * 256; i++) { uint16_t c = (uint16_t)((px[i] << 8) | (px[i] >> 8)); px[i] = lut[(c >> 5) & 63]; }
 }
-// One decoded terrain tile, from memory or the card. nullptr = no terrain there.
-static lgfx::LGFX_Sprite *vmPicture(int z, int x, int y, bool light) {
+// Room for one more terrain picture: the one used longest ago goes.
+static void vmPicRoom() {
+  if (vmPics.size() < VM_PICS) return;
+  size_t lru = 0; for (size_t i = 1; i < vmPics.size(); i++) if (vmPics[i].used < vmPics[lru].used) lru = i;
+  vmPics[lru].s->deleteSprite(); delete vmPics[lru].s; vmPics.erase(vmPics.begin() + lru);
+}
+// One decoded terrain tile of exactly this zoom (or one already made for it), from memory or the card. nullptr = no file has it. Where files
+// overlap, the one that goes closest (the most detailed) is asked first.
+static lgfx::LGFX_Sprite *vmExactPicture(int z, int x, int y, bool light) {
   for (auto &p : vmPics) if (p.z == z && p.x == x && p.y == y && p.light == light) { p.used = ++vmTick; return p.s; }
   uint64_t key = ((uint64_t)z << 48) | ((uint64_t)(uint32_t)x << 24) | (uint32_t)y;
   for (uint64_t k : vmNoPic) if (k == key) return nullptr;
   if (sdUnpowered) return nullptr;
-  vmReadCoverage("terrain", vmTerrains, vmTerrainsRead, 64);
+  if (!vmTerrainsRead) {
+    vmReadCoverage("terrain", vmTerrains, vmTerrainsRead, 64);
+    std::stable_sort(vmTerrains.begin(), vmTerrains.end(), [](const VmLand &a, const VmLand &b) { return a.maxZoom > b.maxZoom; });
+  }
   static std::vector<uint8_t> jpg;
   for (const VmLand &t : vmTerrains) {
     if (!t.b.overlapsTile(z, x, y)) continue;                                    // parks' boxes overlap: the first that has the tile wins
     VmFile *f = vmOpen(t.path);
     if (!f || !f->map.tile(z, x, y, jpg) || jpg.empty()) continue;
-    if (vmPics.size() >= VM_PICS) { size_t lru = 0; for (size_t i = 1; i < vmPics.size(); i++) if (vmPics[i].used < vmPics[lru].used) lru = i; vmPics[lru].s->deleteSprite(); delete vmPics[lru].s; vmPics.erase(vmPics.begin() + lru); }
+    vmPicRoom();
     lgfx::LGFX_Sprite *s = new lgfx::LGFX_Sprite(&tft); s->setPsram(true); s->setColorDepth(16);
     uint32_t u0 = micros(); vmT.pics++;
     if (!s->createSprite(256, 256) || !s->drawJpg(jpg.data(), jpg.size(), 0, 0)) { s->deleteSprite(); delete s; vmPicFails++; return nullptr; }
@@ -181,8 +192,25 @@ static lgfx::LGFX_Sprite *vmPicture(int z, int x, int y, bool light) {
     vmPics.push_back({z, x, y, light, s, ++vmTick});
     return s;
   }
-  if (vmNoPic.size() >= 64) vmNoPic.erase(vmNoPic.begin());
+  if (vmNoPic.size() >= 128) vmNoPic.erase(vmNoPic.begin());
   vmNoPic.push_back(key);
+  return nullptr;
+}
+// The terrain for one tile: its own picture, else the piece of a coarser one (up to three zooms out) enlarged. nullptr = no terrain there.
+static lgfx::LGFX_Sprite *vmPicture(int z, int x, int y, bool light) {
+  if (lgfx::LGFX_Sprite *s = vmExactPicture(z, x, y, light)) return s;
+  for (int up = 1; up <= vt::TERRAIN_MOST_UP && z - up >= 0; up++) {
+    lgfx::LGFX_Sprite *from = vmExactPicture(z - up, x >> up, y >> up, light);          // already lightened, if asked for
+    if (!from) continue;
+    lgfx::LGFX_Sprite *s = new lgfx::LGFX_Sprite(&tft); s->setPsram(true); s->setColorDepth(16);
+    if (!s->createSprite(256, 256)) { delete s; vmPicFails++; return nullptr; }
+    uint32_t u0 = micros();
+    vt::enlargeTerrain((const uint16_t *)from->getBuffer(), up, (uint32_t)x, (uint32_t)y, (uint16_t *)s->getBuffer());
+    vmT.jpeg += micros() - u0;                                          // before making room: that may drop the picture it came from
+    vmPicRoom();
+    vmPics.push_back({z, x, y, light, s, ++vmTick});
+    return s;
+  }
   return nullptr;
 }
 // The terrain under a view: tiles put together north-up in the app's turning picture (rotMap), then turned onto D as one. Where there is no

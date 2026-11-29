@@ -110,8 +110,11 @@ dense city views take the longest to draw.
 kinds are not shown. Which zoom each shows at and which wins where they crowd are in `src/vrender.h`; as are the road and trail rules (paved
 local roads without a name, mostly driveways, appear only at zoom 17).
 
-**terrain/** holds ordinary pictures: 256 px JPEG tiles (grey shaded relief works well) **at zooms 15, 16 and 17**; the pager does not enlarge
-lower zooms. The author's are shaded relief from 1 m lidar, which stays sharp at these zooms; coarser elevation data looks blurred.
+**terrain/** holds ordinary pictures: 256 px JPEG tiles of **grey** shaded relief. Where there is none for the zoom being drawn, the pager
+enlarges one from up to three zooms out (**new, not yet tried on a pager**), so a file that goes to zoom 14 also serves 15 to 17. Where files
+overlap, a tile of the right zoom wins over an enlarged one, and of two the file that goes closest. Shading from 1 m lidar (the author's) stays
+sharp close in; from 10 m data a zoom 14 picture holds about all there is, looks good enlarged to 15, soft at 16 and blurred at 17. Pictures
+at zooms 10 to 14 are drawn under the public map when it is used zoomed out.
 
 ## Credits and licences
 
