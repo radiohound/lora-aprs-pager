@@ -52,7 +52,7 @@ The main board is now almost free of the back of the case.
 
 * If you want to take the board out of the back cover, **unplug the battery's three-wire connector**. It is **behind the top of the board**.
 * Disconnect the **GPS antenna** cable and the **WiFi antenna** cable (small push-on connectors).
-* **Leave the LoRa antenna connected if you can.**
+* **Leave the LoRa antenna cable connected if you can.**
 
 ![The board lifted in the case](disassembly/IMG_7750.jpg)
 
