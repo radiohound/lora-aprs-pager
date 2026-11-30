@@ -158,6 +158,13 @@ inline size_t aprsBuildBeacon(unsigned char *out, size_t n, const char *call, co
   int k = snprintf((char *)out + 3, n - 3, "%s>%s%s%s:!%s%s", call, tocall, path && *path ? "," : "", path ? path : "", pos, comment ? comment : "");
   return (k > 0 && (size_t)k < n - 3) ? (size_t)k + 3 : 0;
 }
+// A status report, a packet of its own: "CALL>TOCALL,PATH:>text". Returns its length, 0 if there is no text or it does not fit.
+inline size_t aprsBuildStatus(unsigned char *out, size_t n, const char *call, const char *tocall, const char *path, const char *text) {
+  if (n < 4 || !text || !*text) return 0;
+  out[0] = 0x3C; out[1] = 0xFF; out[2] = 0x01;
+  int k = snprintf((char *)out + 3, n - 3, "%s>%s%s%s:>%s", call, tocall, path && *path ? "," : "", path ? path : "", text);
+  return (k > 0 && (size_t)k < n - 3) ? (size_t)k + 3 : 0;
+}
 
 // ---- How a packet reached us ----
 // From the frame text (after the 3C FF 01 header) "SRC>DST,HOP1,HOP2*:info": path = what follows the destination ("" if none), via = the LAST hop

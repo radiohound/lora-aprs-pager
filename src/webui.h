@@ -30,6 +30,9 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <label for="call">Call sign</label><input type="text" id="call" maxlength="9" autocapitalize="characters" autocomplete="off" spellcheck="false">
 <small>With an SSID, like W1AW-7. The pager will not transmit while this is N0CALL.</small>
 <label for="comment">Comment</label><input type="text" id="comment" maxlength="43" autocomplete="off"><small>Up to 43 characters, shown next to your position.</small>
+<label for="comev">Send the comment every ... beacons</label><input type="number" id="comev" min="1" max="100" inputmode="numeric"><small>1 sends it with every beacon. 5 sends it with the first, the 6th, the 11th and so on. The other beacons are shorter.</small>
+<label for="status">Status text</label><input type="text" id="status" maxlength="62" autocomplete="off"><small>Optional. Sent as an APRS status report, a packet of its own, so each one is one more transmission. Empty: none is sent.</small>
+<label for="stmin">Status at most every ... minutes</label><input type="number" id="stmin" min="10" max="1440" inputmode="numeric"><small>It follows a beacon, 20 seconds later; the first one after the pager has been on for 10 minutes. Without beacons none is sent.</small>
 <label for="path">Digipeater path</label><input type="text" id="path" maxlength="20" autocapitalize="characters" autocomplete="off" spellcheck="false"><small>Usually WIDE1-1.</small></div>
 
 <div class="card"><h2>Map symbol</h2>
@@ -96,11 +99,11 @@ function build(){const g=$('grid');g.innerHTML='';for(let n=0;n<94;n++){const c=
  e.onclick=()=>{code=c;if(T==0)tbl='/';else if(!/[0-9A-Z]/.test(tbl))tbl='\\';show()};g.appendChild(e)}}
 function ovInput(){const v=$('ov').value.toUpperCase();$('ov').value=v;tbl=/^[0-9A-Z]$/.test(v)?v:'\\';show()}
 fetch('settings.json').then(r=>r.json()).then(s=>{
- $('call').value=s.call;$('comment').value=s.comment;$('path').value=s.path;$('txdbm').value=s.txdbm;$('movem').value=s.movem;
+ $('call').value=s.call;$('comment').value=s.comment;$('comev').value=s.comev;$('status').value=s.status;$('stmin').value=s.stmin;$('path').value=s.path;$('txdbm').value=s.txdbm;$('movem').value=s.movem;
  $('moving').value=s.moving;$('stationary').value=s.stationary;$('auto').checked=!!s.auto;$('haptic').checked=!!s.haptic;$('batsnd').checked=!!s.batsnd;$('msgsnd').value=s.msgsnd;$('refv').checked=!!s.refv;$('vol').value=s.vol;$('bright').value=s.bright;$('tz').value=s.tz;$('dst').checked=!!s.dst;$('baticon').checked=!!s.baticon;$('dim').value=s.dim;$('off').value=s.off;$('gpssl').checked=!!s.gpssl;$('gpsmv').value=s.gpsmv;$('gpsst').value=s.gpsst;$('gpsmo').checked=!!s.gpsmo;$('rxd').checked=!!s.rxd;$('slow40').checked=!!s.slow40;$('gpsoff').checked=!!s.gpsoff;$('mapterr').value=s.mapterr;$('tedge').checked=!!s.tedge;$('headup').checked=!!s.headup;
  tbl=s.table;code=s.sym;T=tbl=='/'?0:1;$('ov').value=/^[0-9A-Z]$/.test(tbl)?tbl:'';tab(T)}).catch(()=>{$('msg').textContent='Could not load the settings';$('msg').className='err'});
 async function save(ev){ev.preventDefault();const m=$('msg');m.className='';m.textContent='Saving...';
- const p=new URLSearchParams({call:$('call').value,path:$('path').value,table:tbl,sym:code,comment:$('comment').value,txdbm:$('txdbm').value,
+ const p=new URLSearchParams({call:$('call').value,path:$('path').value,table:tbl,sym:code,comment:$('comment').value,comev:$('comev').value,status:$('status').value,stmin:$('stmin').value,txdbm:$('txdbm').value,
   moving:$('moving').value,stationary:$('stationary').value,movem:$('movem').value,auto:$('auto').checked?1:0,haptic:$('haptic').checked?1:0,batsnd:$('batsnd').checked?1:0,msgsnd:$('msgsnd').value,refv:$('refv').checked?1:0,vol:$('vol').value,bright:$('bright').value,tz:$('tz').value,dst:$('dst').checked?1:0,baticon:$('baticon').checked?1:0,dim:$('dim').value,off:$('off').value,gpssl:$('gpssl').checked?1:0,gpsmv:$('gpsmv').value,gpsst:$('gpsst').value,gpsmo:$('gpsmo').checked?1:0,rxd:$('rxd').checked?1:0,slow40:$('slow40').checked?1:0,gpsoff:$('gpsoff').checked?1:0,headup:$('headup').checked?1:0,mapterr:$('mapterr').value,tedge:$('tedge').checked?1:0});
  try{const r=await fetch('save',{method:'POST',body:p});const j=await r.json();m.textContent=j.ok?'Saved. The pager is using the new settings.':j.error;m.className=j.ok?'ok':'err'}
  catch(e){m.textContent='Could not reach the pager';m.className='err'}return false}

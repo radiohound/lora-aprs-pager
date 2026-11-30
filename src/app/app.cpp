@@ -39,6 +39,7 @@ static void rxApply();
 #include "keymap.h"
 #include "geo.h"
 #include "beacon.h"
+#include "beacontext.h"
 #include "settings_core.h"
 #include <Preferences.h>
 #include <WiFi.h>
@@ -109,6 +110,7 @@ static PagerSettings loadSettings();           // defined further down
 static bool autoBeacon = false;
 static bool demoMode = false;     // test hook D: simulated stations and position for screenshots; NOTHING is transmitted while it is on (RST ends it)
 static BeaconScheduler beacon;
+static CommentTurn commentTurn; static StatusSchedule statusPlan;   // which beacons carry the comment; when the status report goes
 static unsigned long txCount = 0;
 
 // ---- Stations heard (positions only for now) ----
@@ -1145,7 +1147,7 @@ static void sendScreenshot() {
 static void saveSettings(const PagerSettings &x) {
   Preferences p; p.begin("pgr-aprs", false);
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
-  p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment);
+  p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin));
   p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
   p.putString("refv", x.refuseVoice ? "1" : "0"); p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
@@ -1539,6 +1541,8 @@ static void handleSave() {
   bool ok = settingsParse([&](const char *k, std::string &v) { if (!web.hasArg(k)) return false; v = web.arg(k).c_str(); return true; }, n, err);
   if (!ok) { webReply(400, "application/json", String("{\"ok\":false,\"error\":\"") + settingsJsonEscape(err.c_str()).c_str() + "\"}"); return; }
   bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
+  if (strcmp(n.comment, S.comment) || n.commentEvery != S.commentEvery) commentTurn.restart();
+  if (strcmp(n.status, S.status) || strcmp(n.call, S.call)) statusPlan.restart();
   S = n; saveSettings(S); applySettings(); savedAt = millis();
   if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
   webReply(200, "application/json", "{\"ok\":true}");
@@ -1776,7 +1780,7 @@ static bool sendBeacon(bool automatic = false) {
   if (!gps.fix.valid) { blogBeacon('N', 0); if (!automatic) refuse(REF_NO_FIX); else { say("No GPS fix: no beacon"); haptic.play(H_ERROR); } return false; }
   if (!fixGate.beaconOk()) { if (!automatic) { say("GPS not steady yet: try again shortly"); haptic.play(H_ERROR); } return false; }
   unsigned char f[200];
-  size_t len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, S.comment);
+  size_t len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, commentTurn.withComment(S.commentEvery) ? S.comment : "");
   if (!len) { say("Beacon too long"); return false; }
   say("Sending beacon..."); if (!ui.active() && screenState != 2) render();   // never draw while the screen is off: the panel is asleep and its bus was just woken from light sleep
   double sentLat = gps.fix.lat, sentLon = gps.fix.lon;          // newer reports may be read while it is being sent
@@ -1785,8 +1789,21 @@ static bool sendBeacon(bool automatic = false) {
   if (r == 1) { say("Channel busy: beacon skipped"); return false; }
   if (r != 0) { say("TX failed"); if (!automatic || txBack.buzz()) haptic.play(H_ERROR); return false; }   // you asked: always buzz; on its own: once
   txCount++; beacon.sent(millis(), sentLat, sentLon); lastBeaconUtc = utcNow();
+  commentTurn.beaconSent(); statusPlan.beaconSent(millis(), S.status[0] != 0, (uint32_t)S.statusMin * 60000UL);
   pstage(25); haptic.play(H_MESSAGE); pstage(26); say("Beacon sent");
   return true;
+}
+
+// The status report, a packet of its own, a little after a beacon (see beacontext.h). It needs no position. Quiet: no box on the screen.
+static void sendStatus() {
+  if (demoMode || !radioOk || strcmp(S.call, "N0CALL") == 0) { statusPlan.cancel(); return; }
+  unsigned char f[200];
+  size_t len = aprsBuildStatus(f, sizeof f, S.call, TOCALL, S.path, S.status);
+  if (!len) { statusPlan.cancel(); return; }
+  int r = txFrame(f, len);
+  blogBeacon('S', r);
+  if (r == 0) statusPlan.sent(millis()); else statusPlan.notSent(millis());
+  Serial.printf("status %s (%u bytes)\n", r == 0 ? "sent" : (r == 1 ? "BUSY" : "FAILED"), (unsigned)len);
 }
 
 // ---- Power off: the charger chip (BQ25896, I2C 0x6B) can disconnect the battery ("ship mode": register 09, bit 5, BATFET_DIS), which cuts all power.
@@ -2412,6 +2429,7 @@ void loop() {
   if (!autoBeacon || gps.fix.valid) noFixNoted = false;
   else if (!noFixNoted && beacon.due(millis(), true, gps.fix.lat, gps.fix.lon)) { noFixNoted = true; blogBeacon('N', 1); }   // would be due if there were a fix
   if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis()) && beacon.due(millis(), gps.fix.valid && fixGate.beaconOk(), gps.fix.lat, gps.fix.lon)) { if (!sendBeacon(true)) nextTry = millis() + 10000; }
+  if (txBack.allowed(millis()) && statusPlan.ready(millis(), S.status[0] != 0)) sendStatus();
 
   pstage(10);
   // messages and acks waiting to go out
