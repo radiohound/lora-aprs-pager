@@ -2145,7 +2145,7 @@ void loop() {
             Serial.println("motion record end"); } }
         else if (cmd[0] == 'O') { S.terrain = cmd[1] >= '0' && cmd[1] <= '2' ? cmd[1] - '0' : 0; S.trailEdge = cmd[1] && cmd[2] == '1'; dirty = true; }   // test: O<terrain 0..2><outline>, not saved
         else if (cmd[0] == 'K') {   // test: K0 = idle long enough for the screen to go off, K1 = wake, K2 = forget the close-up map's files and tiles, T = print the last draw's times
-          if (cmd[1] == '1') screenTouch(); else if (cmd[1] == '2') { vmClose(); vmWorstMs = 0; vmWorstT = {}; }
+          if (cmd[1] == '1') screenTouch(); else if (cmd[1] == '2') { vmClose(true); vmWorstMs = 0; vmWorstT = {}; }
           else if (cmd[1] == '3') { for (const VmTimes *t : {&vmT, &vmWorstT}) Serial.printf("%s ms: total %u | opening files %u (%u) | reading card %u (%u reads, %u KB) | unpacking %u | terrain pictures %u (%u) | turning terrain %u | names %u | lines and the rest %u\n",
                                         t == &vmT ? "LAST" : "LONGEST", (unsigned)(t->total / 1000), (unsigned)(t->open / 1000), t->files, (unsigned)(t->read / 1000), t->reads, (unsigned)(t->kb / 1024), (unsigned)(t->unpack / 1000), (unsigned)(t->jpeg / 1000), t->pics, (unsigned)(t->relief / 1000), (unsigned)(t->names / 1000), (unsigned)(t->lines / 1000)); }
           else lastActivity = millis() - 3600000UL; }

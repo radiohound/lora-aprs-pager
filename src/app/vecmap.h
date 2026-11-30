@@ -59,14 +59,17 @@ static bool vmGunzip(const uint8_t *in, size_t n, std::vector<uint8_t> &out) {
   bool ok = st == TINFL_STATUS_DONE && outLen == size; if (!ok) vmFails++;
   return ok;
 }
-// Close every file and forget the tiles: before the card's power goes off, and so that a changed card is read afresh.
-static void vmClose() {
+// Close every file and forget the tiles: before the card's power goes off. The lists of which files cover what are kept across that (reading
+// them again took 2.6 s with the 108 files of a split map): a card is looked for at start-up only, so after changing it the pager is
+// restarted. forgetLists: read them afresh too (a test command).
+static void vmClose(bool forgetLists = false) {
   for (auto *f : vmFiles) { f->f.close(); delete f; }
   vmFiles.clear();
   for (auto *t : vmTiles) delete t;
   vmTiles.clear();
-  vmAbsent.clear(); vmLands.clear(); vmLandsRead = false; vmBases.clear(); vmBasesRead = false;
-  vmPicsClear(); vmNoPic.clear(); vmTerrains.clear(); vmTerrainsRead = false;
+  vmAbsent.clear();
+  vmPicsClear(); vmNoPic.clear();
+  if (forgetLists) { vmLands.clear(); vmLandsRead = false; vmBases.clear(); vmBasesRead = false; vmTerrains.clear(); vmTerrainsRead = false; }
 }
 // The file, opened if need be (the one used longest ago is closed to make room). nullptr = not on the card, or not a map file.
 static VmFile *vmOpen(const String &path) {
@@ -117,7 +120,7 @@ static bool vmUsesBase(int z, int x, int y) {
 }
 // What each land or terrain file covers (read once: a few bytes from each).
 static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most) {
-  if (done) return;
+  if (done || sdUnpowered) return;                       // with the card off nothing could be read: an empty list must not be remembered
   done = true;
   File d = SD.open(String(VM_DIR) + "/" + folder); if (!d) return;
   while (list.size() < most) {
