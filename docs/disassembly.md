@@ -1,16 +1,11 @@
 # Taking the T-LoRa Pager apart
 
-How the author took apart **one** LilyGO T-LoRa Pager. **Step 2, removing the screen, is difficult and not for everyone:** you can break the
+How the author took apart **one** LilyGO T-LoRa Pager. **Step 3, removing the screen, is difficult and not for everyone:** you can break the
 display. Yours may differ. You do this at your own risk. Reassembly is not covered here.
 
 You do not need to open the pager to use this firmware.
 
 **Before you start:** unplug USB and switch the pager off.
-
-![All the parts laid out](disassembly/IMG_7749.jpg)
-
-*What you end up with, among other things: the front face with the key pad (bottom left), the keyboard board, the plastic guard (bottom right),
-and the main board with the screen, still in the back of the case.*
 
 ## 1. Open the case
 
@@ -18,10 +13,19 @@ and the main board with the screen, still in the back of the case.*
 2. Remove the **two screws holding the antennas on**.
 3. **Pry lightly near the USB connector** until the front face comes off.
 
-## 2. Lift the screen (the difficult part)
+<!-- PHOTO IMG_7773: first photo -->
 
-The plastic guard is held by **four screws: two under the keyboard and two under the screen.** The screen is held down to the guard with **very
-strong double-sided tape**, over its two screws.
+## 2. Remove the keyboard
+
+The plastic guard is held by **four screws: two under the keyboard and two under the screen.**
+
+Lift off the **keyboard board**. This uncovers **two** of the guard's screws.
+
+<!-- PHOTO IMG_7771: removing the keyboard -->
+
+## 3. Loosen the screen (the difficult part), then remove the guard
+
+The screen is held down to the plastic guard with **very strong double-sided tape**, over the guard's other two screws.
 
 * What worked, eventually: **prying gently and sliding a small craft knife (X-Acto) under the screen to cut the tape**.
 * Even then the author had to **force the display much more than was comfortable** to get it loose.
@@ -32,12 +36,8 @@ strong double-sided tape**, over its two screws.
 more screws underneath**. The keyboard board is already off here. The white connector at the lower left, with the red and black wires, is the
 **speaker**. The wide orange ribbon still joins the screen to the board.*
 
-## 3. Remove the keyboard and the plastic guard
-
-1. Lift off the **keyboard board**. This uncovers **two** of the guard's screws.
-2. Remove those two, and the **two that were under the screen**.
-3. The **plastic guard** comes off. At least that was so on the pager the author took apart. The two strips of tape that held the screen are on
-   the guard.
+With the screen loose, remove all **four screws**. The **plastic guard** then comes off. At least that was so on the pager the author took apart.
+The two strips of tape that held the screen are on the guard.
 
 ## 4. Free the main board
 
@@ -58,6 +58,13 @@ white connector on the left, with the red and black wires, is the **speaker**. T
 
 *The back of the case with the board out: the battery and its three-wire connector, the GPS antenna (the small square patch, bottom left) and
 the antenna cables.*
+
+## The parts laid out
+
+![All the parts laid out](disassembly/IMG_7749.jpg)
+
+*What you end up with, among other things: the front face with the key pad (bottom left), the keyboard board, the plastic guard (bottom right),
+and the main board with the screen, still in the back of the case.*
 
 ## The main board, up close
 
