@@ -7,7 +7,7 @@ the top (heading-up), and a GPS screen shows the satellites in the sky and their
 
 > **[Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it: [Build and flash](#build-and-flash))
 > **· [Make your map in the browser](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
-> **· [Watch it driving](docs/video/heading-up-drive.mp4)** (43 seconds)
+> **· [Watch it driving](https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4)** (43 seconds)
 
 > **Status: an alpha, working and in active development.** It has been tried by its author on their own T-LoRa Pagers (**433 MHz, SX1262
 > version**), mostly on one. Offline maps, heard stations, beaconing, two-way messaging and low-power operation with the screen off are among
@@ -113,7 +113,7 @@ placed over a demo map.*
   can't do that". The voice can be switched off on the phone setup page.
 - **Video:** the heading-up map on a drive (43 seconds, no sound). Click the picture.
 
-  <a href="docs/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
+  <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
 - **Comment and status (new; not yet tried on the air; not in the v0.1.0-alpha.3 release).** On the phone setup page: **send the comment every N
   beacons** (the first beacon has it, then every Nth; 1, the default, is every beacon), which makes the others shorter; and an optional **status
