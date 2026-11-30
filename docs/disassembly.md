@@ -13,7 +13,9 @@ You do not need to open the pager to use this firmware.
 2. Remove the **two screws holding the antennas on**.
 3. **Pry lightly near the USB connector** until the front face comes off.
 
-<!-- PHOTO IMG_7773: first photo -->
+![The front face off](disassembly/IMG_7773.jpg)
+
+*The front face off: the screen, and below it the keyboard board still in place.*
 
 ## 2. Remove the keyboard
 
@@ -21,7 +23,10 @@ The plastic guard is held by **four screws: two under the keyboard and two under
 
 Lift off the **keyboard board**. This uncovers **two** of the guard's screws.
 
-<!-- PHOTO IMG_7771: removing the keyboard -->
+![The keyboard board removed](disassembly/IMG_7771.jpg)
+
+*The keyboard board lifted off, showing the plastic guard under it, with several red tape pads. One of the guard's screws is in view on the
+right. The other is not to be seen here: comparing with the next photo, it appears to be under the lower left red pad.*
 
 ## 3. Loosen the screen (the difficult part), then remove the guard
 
