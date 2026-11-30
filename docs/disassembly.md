@@ -20,27 +20,30 @@ and the main board with the screen, still in the back of the case.*
 
 ## 2. Lift the screen (the difficult part)
 
-The screen is held down with **very strong double-sided tape** to the plastic guard, and the screen covers the **two screws you need to remove
-the guard**.
+The plastic guard is held by **four screws: two under the keyboard and two under the screen.** The screen is held down to the guard with **very
+strong double-sided tape**, over its two screws.
 
 * What worked, eventually: **prying gently and sliding a small craft knife (X-Acto) under the screen to cut the tape**.
 * Even then the author had to **force the display much more than was comfortable** to get it loose.
 
 ![Screen folded out of the way, the plastic guard still in place](disassembly/IMG_7761.jpg)
 
-*The screen lifted and folded to the left (tape residue on its back). The plastic guard under it is still screwed down. The thin orange ribbon
-cable still joins the screen to the board.*
+*The screen lifted and folded to the left (tape residue on its back), with the keyboard board already off. The plastic guard is still in place:
+the two upper screw positions were under the screen, the two lower ones under the keyboard. The wide orange ribbon still joins the screen to
+the board.*
 
 ## 3. Remove the keyboard and the plastic guard
 
-With the screws out, you can then remove the **keyboard board** and the **plastic guard**. At least that was so on the pager the author took
-apart. The two strips of tape that held the screen are on the guard.
+1. Lift off the **keyboard board**. This uncovers **two** of the guard's screws.
+2. Remove those two, and the **two that were under the screen**.
+3. The **plastic guard** comes off. At least that was so on the pager the author took apart. The two strips of tape that held the screen are on
+   the guard.
 
 ## 4. Free the main board
 
 The main board is now almost free of the back of the case.
 
-* The **battery connector is behind the top of the board**; unplug it.
+* If you want to take the board out of the back cover, **unplug the battery's three-wire connector**. It is **behind the top of the board**.
 * Disconnect the **GPS antenna** cable and the **WiFi antenna** cable (small push-on connectors).
 * **Leave the LoRa antenna connected if you can.**
 
@@ -54,6 +57,8 @@ The main board is now almost free of the back of the case.
 the antenna cables.*
 
 ## The main board, up close
+
+Extra pictures of the board, for those who would like to see it without opening their own pager. Click one for the larger picture.
 
 | | |
 |---|---|
