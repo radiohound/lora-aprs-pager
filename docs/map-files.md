@@ -23,7 +23,7 @@ the screen. With files of your own making and no public base map, a card still n
 
 ## The public base map
 
-**It needs firmware newer than the download release v0.1.0-alpha.2**, which cannot show these maps.
+**It needs release v0.1.0-alpha.3 or later.** v0.1.0-alpha.2 and older cannot show these maps.
 
 ### The easy way: the map page
 

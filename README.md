@@ -37,7 +37,7 @@ placed over a demo map.*
   1.4 s, redrawing one already loaded about 0.14 s in hills and 0.3 to 0.5 s in a dense city. Tried on a drive.
 - **Public maps for anywhere (new).** A free public map of OpenStreetMap (no terrain or contours). For the **United States and Europe**, the
   **[map page](https://radiohound.github.io/lora-aprs-pager/)** puts the area you draw on your SD card (Chrome or Edge on a computer; tried on a
-  Mac); elsewhere you cut it with typed commands. It needs firmware newer than the v0.1.0-alpha.2 release. It is
+  Mac); elsewhere you cut it with typed commands. It needs release v0.1.0-alpha.3 or later. It is
   drawn at every zoom where there is no raster tile, with place names and route numbers when zoomed out. Tried parked on sample areas (demo
   mode), then on one short drive with a card with no raster folder, which went well overall (one pager, one area; no restarts or map read
   errors, the slowest map draw 1.45 s). In the parked sample-area test a first view took 0.6 to 1.6 s zoomed out, except one at zoom 8 that
@@ -318,9 +318,9 @@ press RST alone to start the new firmware.
 **Flashing a release file instead of building** (see the Releases page). Put the pager in download mode first, then, with `esptool` installed:
 
     # first install (or to start clean): the complete image. This ERASES the saved settings (call sign and so on)
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.2-tlora-pager-sx1262.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.3-tlora-pager-sx1262.bin
     # update an already installed pager and keep its settings: only the application
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.2-tlora-pager-sx1262-app-only.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.3-tlora-pager-sx1262-app-only.bin
 
 First start: press Enter, join the pager's hotspot from your phone (scan the QR code), open `http://192.168.4.1` and save your call sign.
 Until then the pager listens and shows the map but will not transmit.
@@ -390,20 +390,9 @@ there is no easy map downloader yet, and no terrain for the public base map.
 
 ## Releases
 
-> **The latest release is far behind the code here.** It was made on 2026-11-23, and much of what this page describes is not in it. To get
-> these, build from source:
->
-> - **Maps:** close-up vector maps with terrain, free public maps for anywhere in the world, the heading-up map, the GPS screen, and running
->   without a card or without maps.
-> - **GPS:** the checks on doubtful positions, the gyro check on the direction arrow, keeping my marker through the dropouts that sending
->   causes, and restarting a stuck receiver.
-> - **Alerts:** low battery warnings, sounds and a large box for a new message, spoken refusals, larger notices, and speaker volume.
-> - **Power and fixes:** further savings with the screen off (the figures under [Battery life](#battery-life) are not the release's), and fixes
->   made since, among them for restarts in sleep, the radio with the SD card switched off, GPS wake-ups and message acknowledgements.
-> - **And others,** such as the status icons, following a station, keeping the screen on, the list of repeaters, the restart history and the
->   motion wake.
-
-The latest release is **v0.1.0-alpha.2** (about 24 mA with the screen off instead of about 65 mA; the first was v0.1.0-alpha.1). Both are testing releases, meant for people who are comfortable building firmware and who hold an amateur radio licence.
+The latest release is **v0.1.0-alpha.3**: close-up and public maps, the heading-up map, the GPS screen and position checks, alerts and sounds, and
+further power savings (earlier ones: alpha.2 and alpha.1). All are testing releases, meant for people who are comfortable flashing firmware and
+who hold an amateur radio licence. The source here may be newer than the release.
 Bug reports are welcome. Not done yet is listed above; changing to the registered tocall once it is listed (the pager currently transmits as the
 experimental `APZPGR`, see `docs/tocall-request.md`) is one of the first things to do.
 
