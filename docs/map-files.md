@@ -9,8 +9,9 @@ The pager draws two kinds of map from a FAT32 card, which it only reads.
 
 There are two ways to get close-up maps:
 
-* **The public base map** (new; tried parked and on one short drive): cut your own area, anywhere in the world, from the free Protomaps map of
-  OpenStreetMap. See the next section. It has **no terrain and no contour lines**.
+* **The public base map** (new): a free map of OpenStreetMap, in Protomaps' layout. For the United States and Europe the
+  **[map page](https://radiohound.github.io/lora-aprs-pager/)** puts your area on the card; for anywhere in the world you can cut it with typed
+  commands. See the next section. It has **no terrain and no contour lines**.
 * **Files of your own making**, in the layers described under "Format". The author's come from their own map-making pipeline, which is not
   published, and are not offered for download.
 
@@ -21,6 +22,30 @@ also has raster tiles, they come first at zooms 6 to 14: the public map is drawn
 the screen. With files of your own making and no public base map, a card still needs raster tiles for zooms up to 14.
 
 ## The public base map
+
+**It needs firmware newer than the download release v0.1.0-alpha.2**, which cannot show these maps.
+
+### The easy way: the map page
+
+**[radiohound.github.io/lora-aprs-pager](https://radiohound.github.io/lora-aprs-pager/)** makes the map for the **United States (including
+Alaska and Hawaii) and Europe**, from the author's copies. Nothing to install.
+
+1. Format the card **FAT32** if it is not already. The page never formats or erases a card.
+2. Move and zoom to your area, **draw a shape** around it, or press **Western US**, **Eastern US** or **Europe** for a whole one.
+3. The page says how large it will be. Large areas are cut into pieces for you ([why](#large-areas-split-them-into-pieces)).
+4. Press **Save to SD card** and choose **the card itself**, not a folder on it. The maps go in `LoRa_Tracker/Vector/base/` and the credits in
+   `LoRa_Tracker/Vector/credits.txt` (added to what is there). It asks before it replaces a file.
+5. When it says **Saved**, eject the card safely, put it in the pager and switch the pager off and on.
+
+**Saving straight to a card needs Chrome or Edge on a computer.** Other browsers can download an area small enough to be one file (about
+500 MB at most), which you then copy into those folders yourself. If a large save is interrupted, save again **with the same area and name**:
+pieces already on the card are kept. The page remembers your last area in that browser.
+
+**How far it has been tried:** on a Mac with Chrome, a 108 MB area was saved to a real card, every tile matched the source, and the pager showed
+it at zooms 10, 14 and 16. Saving in **several pieces** (the whole western United States, 7 pieces) has been run only into the browser's own test
+storage, not a real card. **Windows, Edge and phones have not been tried.**
+
+### By hand: typed commands, for anywhere in the world
 
 You need the `pmtiles` program (one file, from [its releases page](https://github.com/protomaps/go-pmtiles/releases)) and Python 3.
 
@@ -75,6 +100,8 @@ An area outside what the source covers gives a file with nothing in it. Protomap
 
 ## Large areas: split them into pieces
 
+**[The map page](#the-easy-way-the-map-page) does this by itself**: the rest of this section is only needed when cutting by hand.
+
 For a state or two, the steps above are enough. For something as large as the eastern United States or Europe, **cut it into pieces** with
 `tools/shard_map.py`. A FAT32 card cannot hold a file of 4 GB or more, and large files are also **slow** on the pager. On one pager and one
 card, with the same part of northern Europe:
@@ -115,6 +142,9 @@ What the author made from their own copies, at about 500 MB:
 | Europe | 79 | 24.3 GB |
 | Alaska, Hawaii (small enough as they are) | 1 + 1 | 0.4 GB |
 | **All of it** | **108** | **about 32 GB** (use a 64 GB card or larger, formatted FAT32) |
+
+The map page cuts a little differently: it planned 7 pieces for the western United States, 20 for the eastern and **92** for Europe. With Alaska
+and Hawaii that would be 121 of the 128 files (they have not all been put on one card that way).
 
 Cutting took about 15 minutes from a fast external disk; copying to a card in a USB reader took about 19 minutes, and checking the copies about
 as long again.
