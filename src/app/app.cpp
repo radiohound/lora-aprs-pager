@@ -29,6 +29,8 @@ static void rxApply();
 #include "pins.h"
 #include "xl9555.h"
 #include "display.h"
+#include "board.h"
+#include "board_chips.h"
 #include "haptic.h"
 #include <RadioLib.h>
 #include "aprs.h"
@@ -51,8 +53,6 @@ static void rxApply();
 #include "clock.h"
 #include "ubx.h"
 #include "ui_icons.h"
-#include <soc/gpio_struct.h>
-#include <soc/gpio_sig_map.h>
 #include "chase.h"
 #include "headingup.h"
 #include "fixgate.h"
@@ -75,29 +75,6 @@ static bool fbOk = false;
 // ---- LoRa APRS receive (433.775 MHz, SF12, BW125, CR4/5, private sync 0x12). It also transmits beacons and messages once a call sign is saved. ----
 static SX1262 *radio = nullptr;
 static TxBackoff txBack;                             // radio failures in a row: automatic sends wait longer, one buzz
-// The SD card shares the SPI bus with the radio. With the card's power off and its chip-select (CS) not driven high, the radio stops working
-// (shown by serial command PX: floating, pulled up or low all fail; high works). Driving CS high all the time costs about 14 mA (it leaks into
-// the unpowered card), so it is driven only while the radio is being talked to, and floats the rest of the time.
-static bool sdUnpowered = false;
-// The pause after driving CS high matters: with none the radio failed. In the PX test 0, 20 and 100 us failed; 500 us, 2 ms and 10 ms passed
-// every check and reset (one pager, indoors). 2 ms leaves a margin.
-static const uint32_t SD_SETTLE_US = 2000;
-static uint32_t sdSettleUs = SD_SETTLE_US;           // PX tries other values and puts this one back
-static bool sdParkLines = false;                    // test only (PX): also hold SCK and MOSI low between radio exchanges
-static uint32_t busSaved[2];                        // their pin routing, put back before each exchange
-static void busPark(bool park) {
-  const int pins[2] = {PIN_SCK, PIN_MOSI};
-  for (int i = 0; i < 2; i++) {
-    if (park) { busSaved[i] = GPIO.func_out_sel_cfg[pins[i]].val; ::pinMode(pins[i], OUTPUT); ::digitalWrite(pins[i], LOW); GPIO.func_out_sel_cfg[pins[i]].func_sel = SIG_GPIO_OUT_IDX; }
-    else GPIO.func_out_sel_cfg[pins[i]].val = busSaved[i];
-  }
-}
-class RadioBusHal : public ArduinoHal {
-public:
-  explicit RadioBusHal(SPIClass &spi) : ArduinoHal(spi) {}
-  void spiBeginTransaction() override { if (sdParkLines) busPark(false); if (sdUnpowered) { ::pinMode(PIN_SD_CS, OUTPUT); ::digitalWrite(PIN_SD_CS, HIGH); if (sdSettleUs) delayMicroseconds(sdSettleUs); } ArduinoHal::spiBeginTransaction(); }
-  void spiEndTransaction() override { ArduinoHal::spiEndTransaction(); if (sdUnpowered) ::pinMode(PIN_SD_CS, INPUT); if (sdParkLines) busPark(true); }
-};
 static volatile bool rxFlag = false;
 static void IRAM_ATTR onRx() { rxFlag = true; }
 static bool radioOk = false;
@@ -242,37 +219,20 @@ static void mailBox(const char *from, const std::string &text) { strncpy(mailFro
 static uint32_t clkEpoch = 0, clkAt = 0, clkGpsSeen = 0, rtcWrittenAt = 0; static bool rtcWritten = false;
 static int batPct = -1, batMv = 0; static bool batCharging = false;
 static uint32_t batReads = 0;                              // counts the battery readings, for the low battery watch
-static int i2cRead(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n) {
-  Wire.beginTransmission(addr); Wire.write(reg); if (Wire.endTransmission(false) != 0) return -1;
-  if (Wire.requestFrom(addr, n) != n) return -1;
-  for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
-  return 0;
-}
-static void rtcRead() {                                  // seconds, minutes, hours, days, weekday, months, years (BCD); bit 7 of seconds = the clock stopped
-  uint8_t r[7]; if (i2cRead(ADDR_PCF85063, 0x04, r, 7) != 0 || (r[0] & 0x80)) return;
-  int y = 2000 + clockFromBcd(r[6]), mo = clockFromBcd(r[5] & 0x1F), d = clockFromBcd(r[3] & 0x3F);
-  if (y < 2024 || mo < 1 || mo > 12 || d < 1 || d > 31) return;
-  clkEpoch = (uint32_t)(clockDays(y, mo, d) * 86400 + clockFromBcd(r[2] & 0x3F) * 3600 + clockFromBcd(r[1] & 0x7F) * 60 + clockFromBcd(r[0] & 0x7F)); clkAt = millis();
-}
-static void rtcWrite(uint32_t utc) {
-  LocalTime t = clockBreak(utc);
-  Wire.beginTransmission(ADDR_PCF85063); Wire.write(0x04);
-  Wire.write(clockToBcd(t.sec)); Wire.write(clockToBcd(t.min)); Wire.write(clockToBcd(t.hour)); Wire.write(clockToBcd(t.day));
-  Wire.write((uint8_t)t.wday); Wire.write(clockToBcd(t.month)); Wire.write(clockToBcd(t.year % 100)); Wire.endTransmission();
-}
+static void rtcRead() { uint32_t e; if (boardRtcRead(e)) { clkEpoch = e; clkAt = millis(); } }
 static uint32_t lastBeaconUtc = 0;                         // when we last transmitted a beacon (0 = none since power-on, or clock not set)
 static uint32_t utcNow() { return clkEpoch ? clkEpoch + (millis() - clkAt) / 1000 : 0; }
 static void clockTick() {                                // once a second: take new GPS time, save it to the RTC now and then, read the battery
   if (gps.fix.epoch && gps.fix.epoch != clkGpsSeen && gps.fix.epoch > 1700000000UL) {
     clkGpsSeen = gps.fix.epoch; clkEpoch = gps.fix.epoch; clkAt = millis();
-    if (!rtcWritten || millis() - rtcWrittenAt > 600000UL) { rtcWrite(clkEpoch); rtcWritten = true; rtcWrittenAt = millis(); }
+    if (!rtcWritten || millis() - rtcWrittenAt > 600000UL) { boardRtcWrite(clkEpoch); rtcWritten = true; rtcWrittenAt = millis(); }
   }
   static uint32_t batAt = 0;
   if (!batAt || millis() - batAt > 5000) {
-    batAt = millis(); uint8_t b[2];
-    if (i2cRead(ADDR_BQ27220, 0x2C, b, 2) == 0) { int p = b[0] | (b[1] << 8); batPct = p > 100 ? 100 : p; }
-    batMv = i2cRead(ADDR_BQ27220, 0x08, b, 2) == 0 ? (b[0] | (b[1] << 8)) : 0; batReads++;
-    uint8_t st; if (i2cRead(ADDR_BQ25896, 0x0B, &st, 1) == 0) { int cs = (st >> 3) & 3; batCharging = cs >= 1; }   // 1 = pre-charge, 2 = fast charge, 3 = charge done (still on USB: the bolt stays, as on a phone)
+    batAt = millis();
+    boardBatteryPercent(batPct);
+    batMv = boardBatteryMillivolts(); batReads++;
+    boardCharging(batCharging);
   }
 }
 // Battery shape for the top right corner: white outline, green fill for the charge (yellow below 30%, red below 15%), black for the empty part,
@@ -1040,9 +1000,9 @@ static void render() {
 
 // Reset the radio chip, set it up and start receiving.
 static bool radioSetup() {
-  digitalWrite(PIN_LORA_RST, LOW); delay(10); digitalWrite(PIN_LORA_RST, HIGH); delay(50);
-  if (radio->begin(433.775, LORA_BW_KHZ, LORA_SF, 5, 0x12, 10, 8, 3.0) != RADIOLIB_ERR_NONE) return false;
-  radio->setDio2AsRfSwitch(true); radio->setCurrentLimit(140.0); radio->setOutputPower(S.txDbm);
+  boardRadioReset();
+  if (radio->begin(433.775, LORA_BW_KHZ, LORA_SF, 5, 0x12, 10, 8, BOARD_TCXO_VOLTS) != RADIOLIB_ERR_NONE) return false;
+  boardRadioAfterBegin(*radio); radio->setOutputPower(S.txDbm);
   radio->setPacketReceivedAction(onRx); radio->startReceive();
   return true;
 }
@@ -1068,25 +1028,18 @@ void setup() {
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   rtcRead();                                // the time the RTC chip kept, until GPS gives a better one
   rstHistBoot();                            // after the clock, so the record has the time
-  bool xpOk = xp.begin(ADDR_XL9555);
-  if (xpOk) {
-    const uint8_t on[] = {XP_LORA_EN, XP_GPS_EN, XP_GPS_RST, XP_KB_EN, XP_KB_RST, XP_SD_EN};   // header rail (XP_GPIO_EN) stays off: nothing uses it
-    for (uint8_t p : on) { xp.output(p, HIGH); delay(2); }
-    xp.input(XP_SD_PULLEN);
-  }
-  for (uint8_t p : {PIN_LORA_CS, PIN_LORA_RST, PIN_SD_CS, PIN_NFC_CS}) { pinMode(p, OUTPUT); digitalWrite(p, HIGH); }
-  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI);
+  bool xpOk = boardPowerOn(xp);
   tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
   if (xpOk) { haptic.begin(xp); haptic.enabled = S.haptic; }
   fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr;
 
   buf = (uint8_t *)heap_caps_malloc(BUFSZ, MALLOC_CAP_SPIRAM);
-  bool mounted = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8);
+  bool mounted = boardSdMount();
   if (!buf) { tft.setCursor(2, 2); tft.print("Start-up: no memory for the map buffer"); return; }
   // Without a card, or without maps on it, everything else still works: the screen shows positions only. With no card the card's power and
   // chip-select are left as they are now and never switched (powerApply): switching them off is what once stopped the radio on the shared bus.
-  if (!mounted) { SD.end(); pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); noCard = true; }
+  if (!mounted) { SD.end(); boardSdSelectIdle(); noCard = true; }
 
   const char *cands[] = {"/LoRa_Tracker/Maps", "/maps"};
   String base;
@@ -1111,7 +1064,7 @@ void setup() {
   delay(300);
   gpsHint();
   keys.begin();
-  radio = new SX1262(new Module(new RadioBusHal(SPI), PIN_LORA_CS, PIN_LORA_IRQ, PIN_LORA_RST, PIN_LORA_BUSY));
+  radio = boardNewRadio();
   if (radioSetup()) radioOk = true;
 
   pinMode(PIN_ROT_A, INPUT_PULLUP); pinMode(PIN_ROT_B, INPUT_PULLUP); pinMode(PIN_ROT_PRESS, INPUT_PULLUP);
@@ -1169,7 +1122,7 @@ static int batNotice = 0;                                 // a battery warning (
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
 static int screenState = 0;                               // 0 full, 1 dim, 2 off
 static uint32_t lastActivity = 0;
-static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool asleepHave = false; static int asleepMin = 0, asleepMax = -32768, asleepUsbSkipped = 0; static bool usbPresent();   // battery current sampled while the backlight was off
+static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool asleepHave = false; static int asleepMin = 0, asleepMax = -32768, asleepUsbSkipped = 0;   // battery current sampled while the backlight was off
 // Power items, switched while the screen is off. The P serial command turns each off or on to measure what it saves.
 static bool setupMode = false;
 static bool pwrPanel = true, pwrSd = true;                  // true = this saving is active
@@ -1358,11 +1311,9 @@ static void gpsWinLogWake(BEv &e) { e.d = (uint16_t)gpsRewakes; e.e = (uint16_t)
 static bool gpsRailOff = false;
 static void gpsPowerCut() {
   Serial1.flush(); Serial1.end();
-  pinMode(PIN_GPS_RX, INPUT); pinMode(PIN_GPS_TX, INPUT); pinMode(PIN_GPS_PPS, INPUT);
-  xp.input(XP_GPS_RST);                       // released, NOT driven low: a low pulse on RESET_N resets the receiver (and may drop its saved data)
-  xp.output(XP_GPS_EN, LOW); gpsRailOff = true;
+  boardGpsPowerCut(xp); gpsRailOff = true;
 }
-static void gpsPowerRestore() { xp.output(XP_GPS_EN, HIGH); delay(5); xp.output(XP_GPS_RST, HIGH); delay(5); gpsRailOff = false; }   // reset goes straight to high, once powered
+static void gpsPowerRestore() { boardGpsPowerRestore(xp); gpsRailOff = false; }
 static void gpsBackup(bool gotFix) {
   blogGpsWindow(gotFix, millis() - gpsOnAt);
   gpsAwaiting = false;
@@ -1446,8 +1397,8 @@ static void powerApply() {
   // Waking: the SD card first, then the panel. After light sleep the panel's first sleep-out command, sent straight away, did not take; the same command
   // sent later (after the SD card was back) did. Going to sleep: panel first, then the SD card.
   if (!wSd && aSd) {
-    sdUnpowered = false; xp.output(XP_SD_EN, HIGH); pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); delay(10);
-    bool ok = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8); plog('d', ok);
+    boardSdPowerOn(xp);
+    bool ok = boardSdMount(); plog('d', ok);
     aSd = false;
   }
   if (wPanel != aPanel) {
@@ -1455,14 +1406,13 @@ static void powerApply() {
     else {
       tft.wakeup(); delay(130);                                           // sleep out; the panel needs 120 ms before it takes more commands
       tft.startWrite(); tft.writeCommand(0x29); tft.endWrite();           // display on
-      ledcSetup(7, 12000, 8); ledcAttachPin(PIN_DISP_BL, 7);               // the backlight's PWM channel is set up again: it can stop in light sleep
+      boardBacklightReattach();                                            // the backlight's PWM channel is set up again: it can stop in light sleep
       panelRetryUntil = millis() + 3000; panelRetryAt = millis();         // and screenTick repeats the sleep-out for a few seconds, in case the first did not take
     }
     aPanel = wPanel; plog('p', wPanel, (int)(ESP.getFreeHeap() / 1024));
   }
-  if (wSd && !aSd) { vmClose(); SD.end(); xp.output(XP_SD_EN, LOW); pinMode(PIN_SD_CS, INPUT); sdUnpowered = true; aSd = true; }
+  if (wSd && !aSd) { vmClose(); SD.end(); boardSdPowerOff(xp); aSd = true; }
 }
-static bool usbPresent();
 // One place that changes the processor speed. The GPS serial port's baud rate is set again afterwards, as its clock may have changed.
 static void cpuSet(int mhz) {
   if ((int)getCpuFrequencyMhz() == mhz) return;
@@ -1510,7 +1460,7 @@ static void screenTick() {
   uint32_t idle = (millis() - lastActivity) / 1000;
   int want = (S.offSec && idle >= (uint32_t)S.offSec) ? 2 : ((S.dimSec && idle >= (uint32_t)S.dimSec) ? 1 : 0);
   if (want == 2 && screenState != 2) { asleepSum = 0; asleepN = 0; asleepMin = 0; asleepMax = -32768; asleepUsbSkipped = 0; }
-  if (want == 2) { static uint32_t sampledAt = 0; if (millis() - sampledAt > 2000) { sampledAt = millis(); uint8_t b[2]; if (i2cRead(ADDR_BQ27220, 0x0C, b, 2) == 0) { if (sampledAt - lastActivity > 6000) { if (usbPresent()) asleepUsbSkipped++; else { int ma = (int16_t)(b[0] | (b[1] << 8)); asleepSum += ma; asleepN++; if (ma < asleepMin) asleepMin = ma; if (ma > asleepMax) asleepMax = ma; } } } } }
+  if (want == 2) { static uint32_t sampledAt = 0; if (millis() - sampledAt > 2000) { sampledAt = millis(); int ma; if (boardBatteryMilliamps(ma)) { if (sampledAt - lastActivity > 6000) { if (usbPresent()) asleepUsbSkipped++; else { asleepSum += ma; asleepN++; if (ma < asleepMin) asleepMin = ma; if (ma > asleepMax) asleepMax = ma; } } } } }
   if (want != screenState) { screenState = want; powerApply(); tft.setBrightness(want == 2 ? 0 : (want == 1 ? std::min(S.brightness, 20) : S.brightness)); }
 }
 static uint8_t keyFiltered() { uint8_t e = keys.poll(); if (e) plog('k', e); if (e && screenTouch()) return 0; return e; }
@@ -1806,17 +1756,7 @@ static void sendStatus() {
   Serial.printf("status %s (%u bytes)\n", r == 0 ? "sent" : (r == 1 ? "BUSY" : "FAILED"), (unsigned)len);
 }
 
-// ---- Power off: the charger chip (BQ25896, I2C 0x6B) can disconnect the battery ("ship mode": register 09, bit 5, BATFET_DIS), which cuts all power.
-// It does not work while USB is connected (the chip's own rule), and the pager comes back with the POWER button or by plugging in USB.
-static int bqRead(uint8_t reg) {
-  Wire.beginTransmission(ADDR_BQ25896); Wire.write(reg); if (Wire.endTransmission(false) != 0) return -1;
-  Wire.requestFrom((uint8_t)ADDR_BQ25896, (uint8_t)1); return Wire.available() ? Wire.read() : -1;
-}
-static bool bqWrite(uint8_t reg, uint8_t v) { Wire.beginTransmission(ADDR_BQ25896); Wire.write(reg); Wire.write(v); return Wire.endTransmission() == 0; }
-static bool usbPresent() {                              // register 0B bits 7..5: 0 = no input, 1..6 = a USB or adapter input, 7 = on-the-go (we supply)
-  int v = bqRead(0x0B); if (v < 0) return true;         // cannot tell: act as if USB is there and refuse
-  int st = (v >> 5) & 7; return st >= 1 && st <= 6;
-}
+// ---- Power off: the charger disconnects the battery (see boards/tpager/board_chips.h).
 static void powerOff() {
   if (usbPresent()) { refuse(REF_POWER_USB); return; }
   autoBeacon = false;                                   // tidy up first: nothing on the air, messages saved
@@ -1826,10 +1766,9 @@ static void powerOff() {
   D.fillScreen(TFT_BLACK); D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(150, 98); D.print("Powering off...");
   if (fbOk) fb.pushSprite(0, 0);
   haptic.play(H_CLICK); delay(700);
-  int v = bqRead(0x09);
-  if (v >= 0) bqWrite(0x09, (uint8_t)(v | 0x20));      // battery path off: the pager loses power here
+  int v = boardBatteryDisconnect();                    // battery path off: the pager loses power here
   delay(1500);
-  if (v >= 0) bqWrite(0x09, (uint8_t)(v & ~0x20));     // still running: it did not work; put the battery path back
+  boardBatteryReconnect(v);                            // still running: it did not work; put the battery path back
   if (radioOk) rxApply();
   say("Power off did not work"); haptic.play(H_ERROR); dirty = true;
 }
@@ -1908,7 +1847,7 @@ static void batteryWatchTick() {
 static void openMainMenu() {
   mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Menu");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;                // battery current from the fuel gauge, with words: negative = the battery is giving power
-  { uint8_t b[2]; if (i2cRead(ADDR_BQ27220, 0x0C, b, 2) == 0) { int ma = (int16_t)(b[0] | (b[1] << 8));
+  { int ma; if (boardBatteryMilliamps(ma)) {
       if (ma < 0) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   using %d mA", -ma); else snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   charging %d mA", ma);
       if (!asleepHave) { strcpy(mainMenu.info2, "Battery, screen off:  no reading yet"); strcpy(mainMenu.info3, "Let the screen go off for a minute, then wake it."); }
       else if (asleepAvg < 0) snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  using %d mA (average)", -asleepAvg);
@@ -1997,7 +1936,7 @@ static void centerOnGps() {
 // or one second passes for the timers. Never with USB connected (the serial port would vanish) or in phone setup.
 extern volatile int32_t knobSteps; extern volatile uint8_t kLast;
 static void lightSleepOnce() {
-  uint8_t st = 0; if (i2cRead(ADDR_BQ25896, 0x0B, &st, 1) != 0 || (st >> 5) != 0) { delay(10); return; }   // charger unreadable or power on VBUS: stay awake
+  if (!boardMayLightSleep()) { delay(10); return; }                                                     // charger unreadable or power on VBUS: stay awake
   if (digitalRead(PIN_LORA_IRQ)) { rxFlag = true; delay(1); return; }                                  // a packet is already waiting
   pstage(1);
   detachInterrupt(PIN_ROT_A); detachInterrupt(PIN_ROT_B);                                // no knob handler while the lines are level wake sources: noise on them on battery made a storm of interrupts inside the sleep call
@@ -2058,7 +1997,7 @@ static void pxPower(bool on) { xp.output(XP_SD_EN, on ? HIGH : LOW); delay(150);
 static bool pxRestore() {                                    // card powered and mounted, radio set up again
   if (sdParkLines) { sdParkLines = false; busPark(false); }
   sdUnpowered = false; pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); pxPower(true); delay(300); SD.end();
-  bool card = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8);
+  bool card = boardSdMount();
   bool rad = radioSetup(); rxFlag = false; esp_task_wdt_reset();
   Serial.printf("PX  -- restored: card mount %s, radio setup %s\n", card ? "ok" : "FAILED", rad ? "ok" : "FAILED");
   return card && rad;
@@ -2067,7 +2006,7 @@ static bool pxRestore() {                                    // card powered and
 // lengths of time in between, then a radio reset (many exchanges back to back).
 static void pxSettle(uint32_t us) {
   pxRestore();
-  SD.end(); xp.output(XP_SD_EN, LOW); pinMode(PIN_SD_CS, INPUT); sdSettleUs = us; sdUnpowered = true;
+  SD.end(); sdSettleUs = us; boardSdPowerOff(xp);
   uint32_t t0 = millis(); while (millis() - t0 < 3000) { delay(20); esp_task_wdt_reset(); }                   // let the card's supply drain
   static const uint32_t GAP[4] = {0, 100, 1000, 5000}; static const int N[4] = {10, 10, 5, 3};
   int good = 0, all = 0; char line[96]; int at = 0;
@@ -2191,7 +2130,7 @@ void loop() {
           }
           else if (cmd[1] == 'B') {                                               // screen repairs, tried one at a time while the screen is dark
             int m = atoi(cmd + 2); lastActivity = millis();                  // a repair counts as activity: the screen must not time out while we watch
-            if (m == 0) { ledcSetup(7, 12000, 8); ledcAttachPin(PIN_DISP_BL, 7); tft.setBrightness(S.brightness); }
+            if (m == 0) { boardBacklightReattach(); tft.setBrightness(S.brightness); }
             else if (m == 1) { tft.wakeup(); delay(130); tft.setBrightness(S.brightness); }
             else if (m == 2) { tft.startWrite(); tft.writeCommand(0x29); tft.endWrite(); }
             else if (m == 3) { tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); }
@@ -2266,8 +2205,7 @@ void loop() {
         continue;
       }
       if (c == 'S') sendScreenshot();
-      else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
-                           w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
+      else if (c == 'B') boardGaugeDump();
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
       else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
