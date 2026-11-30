@@ -17,6 +17,7 @@
 static const char *const VM_DIR = "/LoRa_Tracker/Vector";
 enum VmKind { VM_LAND, VM_ROADS, VM_TRAILS };
 struct VmFile { String path; File f; vt::PmTiles map; uint32_t used = 0; };
+static const size_t VM_BASE_MOST = 128;                              // base map files: large areas are split into many (tools/shard_map.py)
 static const size_t VM_OPEN = 4;                                        // at most this many vector files open (SD.begin allows 8 files)
 static std::vector<VmFile *> vmFiles;
 struct VmLand { String path; vt::Bounds b; uint8_t maxZoom; };
@@ -110,7 +111,7 @@ static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &
 static bool vmUsesBase(int z, int x, int y) {
   double lat, lon; vt::tileCentre(z, x, y, lat, lon);
   if (vmOpen(vmCellPath("roads", lat, lon))) return false;
-  vmReadCoverage("base", vmBases, vmBasesRead, 64);
+  vmReadCoverage("base", vmBases, vmBasesRead, VM_BASE_MOST);
   for (const VmLand &b : vmBases) if (b.b.overlapsTile(z, x, y)) return true;
   return false;
 }
@@ -154,7 +155,7 @@ static const std::vector<uint8_t> *vmTile(VmKind kind, int z, int x, int y) {
 
 // The base map's tile. Where pieces overlap, the first file that has the tile gives it. The pointer is good until the next call.
 static const std::vector<uint8_t> *vmBaseTile(int z, int x, int y) {
-  vmReadCoverage("base", vmBases, vmBasesRead, 64);
+  vmReadCoverage("base", vmBases, vmBasesRead, VM_BASE_MOST);
   for (const VmLand &b : vmBases) if (b.b.overlapsTile(z, x, y)) if (const std::vector<uint8_t> *d = vmTileFrom(b.path, z, x, y)) return d;
   return nullptr;
 }
