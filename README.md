@@ -5,10 +5,15 @@ It listens on 433.775 MHz, draws the stations it hears on a map from your own SD
 APRS messages with acknowledgements, all on the pager's own screen, rotary knob and keyboard. The map can turn so the way you are moving is at
 the top (heading-up), and a GPS screen shows the satellites in the sky and their signals. Setup is done from a phone.
 
-> **Status: working, and in active development.** Offline maps, heard stations, beaconing, two-way messaging, following your own position and
-> low-power operation with the screen off, and more, have been tested on a LilyGO T-LoRa Pager. So far that is one unit (the SX1262
-> version). Still being tested: motion wake while driving, following a station that is moving, and battery runs longer than a day. The search for
-> further power savings is mostly done ([notes](docs/low-power.md)).
+> **[Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it: [Build and flash](#build-and-flash))
+> **· [Make your map in the browser](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
+> **· [Watch it driving](docs/video/heading-up-drive.mp4)** (43 seconds)
+
+> **Status: an alpha, working and in active development.** It has been tried by its author on their own T-LoRa Pagers (**433 MHz, SX1262
+> version**), mostly on one. Offline maps, heard stations, beaconing, two-way messaging and low-power operation with the screen off are among
+> what has been used. Still being tested: motion wake while driving, following a station that is moving, and battery runs longer than a day.
+> **Testers and bug reports are welcome** ([open an issue](https://github.com/radiohound/lora-aprs-pager/issues)), especially from people with
+> another pager.
 > **It transmits.** You need an amateur radio licence and your own call sign. The pager will not transmit until a call sign is saved.
 
 ![The T-LoRa Pager showing a close-up map with shaded terrain, named trails and a station list](docs/screenshots/pager-photo.jpg)
