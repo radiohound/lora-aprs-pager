@@ -111,7 +111,7 @@ placed over a demo map. The other screenshots are real.*
   for 30 s. And after losing the fix for more than 10 s, and at start-up, the map shows the new fix at once but a beacon waits until it has
   been steady for 10 s. Switching the GPS off to save power does not count as losing it. A wrong position that is near, or stays put long
   enough, still gets through. After a long real gap in which you travelled far (without the speed to explain it), expect the 30 s wait.
-- **Weak signals are not believed (new, not yet tried on a pager).** On a desk indoors the receiver reported a good-looking fix (3D, HDOP
+- **Weak signals are not believed (new; tried on one pager: indoors, restarted receiver, one drive).** On a desk indoors the receiver reported a good-looking fix (3D, HDOP
   1.3) while the position drifted more than a kilometre away, 1000 m below sea level: all but one satellite was weaker than 20 dB-Hz. HDOP
   says nothing about signal strength. A position is now used only with **at least 6 satellites at 20 dB-Hz or more** (4 was tried first
   and let a drifting position through; lapses up to 5 s pass, for our own transmissions) and an altitude above -500 m. **In confirmed
@@ -120,16 +120,21 @@ placed over a demo map. The other screenshots are real.*
   impossible for a minute with 6 or more strong satellites, as happened once outdoors until a full power-off, the pager **restarts the GPS
   receiver** (at most every 5, then 10, 20, 30 minutes; not yet seen to cure a stuck receiver); a change of altitude faster than flight is treated as a jump. Otherwise the arrow
   is grey, nothing is sent, and the GPS screen says **UNTRUSTED FIX** and why. These limits come from one pager and a few screens: indoors, in cities or
-  under trees they may refuse a position that would have been good enough, and strong reflected signals can still be wrong.
+  under trees they may refuse a position that would have been good enough, and strong reflected signals can still be wrong. On the one drive
+  97 % of the 5 s records at 15 km/h or more had a position in use, with usually 17 to 24 strong satellites, and all beacons were sent; so
+  **driving on 4 or 5 strong satellites has not really been tried**. Indoors the stricter rule often accepts nothing. A receiver restart sent
+  by hand worked, and took about 5 minutes indoors to give a usable position again; **curing a stuck altitude has not been seen**.
 - **Position chevron.** Once the GPS has shown a direction of travel, your position on the map is a red chevron (arrow head) pointing that way,
   with your call sign beside it: straight up on a heading-up map, along your course on a north-up one. It keeps the last direction while you stand
-  still. **After a stop the GPS is checked against the gyro (new; tried on one walk, not yet on a drive):** on one drive the arrow turned while waiting at a
+  still. **After a stop the GPS is checked against the gyro (new; tried on one walk and one drive):** on one drive the arrow turned while waiting at a
   light, probably because a wandering GPS position looked like movement. A new direction that matches how far the pager has turned (within
   30 degrees) shows at once; one that does not waits for 30 m of steady travel. At start-up, and just after the screen has been off, there is
   nothing to compare with: it waits until you are about 15 m from where you stopped, or at 10 km/h or more for three readings. The gyro runs
   only while the screen is on (about 1.5 mA, measured in a sleep test, not with the screen on). On the walk, with the screen kept on, its log
   showed new directions followed where GPS and gyro agreed (3 to 20 degrees apart in the entries logged), one disagreeing GPS direction ignored,
-  and no case of the GPS having to win against the gyro. A turn of the pager of about 90 degrees on a table read 94. Until there is a direction, your own APRS symbol is shown. The symbol you transmit does not change.
+  and no case of the GPS having to win against the gyro. A turn of the pager of about 90 degrees on a table read 94. On a later drive of about
+  13 minutes the arrow behaved very well at stops (the driver's report); where logged, the gyro and the held arrow were mostly 1 to 4 degrees
+  apart, with no direction refused. Once it tilted barely noticeably during a transmission, probably because the transmission deafens the GPS. Until there is a direction, your own APRS symbol is shown. The symbol you transmit does not change.
 - **GPS screen.** Press **G**, or choose **GPS satellites** in the menu. On the left, a map of the sky: north up, the horizon on the rim, straight
   overhead in the middle. On the right: no fix (with how long it has been searching) or a 2D / 3D fix, satellites in view, heard and in use, HDOP
   (how well the satellites in use are spread across the sky; it is not a distance), position, altitude, speed and course, and signal bars for up to
