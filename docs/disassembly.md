@@ -1,0 +1,67 @@
+# Taking the T-LoRa Pager apart
+
+How the author took apart **one** LilyGO T-LoRa Pager. **Step 2, removing the screen, is difficult and not for everyone:** you can break the
+display. Yours may differ. You do this at your own risk. Reassembly is not covered here.
+
+You do not need to open the pager to use this firmware.
+
+**Before you start:** unplug USB and switch the pager off.
+
+![All the parts laid out](disassembly/IMG_7749.jpg)
+
+*What you end up with, among other things: the front face with the key pad (bottom left), the keyboard board, the plastic guard (bottom right),
+and the main board with the screen, still in the back of the case.*
+
+## 1. Open the case
+
+1. Remove the **two screws holding the back on**.
+2. Remove the **two screws holding the antennas on**.
+3. **Pry lightly near the USB connector** until the front face comes off.
+
+## 2. Lift the screen (the difficult part)
+
+The screen is held down with **very strong double-sided tape** to the plastic guard, and the screen covers the **two screws you need to remove
+the guard**.
+
+* What worked, eventually: **prying gently and sliding a small craft knife (X-Acto) under the screen to cut the tape**.
+* Even then the author had to **force the display much more than was comfortable** to get it loose.
+
+![Screen folded out of the way, the plastic guard still in place](disassembly/IMG_7761.jpg)
+
+*The screen lifted and folded to the left (tape residue on its back). The plastic guard under it is still screwed down. The thin orange ribbon
+cable still joins the screen to the board.*
+
+## 3. Remove the keyboard and the plastic guard
+
+With the screws out, you can then remove the **keyboard board** and the **plastic guard**. At least that was so on the pager the author took
+apart. The two strips of tape that held the screen are on the guard.
+
+## 4. Free the main board
+
+The main board is now almost free of the back of the case.
+
+* The **battery connector is behind the top of the board**; unplug it.
+* Disconnect the **GPS antenna** cable and the **WiFi antenna** cable (small push-on connectors).
+* **Leave the LoRa antenna connected if you can.**
+
+![The board lifted in the case](disassembly/IMG_7750.jpg)
+
+*The board partly lifted, with the screen still attached to it. The black cable goes to the connector marked LORA.*
+
+![The back of the case with the battery](disassembly/IMG_7760.jpg)
+
+*The back of the case with the board out: the battery and its three-wire connector, the GPS antenna (the small square patch, bottom left) and
+the antenna cables.*
+
+## The main board, up close
+
+| | |
+|---|---|
+| <a href="disassembly/IMG_7751.jpg"><img src="disassembly/IMG_7751.jpg" width="400" alt="The screen side of the board"></a> | <a href="disassembly/IMG_7753.jpg"><img src="disassembly/IMG_7753.jpg" width="400" alt="The other side of the board"></a> |
+| One side: USB, SD card socket, vibration motor, screen connector, the knob on its ribbon | The other side: headphone socket, the pins of the expansion connector, the radio module |
+| <a href="disassembly/IMG_7754.jpg"><img src="disassembly/IMG_7754.jpg" width="400" alt="Headphone socket and expansion pins"></a> | <a href="disassembly/IMG_7755.jpg"><img src="disassembly/IMG_7755.jpg" width="400" alt="The GPS connector"></a> |
+| Headphone socket and the labelled expansion pins | The antenna connector marked GPS, and the knob's ribbon |
+| <a href="disassembly/IMG_7756.jpg"><img src="disassembly/IMG_7756.jpg" width="400" alt="The radio module and LORA connector"></a> | <a href="disassembly/IMG_7757.jpg"><img src="disassembly/IMG_7757.jpg" width="400" alt="Expansion connector and screen connector"></a> |
+| The radio module and the antenna connector marked LORA | The expansion connector from the other side, and the screen's ribbon connector |
+| <a href="disassembly/IMG_7758.jpg"><img src="disassembly/IMG_7758.jpg" width="400" alt="USB and SD card socket"></a> | <a href="disassembly/IMG_7759.jpg"><img src="disassembly/IMG_7759.jpg" width="400" alt="ESP32-S3, vibration motor and WiFi connector"></a> |
+| USB-C and the SD card socket | The ESP32-S3, the vibration motor, the microphone, and by the WIFI label an antenna connector |

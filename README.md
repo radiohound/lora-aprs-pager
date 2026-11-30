@@ -104,6 +104,10 @@ placed over a demo map.*
 - **It says when it cannot (new; the Power off case tried on one pager, the other two not yet).** Asked by hand for something it cannot do (Power off with USB plugged in, a
   beacon with no GPS fix or no call sign), it shows a box that says why and what to do, and a synthetic voice (espeak-ng) says "I'm afraid I
   can't do that". The voice can be switched off on the phone setup page.
+- **Video:** the heading-up map on a drive (43 seconds, no sound). Click the picture.
+
+  <a href="docs/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
+
 - **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
@@ -279,6 +283,8 @@ exists and the bring-up test probes both, but the application drives the SX1262 
 BHI260AP motion sensor with gyro; ES8311 audio codec, amplifier and speaker; XL9555 I/O expander that switches power to the radio, GPS, keyboard and SD and **must be initialised before them**; one SPI bus shared by the
 display, SD card, radio and NFC. Pins are in `src/pins.h` and match LilyGoLib's pager variant.
 
+**Opening it up:** you do not need to, but there are photos and notes in [taking the pager apart](docs/disassembly.md).
+
 Things worth knowing (all found on the real hardware):
 - Keyboard: the `P` key arrives as raw code 97 and `Enter` as 98 (the chip reports the last column as GPIO-style events), and `Enter` also
   closes matrix key 20. The map is in `src/keymap.h`. The keyboard chip has been seen to stop reporting keys; the firmware now checks its
@@ -364,6 +370,7 @@ sounds and the vector map code.
 | `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp`; `analyze_powertest.py`, `analyze_leaktest.py`, `analyze_gyropower.py` (power recordings), `make_sound_samples.cpp`; `src/main.cpp` is the `pager` bring-up test |
 | `docs/map-files.md` | the map files on the SD card: layout, format, credits |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
+| `docs/disassembly.md`, `docs/disassembly/`, `docs/video/` | taking the pager apart, with photos; the video of the heading-up map |
 | `docs/benchmarks.md` | tile and vector measurements |
 | `docs/low-power.md` | where the power goes on this board, what was measured, how to save energy |
 | `docs/power-tests.md` | what each power test ran and switched, and the long battery runs |
