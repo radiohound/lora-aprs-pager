@@ -25,7 +25,7 @@ further savings.
 searches, longer while the pager is still, with **its power switched off**\*; the haptic driver off between buzzes; the NFC chip never powered.
 
 \* These two can be switched off under **Troubleshooting** on the phone setup page. They have run for 13 hours on battery with the pager still (no restarts or crashes,
-95% of GPS searches got a fix) and have **not been road tested yet**.
+95% of GPS searches got a fix) and have been road tested with the screen off, but **not on long drives**.
 
 **About the four figures.** One pager (SX1262, 433 MHz), the firmware in this repository, a power analyser, whose measurements are precise:
 repeats of the same state within one automatic test mostly agreed within about 0.1 mA.

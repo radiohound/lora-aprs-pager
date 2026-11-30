@@ -246,7 +246,7 @@ it too.
 **screen off**, roughly **2.5 days** of non-stop driving.
 
 Nothing needs setting up. Two of the savings, **GPS power off between searches** and the **40 MHz processor while the screen is off**, can be
-switched off under **Troubleshooting** on the phone setup page. They have run for 13 hours on battery with the pager still, and have **not been road tested yet**.
+switched off under **Troubleshooting** on the phone setup page. They have run for 13 hours on battery with the pager still, and have been road tested with the screen off, but **not on long drives**.
 
 *How each figure was obtained, and the power use of every part we measured, are in the [power notes](docs/low-power.md#what-we-ended-up-with).*
 
