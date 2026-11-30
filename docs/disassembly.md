@@ -28,9 +28,9 @@ strong double-sided tape**, over its two screws.
 
 ![Screen folded out of the way, the plastic guard still in place](disassembly/IMG_7761.jpg)
 
-*The screen lifted and folded to the left (tape residue on its back), with the keyboard board already off. The plastic guard is still in place:
-the two upper screw positions were under the screen, the two lower ones under the keyboard. The wide orange ribbon still joins the screen to
-the board.*
+*After the double-sided tape has been cut or pulled loose: the screen lifted and folded to the left (tape residue on its back), **uncovering two
+more screws underneath**. The keyboard board is already off here. The white connector at the lower left, with the red and black wires, is the
+**speaker**. The wide orange ribbon still joins the screen to the board.*
 
 ## 3. Remove the keyboard and the plastic guard
 
@@ -49,7 +49,8 @@ The main board is now almost free of the back of the case.
 
 ![The board lifted in the case](disassembly/IMG_7750.jpg)
 
-*The board partly lifted, with the screen still attached to it. The black cable goes to the connector marked LORA.*
+*The board partly lifted, with the screen still attached to it. It is **still connected to the GPS antenna, and probably to the battery**. The
+white connector on the left, with the red and black wires, is the **speaker**. The black cable on top goes to the connector marked LORA.*
 
 ![The back of the case with the battery](disassembly/IMG_7760.jpg)
 
