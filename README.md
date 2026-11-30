@@ -115,11 +115,12 @@ placed over a demo map.*
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
-- **Comment and status (new; not yet tried on the air; not in the v0.1.0-alpha.3 release).** On the phone setup page: **send the comment every N
+- **Comment and status (new; tried briefly on the air with one pager; not in the v0.1.0-alpha.3 release).** On the phone setup page: **send the comment every N
   beacons** (the first beacon has it, then every Nth; 1, the default, is every beacon), which makes the others shorter; and an optional **status
   text** (up to 62 characters), sent as an APRS status report. A status report is a packet of its own, so each is **one more transmission**. It
   goes 20 seconds after a beacon, the first once the pager has been on for 10 minutes, then after the first beacon once your chosen time has passed
-  (60 minutes by default, 10 at least). No beacons, no status.
+  (60 minutes by default, 10 at least). No beacons, no status. Seen so far: the comment left off beacons as set, and a first status received 22 seconds after its beacon; **a repeat status has not been
+  seen on the air yet** (its timing is tested on a computer).
 - **Heading-up map (new; on by default).** The map turns so the way you are moving is at the top, with a north arrow. For north-up, press
   **H**, use the menu or clear its box on the phone setup page; the choice is kept (a pager that already saved north-up stays north-up). Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
