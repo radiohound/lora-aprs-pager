@@ -3,9 +3,9 @@
 The pager draws two kinds of map from a FAT32 card, which it only reads.
 
 * **Raster tiles**, up to zoom 14: `/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.png|jpg`, 256 px, in the standard web-map numbering. Zoom
-  levels 6, 7, 8, 10, 12 and 14. This is the T-Deck LoRa APRS firmware's layout, so one card serves both. **Required** (the first region
-  folder found is used).
-* **Close-up maps**, zooms 15 to 17, in `/LoRa_Tracker/Vector/`. **All optional.** Where there is no roads file, the zoom stops at 14.
+  levels 6, 7, 8, 10, 12 and 14. This is the T-Deck LoRa APRS firmware's layout, so one card serves both. **Optional with a public base map**
+  (below); the first region folder found is used.
+* **Close-up maps**, zooms 15 to 17, in `/LoRa_Tracker/Vector/`. **All optional.** Where there is neither a roads file nor a base map, the zoom stops at 14.
 
 There are two ways to get close-up maps:
 
@@ -15,7 +15,7 @@ There are two ways to get close-up maps:
   published, and are not offered for download.
 
 **With the public base map a card needs no raster tiles** (new; tried parked and on one short drive): it is drawn at every zoom, 6 to 17. Where it has no tile at a zoom from 6 to 14 (as at the
-edge of a downloaded area, where wider tiles reach further than close ones) the nearest wider one is drawn larger; where there is nothing
+edge of a downloaded area, where wider tiles reach further than close ones) the nearest wider one, up to four zoom levels out, is drawn larger; where there is nothing
 to draw at all the screen says "No map here at this zoom". If the card
 also has raster tiles, they come first at zooms 6 to 14: the public map is drawn there only where there is no raster tile for the middle of
 the screen. With files of your own making and no public base map, a card still needs raster tiles for zooms up to 14.

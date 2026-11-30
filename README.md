@@ -15,10 +15,10 @@ the top (heading-up), and a GPS screen shows the satellites in the sky and their
 
 *A photo of the pager showing a close-up vector map with shaded terrain at Henry Coe State Park, in demo mode: the stations are simulated.*
 
-*The screenshots with stations and with the full list show **demo data**: simulated stations (`N0DEMO-1` to `-8`) in South San Francisco and at Henry Coe State Park, produced by the
+*Screenshots showing `DEMO MODE` or `N0DEMO` call signs use **demo data**: simulated stations (`N0DEMO-1` to `-8`) in South San Francisco and at Henry Coe State Park, produced by the
 firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
 were replaced with sample values (the summit of Mount Diablo); the rest of it is a real reading. In the map credits picture the credits window was
-placed over a demo map. The other screenshots are real.*
+placed over a demo map.*
 
 ## What it does
 
@@ -33,13 +33,14 @@ placed over a demo map. The other screenshots are real.*
   **Light** or **Off**, and an optional **trail outline** (Menu, **Options**, or the phone page). Where there is no terrain file, contour lines
   are drawn. **Off** (Full is the default) draws neither shading nor contour lines, for a **faster map**; it makes no difference to raster maps, whose
   shading is part of the picture.
-  Without vector files the map stops at 14, as before. You can now cut the area you want, anywhere in the world, from a free public map of
-  OpenStreetMap (no terrain or contours). It is drawn at every zoom where there is no raster tile, with place names and route numbers when
-  zoomed out. **New.** Tried parked on sample areas (demo mode), then on one short drive with a card with no raster folder, which went well
-  overall (one pager, one area; no restarts or map read errors, the slowest map draw 1.45 s). In the parked sample-area test a first view took 0.6 to 1.6 s zoomed out, except one at zoom 8 that took 4.8 s; redraws took 0.2 to
-  0.3 s, and 0.7 s for a city at zoom 14. How, and the file formats, are in
-  [docs/map-files.md](docs/map-files.md). Measured on one pager: a new view takes about 0.7 to 1.4 s, redrawing one already loaded about
-  0.14 s in hills and 0.3 to 0.5 s in a dense city. Tried on a drive.
+  With raster maps only, the map stops at 14. Close-up maps from the author's files, measured on one pager: a new view takes about 0.7 to
+  1.4 s, redrawing one already loaded about 0.14 s in hills and 0.3 to 0.5 s in a dense city. Tried on a drive.
+- **Public maps for anywhere (new).** You can cut the area you want from a free public map of OpenStreetMap (no terrain or contours). It is
+  drawn at every zoom where there is no raster tile, with place names and route numbers when zoomed out. Tried parked on sample areas (demo
+  mode), then on one short drive with a card with no raster folder, which went well overall (one pager, one area; no restarts or map read
+  errors, the slowest map draw 1.45 s). In the parked sample-area test a first view took 0.6 to 1.6 s zoomed out, except one at zoom 8 that
+  took 4.8 s; redraws took 0.2 to 0.3 s, and 0.7 s for a city at zoom 14. How, and the file formats, are in
+  [docs/map-files.md](docs/map-files.md).
 - **Map credits.** At start-up a small window over the map scrolls through the `credits.txt` files that come with the maps. It closes once all of
   it has been in view (5 s at least) and there is a GPS position, after 60 s at most, or at any key or the knob; the credits are also in Help,
   page 4.
@@ -51,7 +52,8 @@ placed over a demo map. The other screenshots are real.*
   SNR, position, distance and bearing from you, its comment, and the complete packet text.
 - **Status icons** down the right edge of the map, under the battery: GPS fix (green) or not (grey); the antenna, green with auto-beacon on and
   grey with it off, **red** while transmitting and **purple** for 2 s after a packet is received; what turning the knob does (always shown; it starts as zoom);
-  an envelope with the number of unread messages; a padlock while the screen is kept on. The top line is only used for passing notices.
+  an envelope with the number of unread messages; a padlock while the screen is kept on. The top line shows only `DEMO MODE` or, while following
+  a station, its distance, bearing and age.
 - **Repeaters that hear you.** When a digipeater repeats one of your packets and the path shows which one, the pager says so and lists it with
   its signal and when it was heard. It has no map position until the pager hears the digipeater's own position.
 - **Beacon.** Sends your position with your chosen symbol and comment. Listens first (channel activity detection) and skips the beacon if
@@ -63,17 +65,21 @@ placed over a demo map. The other screenshots are real.*
   Messages are kept in the pager's flash.
 - **Setup from a phone.** Press Enter: the pager opens its own WiFi hotspot (random password, QR code on the screen) and serves a
   setup page at `http://192.168.4.1`: call sign, symbol (with a picker), comment, path, power, beacon intervals, haptics, brightness, screen timeout, time zone, the battery shape and how the GPS sleeps while the screen is off.
-  The hotspot is off again when you leave the screen.
+  The page also has the sounds and speaker volume, heading-up, terrain and trail outline, radio bursts and a Troubleshooting section.
+  The hotspot is off again when you leave the screen. **While this screen is open the pager still receives, but sends nothing** (no beacons,
+  messages or acks); it does keep watching the battery. Leave the screen when you are done.
 - **Clock and battery.** Date and time at the bottom right of the map, from GPS time (kept in the pager's RTC chip, so it is also right at power-on
   without a fix); set your time zone as hours from UTC (California is -8) and tick the box to add an hour in US daylight saving time. An optional
-  battery shape in the top right corner shows the charge in green (yellow below 30 %, red below 15 %) and a `+` while charging.
+  battery shape in the top right corner shows the charge in green (yellow below 30 %, red below 15 %), with a white lightning bolt while
+  charging (with the shape switched off, the percentage in text gets a `+`).
 - **Screen timeout.** The screen dims, then the backlight goes off (both times are settable, or never). There is no lock screen: any key or knob turn
   wakes it at once, showing what was there. After the backlight was fully off, that first touch only wakes it. A new message also wakes it.
 - **Low power with the screen off.** The processor light-sleeps between events and still hears every packet; the SD card and the display panel are
   powered down; the GPS sleeps and wakes now and then for a fix, **adaptively**: every minute while you are moving, and every few minutes once two fixes in a row
-  show you have not moved (or it cannot see the sky). Both times, and an off switch, are in the phone setup ("Battery, screen off"). With **motion wake** (off by default, a checkbox in the phone setup) the motion sensor cuts the long GPS sleep short when you start moving
+  show you have not moved. With no fix it tries twice more a minute apart, then every 5 minutes or more. Both times, and an off switch, are in the phone setup ("Battery, screen off"). With **motion wake** (off by default, a checkbox in the phone setup) the motion sensor cuts the long GPS sleep short when you start moving
   (tested walking, not yet driving). A beacon sent while
-  the screen is off uses the last fix, so it can be a little old. See [Battery life](#battery-life). USB disables the sleep, so the serial
+  the screen is off uses the last trusted fix, so it can be a little old; if the last search ended with no usable position, no beacon goes
+  out until there is one. See [Battery life](#battery-life). USB disables the sleep, so the serial
   port stays up.
 - **Short GPS losses when transmitting (new).** On this pager, transmitting weakens the GPS reception badly (the two
   antennas are side by side; seen on one pager at 20 dBm). It does not happen every time, so nothing is estimated unless the receiver reports no fix. Then, so that your marker does
@@ -84,7 +90,8 @@ placed over a demo map. The other screenshots are real.*
   transmission of the pager's near them; their cause is not known.
 - **Low battery warnings (new).** A sound from the speaker, a buzz and a large box across the bottom of the screen (30 seconds; one given while the screen is off shows when you wake it) when the battery is low (20 %, or
   3.6 V) and again when very low (10 %, or 3.5 V), also with the screen off. At 3.3 V the pager gives a last warning with a countdown and 30 seconds later
-  switches itself off; plugging in USB stops that. It switches off on voltage only, because the fuel gauge's percentage is not reliable yet. The
+  switches itself off; plugging in USB stops that. A level counts after four readings in a row (about 20 s), and each warning is given once
+  until USB is connected again. It switches off on voltage only, because the fuel gauge's percentage is not reliable yet. The
   voltages are first choices, **not checked on this battery**: warnings, sounds and the switch-off were tried on one pager with made-up
   readings (the `battest` build), not by running a battery down. The sound can be switched off on the phone setup page.
 - **Notices you can read (new).** Passing notices ("Beacon sent", "Auto beacon ON" and the like) are a banner in
@@ -92,7 +99,7 @@ placed over a demo map. The other screenshots are real.*
   so the top of a heading-up map, the way ahead, stays in view.
 - **A new message is hard to miss (new; tried on one pager with a real message).** A large box shows who it is from and what it says, for 30 seconds or
   until a key (M opens the messages), and a sound is played once for each new message, also with the screen off. Choose on
-  the phone setup page: **robot chirps** (the default, made for this project), **"You've got packet!"** (a synthetic voice, spoken by
+  the phone setup page, or on the pager (Menu, **Options**, **Mail**): **robot chirps** (the default, made for this project), **"You've got packet!"** (a synthetic voice, spoken by
   espeak-ng), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
 - **It says when it cannot (new; the Power off case tried on one pager, the other two not yet).** Asked by hand for something it cannot do (Power off with USB plugged in, a
   beacon with no GPS fix or no call sign), it shows a box that says why and what to do, and a synthetic voice (espeak-ng) says "I'm afraid I
@@ -100,14 +107,15 @@ placed over a demo map. The other screenshots are real.*
 - **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
   you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
-  the last direction is held. It is north-up until a first direction is known, and while you pan or scroll the list, or follow another station.
+  the last direction is held (after a stop, the checks described under **Position chevron** also decide when the map turns). It is north-up
+  until a first direction is known, and while you pan or scroll the list, or follow another station.
   Tried on drives with one pager, with the screen kept on: it turned correctly and quickly enough. On an earlier heading-up drive 7.2 % of the
   GPS's messages arrived damaged; with a larger receive buffer (now in the firmware), a later drive of about 16 minutes had 0.15 % (29 of
   18,751). One drive each, and not under controlled conditions.
 - **Doubtful GPS positions are held back (new).** On one pager the 10 s wait at start-up worked and a walk went normally; **no jump has happened
   since, so holding one back has only been tried in tests on a computer.** Indoors one afternoon the receiver reported positions 8 and 9 km
   wrong, and two were beaconed within seconds of the fix returning. Now a jump further than could have been travelled since the last trusted
-  position is ignored (the map shows that one in grey, nothing is sent; the GPS screen says **CHECKING JUMP**) until the readings have agreed
+  position is ignored (the map keeps your previous position, in grey; nothing is sent; the GPS screen says **CHECKING JUMP**) until the readings have agreed
   for 30 s. And after losing the fix for more than 10 s, and at start-up, the map shows the new fix at once but a beacon waits until it has
   been steady for 10 s. Switching the GPS off to save power does not count as losing it. A wrong position that is near, or stays put long
   enough, still gets through. After a long real gap in which you travelled far (without the speed to explain it), expect the 30 s wait.
@@ -118,8 +126,10 @@ placed over a demo map. The other screenshots are real.*
   driving 4 will do:** 30 km/h or more for 10 s with a steady course and positions that really cover that distance, until below 15 km/h
   for 10 s. A drifting receiver reports speed too (23 km/h on the desk), which is why one fast reading is not enough. If the altitude stays
   impossible for a minute with 6 or more strong satellites, as happened once outdoors until a full power-off, the pager **restarts the GPS
-  receiver** (at most every 5, then 10, 20, 30 minutes; not yet seen to cure a stuck receiver); a change of altitude faster than flight is treated as a jump. Otherwise the arrow
-  is grey, nothing is sent, and the GPS screen says **UNTRUSTED FIX** and why. These limits come from one pager and a few screens: indoors, in cities or
+  receiver**, which starts it from nothing (at most every 5, then 10, 20, 30 minutes; not yet seen to cure a stuck receiver). A change of
+  altitude faster than flight is treated as a jump. While a position is refused your marker stays where it last was, in grey, nothing new is
+  sent, and the GPS screen says **UNTRUSTED FIX** and why. (Driving also stops counting after 10 s without a usable position, or when the GPS
+  sleeps.) These limits come from one pager and a few screens: indoors, in cities or
   under trees they may refuse a position that would have been good enough, and strong reflected signals can still be wrong. On the one drive
   97 % of the 5 s records at 15 km/h or more had a position in use, with usually 17 to 24 strong satellites, and all beacons were sent; so
   **driving on 4 or 5 strong satellites has not really been tried**. Indoors the stricter rule often accepts nothing. A receiver restart sent
@@ -146,7 +156,10 @@ placed over a demo map. The other screenshots are real.*
 - **Haptic feedback** on knob clicks, new messages, acks and errors.
 - **Screenshots over USB** for documentation (`tools/screenshot.py`). The firmware also answers a few one-letter test commands on USB serial
   (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus and the GPS screen, `O<terrain><outline>` terrain look for tests (not saved), `K0` / `K1` screen off / wake and `K2` / `K3` close-up map test aids, `Q1` / `Q0` GPS screen on / off, `U<degrees>` test the heading-up map (`U-1` off),
-  `D<lat>,<lon>[,zoom]` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart), and `P...` commands for power
+  `H<0-3>` help page, `E1`-`E3` show a refusal box, `J` test the message box and sound, `N0`-`N4` message sound status or play one,
+  `W0`-`W3` battery watch status or show a warning, `I` print the motion record and `I9` restart the GPS receiver,
+  `D<lat>,<lon>[,zoom]` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart; a command with a value
+  ends with a new line), and `P...` commands for power
   testing (see [docs/low-power.md](docs/low-power.md)). Send them only from your own computer.
 
 The firmware only **reads** the SD card. Settings and messages live in the pager's own flash.
@@ -186,7 +199,7 @@ The rotary knob works everywhere on its own; the keyboard types text and gives s
 | `G` | GPS screen; `G`, `Backspace`, `Enter` or a knob press closes it |
 | `T` | auto-beacon on / off (off at every power-on unless set in setup) |
 | `B` | send one beacon now |
-| `Backspace` | main menu: messages, phone setup, beacon now, auto-beacon, help, power off |
+| `Backspace` | main menu: messages, phone setup, beacon now, follow a station / follow me, keep screen on, auto-beacon, Options, GPS satellites, help and restart history, power off |
 | `Enter` | phone setup |
 | `P` | send a screenshot over USB (with `tools/screenshot.py`) |
 
@@ -202,13 +215,15 @@ button and a power-on the same way.
 **Keep screen on** (Backspace menu; the confirmation starts on "No"): the screen does not dim or switch off, which uses much more battery, and a
 padlock shows on the map. It is a separate choice from what the map follows, and is always off after a restart.
 
-**Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close. **Options** in it holds heading-up, terrain
-(Full / Light), the trail outline, the **message sound** ("Mail": each press takes the next of the four sounds or Off, and plays it), the **speaker volume** (5 steps; each press goes one up and plays your message sound) and the **screen
+**Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close. Its top lines show the battery current with
+the screen on, and the average with the screen off. **Options** in it holds heading-up, terrain
+(Full / Light / Off), the trail outline, the **message sound** ("Mail": each press takes the next of the four sounds or Off, and plays it), the **speaker volume** (5 steps; each press goes one up and plays your message sound) and the **screen
 brightness** (5 steps). Volume and brightness are on the phone setup page too. Battery warnings are never quieter than volume 3.
 
 **Full list view:** turn = select a station, press = write a message to it, long press = show it on the map.
 **Messages:** `N` new message, turn = move, press = open / reply / send, long press = menu (reply, cancel retries, delete message,
-delete conversation, delete all, undo), `Backspace` = back, `M` = back to the map. Typing: hold `Alt` = digits and symbols (`* / + - = : ' " @ _ $ ; ? ! , .`), hold `Alt` and `Shift` together = `( ) < > [ ] \ # % & ^` and the back quote
+delete conversation, delete all, undo), `D` = delete (in the list: the conversation, after asking; in a conversation: the selected message **at
+once**; undo is possible for 10 s), `Backspace` = back, `M` = back to the map. Typing: hold `Alt` = digits and symbols (`* / + - = : ' " @ _ $ ; ? ! , .`), hold `Alt` and `Shift` together = `( ) < > [ ] \ # % & ^` and the back quote
 (so emoticons like `:)` and `<3` can be typed), tap `Shift` = the next letter is a capital.
 
 ## Before you transmit
@@ -216,7 +231,10 @@ delete conversation, delete all, undo), `Backspace` = back, `M` = back to the ma
 This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) at up to 22 dBm. It is for **licensed amateur radio operators only**:
 - Use your own call sign. The pager will not transmit until you save one (it ships as `N0CALL`).
 - 433.775 MHz is hard-coded. Check that your licence and your country's band plan allow LoRa APRS on that frequency and at the power you set.
-- It beacons your **GPS position publicly**: anyone on the network can see where you are. Auto-beacon is off at every power-on unless you switch it on.
+- It beacons your **GPS position publicly**: anyone on the network can see where you are. Auto-beacon is off at every power-on unless you switch
+  it on. One exception: after a **crash restart** (not a power-on or the RST button) it is switched back on if it was on, at most three times in
+  a row.
+- A numbered message sent to you is **acknowledged automatically**, which transmits.
 - Messages are plain text. **Encryption is not allowed on amateur radio**, so none is offered.
 - You are responsible for your transmissions: check your local rules before use.
 
@@ -224,7 +242,8 @@ This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) at up to 22
 
 - **Turn off:** Backspace, choose **Power off**, then **Yes, power off** (the menu starts on No). The pager stops the beacon, saves your
   messages, puts the radio to sleep and tells the battery charger chip (BQ25896) to disconnect the battery. It **refuses while USB is
-  connected** ("Unplug USB first"): that is the chip's own rule. Tested on the author's pager: it switched off.
+  connected**, with a box (**CAN'T POWER OFF**, "USB is plugged in.") and the spoken refusal: that is the chip's own rule. The pager also
+  switches itself off when the battery is empty (see **Low battery warnings**). Tested on the author's pager: it switched off.
 - **Turn on:** hold the **POWER** button for about a second (bottom edge: RST, BOOT, **POWER**, SD socket, USB-C), or plug in USB.
   It starts like any power-on: your settings and messages are kept, auto-beacon is off unless you set it to start on.
 - RST restarts the application; BOOT with RST is download mode for flashing (see below). Neither switches the pager off.
@@ -257,7 +276,7 @@ each test ran is in [power tests](docs/power-tests.md).*
 
 ESP32-S3, 16 MB flash, 8 MB QSPI PSRAM; ST7796 480x222 colour display; **SX1262** radio (the unit it was developed on; an LR1121 version
 exists and the bring-up test probes both, but the application drives the SX1262 only); MIA-M10Q GPS; TCA8418 keyboard; rotary encoder; DRV2605 haptic driver; BQ27220 fuel gauge;
-XL9555 I/O expander that switches power to the radio, GPS, keyboard and SD and **must be initialised before them**; one SPI bus shared by the
+BHI260AP motion sensor with gyro; ES8311 audio codec, amplifier and speaker; XL9555 I/O expander that switches power to the radio, GPS, keyboard and SD and **must be initialised before them**; one SPI bus shared by the
 display, SD card, radio and NFC. Pins are in `src/pins.h` and match LilyGoLib's pager variant.
 
 Things worth knowing (all found on the real hardware):
@@ -276,8 +295,9 @@ Defaults you may want to change: the clock shows **US Pacific time** (set your o
     pio run -e app -t upload --upload-port <PORT>
 
 PlatformIO environments: `app` is the application, `pager` is the milestone-1 bring-up test,
-`bench` / `bench_tdeck` are the read-only tile benchmarks (see [docs/benchmarks.md](docs/benchmarks.md)). The last three, and `src/bench/`, are
-development builds you do not need to use the pager.
+`bench` / `bench_tdeck` are the read-only tile benchmarks (see [docs/benchmarks.md](docs/benchmarks.md)); `battest`, `powertest`, `leaktest` and
+`gyropower` are test and measurement builds (`battest` **really switches the pager off**; see [docs/power-tests.md](docs/power-tests.md)). All but
+`app`, and `src/bench/`, are development builds you do not need to use the pager.
 
 **Before the first flash, back up the factory firmware** (the LilyGO menu is replaced by this application):
 
@@ -300,8 +320,9 @@ Until then the pager listens and shows the map but will not transmit.
 ## SD card
 
 `/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.png` or `.jpg`, 256 px tiles on a FAT32 card (the T-Deck's 128 GB FAT32 card mounts
-as SDHC and works). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14. A card is not required: without one the screen shows positions only. The optional close-up maps (zooms 15 to 17: vector files and
-terrain) go in `/LoRa_Tracker/Vector/`; see [docs/map-files.md](docs/map-files.md).
+as SDHC and works; `/maps/<REGION>` is accepted too). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14. A card is not
+required: without one the screen shows positions only. Optional vector maps go in `/LoRa_Tracker/Vector/`: close-up files and terrain, or a
+public base map that works at every zoom without raster tiles; see [docs/map-files.md](docs/map-files.md).
 Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile packs made for the T-Deck LoRa APRS firmware, or tiles you render yourself
 (for example from OpenStreetMap with a tile-rendering tool, respecting the map data's licence and attribution). This firmware only reads the card.
 
@@ -313,8 +334,9 @@ The parsers and engines are plain C++ and are tested on a PC:
              buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate motionrec; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
-They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine
-(including a message and its ack going through two engines), the emoticon matcher, and the keyboard map and text entry (key sequences with the real key numbers).
+Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the satellite sentences for the GPS screen, the settings validation, the messaging engine
+(including a message and its ack going through two engines), the emoticon matcher, the keyboard map and text entry (key sequences with the real key numbers), the GPS position checks, battery warnings,
+sounds and the vector map code.
 
 ## Layout
 
@@ -339,7 +361,7 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `src/vtiles.h`, `src/vrender.h`, `src/vbase.h`, `src/vwide.h`, `src/vterrain.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
-| `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp` |
+| `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp`; `analyze_powertest.py`, `analyze_leaktest.py`, `analyze_gyropower.py` (power recordings), `make_sound_samples.cpp`; `src/main.cpp` is the `pager` bring-up test |
 | `docs/map-files.md` | the map files on the SD card: layout, format, credits |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
 | `docs/benchmarks.md` | tile and vector measurements |
@@ -366,6 +388,8 @@ there is no easy map downloader yet, and no terrain for the public base map.
 > - **Alerts:** low battery warnings, sounds and a large box for a new message, spoken refusals, larger notices, and speaker volume.
 > - **Power and fixes:** further savings with the screen off (the figures under [Battery life](#battery-life) are not the release's), and fixes
 >   made since, among them for restarts in sleep, the radio with the SD card switched off, GPS wake-ups and message acknowledgements.
+> - **And others,** such as the status icons, following a station, keeping the screen on, the list of repeaters, the restart history and the
+>   motion wake.
 
 The latest release is **v0.1.0-alpha.2** (about 24 mA with the screen off instead of about 65 mA; the first was v0.1.0-alpha.1). Both are testing releases, meant for people who are comfortable building firmware and who hold an amateur radio licence.
 Bug reports are welcome. Not done yet is listed above; changing to the registered tocall once it is listed (the pager currently transmits as the
@@ -385,7 +409,8 @@ These pictures are **not** covered by this project's own licence:
 - **Emoticon pictures:** Twemoji graphics, (c) Twitter, Inc and other contributors, CC-BY 4.0 (https://github.com/jdecked/twemoji,
   LICENSE-GRAPHICS), built into `src/emoji18.bin` by `tools/make_emoji.py`.
 
-Libraries: LovyanGFX (display), RadioLib (radio), and the Arduino-ESP32 core; see each project for its licence. Pin numbers and the board's
+Libraries: LovyanGFX (display), RadioLib (radio), SensorLib (motion sensor; the firmware also contains the Bosch BHI260AP firmware image that
+comes with it), and the Arduino-ESP32 core; see each project for its licence. Pin numbers and the board's
 start-up order were checked against LilyGO's LilyGoLib (MIT). The sound chip's register values (`src/app/speaker.h`) follow `es8311.c` in
 LilyGoLib, from Espressif's esp_codec_dev (Apache-2.0, (c) 2023 Espressif Systems). The two spoken sounds (`src/voice_packet.pcm`,
 `src/voice_refuse.pcm`) were generated with the espeak-ng speech synthesiser, with pauses and lengths adjusted for one of them. The map tiles
