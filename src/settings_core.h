@@ -162,7 +162,7 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
   if (!num("gpsst", 1, 60, n.gpsStillMin, "GPS wake while still: 1 to 60 minutes")) return false;
   if (!num("gpsmo", 0, 1, b, "GPS wake on motion: 0 or 1")) return false;
   n.gpsMotion = b;
-  if (!num("gpsbk", 10, 240, n.gpsBackstopMin, "GPS backstop wake: 10 to 240 minutes")) return false;
+  if (get("gpsbk", v) && !num("gpsbk", 10, 240, n.gpsBackstopMin, "GPS backstop wake: 10 to 240 minutes")) return false;   // not on the phone page: not used yet
   if (!num("rxd", 0, 1, b, "Receive in bursts: 0 or 1")) return false;
   n.rxDuty = b;
   if (!num("slow40", 0, 1, b, "Slow processor: 0 or 1")) return false;

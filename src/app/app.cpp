@@ -1603,6 +1603,7 @@ static void drawSetup() {
   if (savedAt && millis() - savedAt < 6000) { D.setTextColor(TFT_GREEN); D.setCursor(x, 183); D.print("Settings saved"); }
   D.setTextColor(C_GRAY); D.setCursor(x, 203); D.print("Exit: Enter, Backspace");
   D.setCursor(x, 212); D.print("or a knob press");
+  if (batBoxLevel) drawBatBox(D);                            // a battery warning covers the setup screen too
   if (fbOk) fb.pushSprite(0, 0);
 }
 static void setupTick() {
@@ -1841,7 +1842,8 @@ static void msgSoundTick() {
 static bool screenTouch();
 static void batteryBox(int level) {
   batBoxLevel = level; batBoxUntil = millis() + BAT_BOX_MS; dirty = true; ui.dirty = true;
-  if (screenState == 2 || setupMode) return;
+  if (setupMode) { drawSetup(); return; }
+  if (screenState == 2) return;
   if (!ui.active()) render();
   else { ui.draw(fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft); drawBatBox(fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft); if (fbOk) fb.pushSprite(0, 0); }
 }
@@ -2241,17 +2243,6 @@ void loop() {
           else if (cmd[1] == 'X') { if (radioOk) pxRun(); else Serial.println("PX: no radio"); }
           else if (cmd[1] == 'T') { cadForceTimeout = true; Serial.println("the next channel check will act stuck"); }
           else if (cmd[1] == 'L') { pwrSleep = cmd[2] == '1'; }
-          else if (cmd[1] == 'A') {
-            int n = atoi(cmd + 2); if (n < 1) n = 10; if (n > 3600) n = 3600;
-            long sum = 0; int lo = 32767, hi = -32768, k = 0;
-            for (int i = 0; i < n; i++) {
-              delay(1000); esp_task_wdt_reset(); uint8_t b[2];
-              if (i2cRead(ADDR_BQ27220, 0x14, b, 2) == 0) { int v = (int16_t)(b[0] | (b[1] << 8)); sum += v; k++; if (v < lo) lo = v; if (v > hi) hi = v; }
-            }
-            uint8_t vb[2]; int mv = i2cRead(ADDR_BQ27220, 0x08, vb, 2) == 0 ? (vb[0] | (vb[1] << 8)) : 0;
-            if (k) Serial.printf("avg current: %d mA  (min %d, max %d, %d samples, battery %d mV)\n", (int)(sum / k), lo, hi, k, mv);
-            else Serial.println("avg current: no answer");
-          }
           Serial.printf("power: panel sleep %s, SD rail %s, GPS sleep %s, light sleep %s, screen %d, cpu %d MHz\n", pwrPanel ? "on" : "off", pwrSd ? "on" : "off", pwrGps ? "on" : "off", pwrSleep ? "on" : "off", screenState, getCpuFrequencyMhz());
         }
         else if (cmd[0] == 'R') { Serial.println("restarting"); delay(100); esp_restart(); }
@@ -2306,7 +2297,12 @@ void loop() {
   }
 
   msgSoundTick();
-  if (setupMode) { setupTick(); return; }   // while the phone setup screen is open, nothing else runs (receiving still does)
+  if (setupMode) {   // while the phone setup screen is open, only the battery watch runs besides it (and receiving): nothing is sent
+    gyroTick(false); setupTick();
+    static uint32_t batAt = 0;
+    if (millis() - batAt > 1000) { batAt = millis(); clockTick(); batteryWatchTick(); }
+    return;
+  }
 
   pstage(7);
   { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind or the estimate steps on
