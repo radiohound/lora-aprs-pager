@@ -233,9 +233,9 @@ This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) at up to 22
 
 | Pager state (default settings) | Current |
 |---|---|
-| **Asleep:** screen off, still listening | **10.5 mA** |
+| **Asleep:** screen off, still listening (between the once-a-second wake-ups) | **10.5 mA** |
 | **Average,** screen off, pager still, including GPS wakes and a beacon every 10 minutes | **about 13 mA** |
-| **Screen at full brightness** | **about 96 mA** |
+| **Screen on, normal brightness** (not dimmed; the top brightness draws much more) | **about 96 mA** |
 | **Screen dimmed** | **about 71 mA** |
 
 On the 1500 mAh battery that is **about 4 to 5 days** with the screen off (estimated; a full run down has not been timed). The average depends
@@ -248,7 +248,10 @@ it too.
 Nothing needs setting up. Two of the savings, **GPS power off between searches** and the **40 MHz processor while the screen is off**, can be
 switched off under **Troubleshooting** on the phone setup page. They have run for 13 hours on battery with the pager still, and have been road tested with the screen off, but **not on long drives**.
 
-*How each figure was obtained, and the power use of every part we measured, are in the [power notes](docs/low-power.md#what-we-ended-up-with).*
+These were measured before the GPS position checks added on 2026-11-29, which may make GPS searches take longer.
+
+*How each figure was obtained, and the power use of the parts we measured, are in the [power notes](docs/low-power.md#what-we-ended-up-with); what
+each test ran is in [power tests](docs/power-tests.md).*
 
 ## Hardware
 
@@ -341,6 +344,7 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
 | `docs/benchmarks.md` | tile and vector measurements |
 | `docs/low-power.md` | where the power goes on this board, what was measured, how to save energy |
+| `docs/power-tests.md` | what each power test ran and switched, and the long battery runs |
 
 ## Not done yet
 

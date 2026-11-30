@@ -1,15 +1,16 @@
 # Low power on the LilyGO T-LoRa Pager
 
 What we measured and learned about where this device spends its battery, what we changed because of it, and what did not work.
-**Start with "What we ended up with".** Then comes advice on saving energy, then **every power figure we measured**, then the test history.
+**Start with "What we ended up with".** Then comes advice on saving energy, then **the power figures we measured**, then the history. What each
+test ran and switched is in **[power-tests.md](power-tests.md)**. These are practical bench measurements on one pager, to show where the power goes.
 
 ## What we ended up with
 
 | Pager state (default settings) | Current |
 |---|---|
-| **Asleep:** screen off, still listening | **10.5 mA** |
+| **Asleep:** screen off, still listening (between the once-a-second wake-ups) | **10.5 mA** |
 | **Average,** screen off, pager still, including GPS wakes and a beacon every 10 minutes | **about 13 mA** |
-| **Screen at full brightness** | **about 96 mA** |
+| **Screen on, normal brightness** (not dimmed) | **about 96 mA** |
 | **Screen dimmed** | **about 71 mA** |
 
 On the 1500 mAh battery that is **about 4 to 5 days** with the screen off (3 to 4 days with weak GPS reception, searching about 20% of the time
@@ -27,19 +28,27 @@ searches, longer while the pager is still, with **its power switched off**\*; th
 \* These two can be switched off under **Troubleshooting** on the phone setup page. They have run for 13 hours on battery with the pager still (no restarts or crashes,
 95% of GPS searches got a fix) and have been road tested with the screen off, but **not on long drives**.
 
+Turning the brightness to the top costs a lot more: the backlight at its highest level adds about **80 mA** over backlight off.
+
+These figures were measured before the **GPS position checks** and the **gyro check** added on 2026-11-29. A GPS search now lasts until a
+position passes the checks, so searches may take longer, above all with weak signals; that has not been re-measured. The gyro and
+acceleration sensors run only while the screen is on or dimmed; their cost then has not been measured.
+
 **About the four figures.** One pager (SX1262, 433 MHz), the firmware in this repository, a power analyser, whose measurements are precise:
 repeats of the same state within one automatic test mostly agreed within about 0.1 mA.
 
-* **Asleep, 10.5 mA:** the firmware's reading with these settings, 10.9 mA with the keyboard disconnected, less the 0.39 mA the pager drew
-  less with the keyboard connected (measured both ways with one test build: 11.37 and 10.98 mA).
+* **Asleep, 10.5 mA:** between wake-ups the analyser read 10.9 mA with the keyboard disconnected (11.1 average including the wake-ups); with
+  the keyboard connected the pager drew 0.39 mA less in a test build (11.37 and 10.98 mA). So 10.5 is worked out from those two; averaged with
+  the wake-ups it is about 10.7. Measured on the 2026-11-27 firmware.
 * **Average, about 13 mA:** calculated from the sleep current, GPS searches for about 6% of the time (what a 13 hour battery run showed in its
   last 8 hours) and the beacons.
-* **Screen, 96 and 71 mA:** read during start-up with the keyboard disconnected, not adjusted. They depend on the brightness setting.
+* **Screen, 96 and 71 mA:** read during start-up with the keyboard disconnected, not adjusted, at the brightness the pager was set to (not noted;
+  the default is 160 of 255). They depend strongly on brightness.
 * **Battery life:** calculated from the average, using 85% to 100% of the rated capacity.
-* **Driving, screen on:** 11 hours assumes about 112 mA (108 mA read with the screen on in an earlier build, plus about 4 mA for beacons about
-  once a minute) and 85% of the capacity. The analyser's 96 mA at full brightness (read during start-up) plus those beacons would give about 13
-  to 15 hours. Drawing the moving map has not been measured on its own, so 11 hours is the one to plan on. The two screen-off settings do not
-  change this figure.
+* **Driving, screen on:** 11 hours assumes about 112 mA (108 mA read once on an early build, just after a key press, plus about 4 mA for beacons
+  about once a minute) and 85% of the capacity. The analyser's 96 mA plus those beacons would give about 13 to 15 hours, and one later menu
+  reading on the default settings showed 65 mA with the screen on (brightness not noted). So brightness makes the biggest difference, and
+  11 hours is the careful figure to plan on. Drawing the moving map has not been measured on its own.
 * **Driving, screen off:** about 19 mA: the 10.5 mA sleep, about 4 mA of GPS searching (13% of the time, as in an earlier drive log) and about
   4.5 mA of beacons about every 68 s; 85% to 100% of the capacity gives about 2.8 to 3.3 days, rounded down here. The least certain figure:
   with the GPS supply switched off between searches, searching while moving may take a different share of the time.
@@ -56,7 +65,8 @@ What follows is measured where a number is given. Where there is none, the advic
   default. A shorter "off" time is the single cheapest saving. Any key or knob turn wakes it at once; there is no lock screen.
 * **Keep USB unplugged when you want to know the real current.** On USB the charger supplies everything, so the pager does not use
   light sleep (the serial port would disappear). Battery life figures only apply on battery.
-* **Turn the brightness down.** The backlight is a large part of the screen-on current. (Not measured separately.)
+* **Turn the brightness down** (Menu, **Options**, Brightness, or the setup page). The backlight is a large part of the screen-on current: at
+  its highest level it alone added about 80 mA.
 * **Beacon less often.** Each beacon is a transmission and wakes the GPS. The moving and standing-still intervals and the distance
   that counts as "moved" are on the setup page. Longer intervals cost less. (Not measured separately.)
 * **Lower the transmit power** if your contacts hear you well. The setup page has a power setting. (Not measured separately.)
@@ -77,23 +87,23 @@ The order that mattered, biggest first:
    (make the pins inputs). Otherwise the chip lives off the pins and you save nothing, or lose current. Then check the chips that share
    those lines: on this board the radio needs the SD card's chip-select (see "The SD card also stops the radio"). Check each one with a gauge reading:
    cutting the SD rail alone saved nothing, cutting the radio rail made things 18 mA worse.
-3. **Put the display panel itself to sleep**, not just the backlight (about 13 mA).
+3. **Put the display panel itself to sleep**, not just the backlight (about 13 mA, from one rough gauge test).
 4. **Do not stream the GPS to a sleeping processor.** The continuous serial data keeps waking it. Put the GPS to sleep and wake it on a
-   schedule. On this board, switching its supply off (backup supply kept, signal pins and reset released) drew 7.7 mA less than its backup
-   mode; that is still being tested (see "GPS"). Cyclic tracking is unreliable without a good sky view.
+   schedule. On this board, switching its supply off (backup supply kept, signal pins released) drew 7.7 mA less than its backup mode, and is
+   now the default, with the reset line released too (see "GPS"). Cyclic tracking is unreliable without a good sky view.
 5. **Drive the pins you depend on.** `GPS_RST` (expander pin 7) must be set high or the GPS never starts.
 6. **Mind the knob on battery.** Switch its interrupts off during a transmission.
 7. **Measure with the instantaneous gauge register, on battery, and log the time spent asleep.** If the processor is being woken half the
    time, no other saving will show.
 
 Small or no gain here (power analyser): the amplifier control, keyboard supply and light (keyboard disconnected), and backlight pin (within 0.11 mA). **Keep NFC off**
-(powering it added 20 mA). Disabling the haptic driver saved about 0.5 mA; the firmware now disables it between buzzes.
+(powering it added 20 mA). Disabling the haptic driver saved 0.47 mA; the firmware now disables it between buzzes.
 
 **Processor speed** also counts while it is awake: 40 MHz instead of 80 saved about 9.5 mA (now on by default with the screen off).
 
 ## Everything we measured
 
-Every power figure from the work, in one place. **A** = power analyser (precise). **G** = the pager's fuel gauge (earlier work, good to about
+The power figures from the work, in one place. **A** = power analyser (precise). **G** = the pager's fuel gauge (earlier work, good to about
 3 mA). Unless noted, analyser runs had the **keyboard disconnected**. "Whole pager" is the total draw; "change" is what one thing added or
 saved. The conditions of each test are in the history below.
 
@@ -102,11 +112,12 @@ saved. The conditions of each test are in the history below.
 | State (whole pager) | Current | How |
 |---|---|---|
 | Before any power work | about 65 mA | G |
-| Screen on, bright / dimmed (during start-up) | about 96 / 71 mA | A |
-| Asleep, **today's default** (GPS supply off, 40 MHz, haptic off between buzzes) | **10.9 mA** (10.5 with the keyboard) | A |
+| Screen on, normal brightness / dimmed (during start-up) | about 96 / 71 mA | A |
+| Asleep, default settings (GPS supply off, 40 MHz, haptic off between buzzes), 2026-11-27 firmware | **10.9 mA between wakes, 11.1 average** | A |
+| The same with the keyboard connected | about 10.5 between wakes, 10.7 average | worked out |
 | The same settings in the gyroscope test build, keyboard disconnected / connected | 11.37 / 10.98 mA | A |
-| Asleep, GPS supply off, 80 MHz, haptic left enabled | 11.9 mA | A |
-| Asleep, GPS backup mode, 80 MHz, haptic left enabled (the earlier default) | 19.5 mA | A |
+| Asleep, GPS supply off, 80 MHz, haptic left enabled | 11.9 mA average (11.76 between wakes) | A |
+| Asleep, GPS backup mode, 80 MHz, haptic left enabled (the earlier default) | 19.45 mA average (19.31 between wakes) | A |
 | Radio asleep, GPS in backup mode | 13.17 and 13.22 mA | A |
 | Radio asleep, GPS supply off, haptic enabled | 5.52 mA | A |
 | Radio asleep, GPS supply off, haptic disabled, keyboard connected | 4.75 to 4.79 mA at the start; 4.96 to 5.04 later in the same test | A |
@@ -129,7 +140,7 @@ saved. The conditions of each test are in the history below.
 | Awake, GPS on (whole pager): 80 / 40 / 20 MHz | 51.9 / 42.4 / 38.4 mA | A |
 | While transmitting (whole pager): 80 / 40 / 20 MHz | 150 / 137 / 132 mA | A |
 | Light sleep instead of staying awake | saves about 22 mA | G |
-| One wake a second while asleep | 0.14 mA | A |
+| One wake a second while asleep, 80 / 40 MHz | about 0.14 / 0.2 mA | A |
 
 20 MHz is not used: about 10% of the GPS lines were bad. 80 MHz instead of 240 helps too, but is a small part of the picture (G).
 
@@ -147,7 +158,7 @@ saved. The conditions of each test are in the history below.
 
 | What | Current | How |
 |---|---|---|
-| Searching (the GPS itself) | about 10 to 11 mA | A |
+| GPS on, against GPS in backup mode (so more than this against a switched-off GPS) | about 10 to 11 mA | A |
 | Backup mode instead of switching its supply off | **7.7 mA more** (data sheet standby: about 0.05 mA) | A |
 | Supply off but its serial lines still driven | about 28 mA leak | G |
 | Cutting its supply while the processor was awake and driving the lines | no saving (64 against 65 mA) | G |
@@ -157,14 +168,15 @@ saved. The conditions of each test are in the history below.
 
 | Part or change | Current | How |
 |---|---|---|
-| Display panel asleep, not only the backlight off | saves about 13 mA | G |
+| Display panel asleep, not only the backlight off | saves about 13 mA (one rough test) | G |
 | SD card powered and idle, chip-select high / floating | 0.38 / 0.77 mA | A |
 | SD card off with its chip-select still driven high | about 14 mA leak | G |
-| SD card off with SCK and MOSI driven high | **16.4 mA more** | A |
+| SD card off with SCK and MOSI driven high (weakest pin strength) | **16.4 mA more** | A |
+| SD card off with its chip-select driven high (weakest pin strength; a short reading) | about 8.4 mA more | A |
 | SPI pull-up supply driven high / low | 0.87 mA more / no change | A |
 | NFC chip powered | **20.2 mA more** | A |
 | Haptic driver left enabled | 0.47 mA | A |
-| **Gyroscope** on, 25 readings a second (the app does not use it) | **1.47 to 1.48 mA more** | A |
+| **Gyroscope** on, 25 readings a second, asleep (the app runs it only while the screen is on) | **1.47 to 1.48 mA more** | A |
 | Motion sensor's tilt and movement detectors | about 0.07 mA | data sheet only |
 | Motion chip without its firmware, against running it | 0.27 to 0.28 mA **more** | A |
 | Keyboard connected, against disconnected | **0.39 mA less** (cause unknown) | A |
@@ -189,8 +201,9 @@ saved. The conditions of each test are in the history below.
 
 * **About 4.6 mA of the sleep current has not been traced** (about 4.8 to 5 mA with the radio asleep and GPS off, keyboard connected).
 * Why GPS backup mode and deep sleep draw so much, and why the keyboard lowers the current.
-* Not measured: drawing the close-up maps with the screen on; the effect of brightness, transmit power or beacon interval on their own;
-  running without an SD card.
+* Not measured: drawing the close-up maps with the screen on; the gyro and acceleration sensor with the screen on; sounds, and sleep after one
+  has played; search time with the new GPS position checks; the effect of transmit power or beacon interval on their own; running without an
+  SD card. All transmit figures are at the transmit power the pager was set to (default 20 dBm; not noted for each run).
 
 ---
 
@@ -206,7 +219,7 @@ it was not the processor, the GPS or the radio doing their jobs:
 | Processor in **light sleep** between events | 22 mA | stop the CPU; wake on radio, key, knob, the motion sensor or a 1 s timer (not on GPS data, see below) |
 | **SD card** chip-select floated while its supply is off | 14 mA *against the leaking state* | not a saving against a card left powered: that is about 0.4 mA, see "Power analyser measurements" |
 | **Display panel** put to sleep (not just the backlight) | 13 mA | panel sleep command |
-| **GPS** unpowered *and its serial pins floated* | 28 mA | measured, but the firmware uses GPS backup mode instead (below) |
+| **GPS** unpowered *and its serial pins floated* | 28 mA | against the leaking state; the firmware now switches the supply off this way by default |
 | Radio in standby instead of receiving | 6 mA | not used: receiving is the job |
 
 The pieces add up: 47 mA (light sleep, GPS off, SD off) - 14 (SD chip-select) - 28 (GPS pins) = about 5-6 mA, which is what we
@@ -318,6 +331,7 @@ Measured with the fuel gauge in the earlier work, no change beyond noise (the la
 * **Cyclic tracking** (`CFG-PM-OPERATEMODE` = cyclic, one fix per 10 s) works when the receiver has a good view. The pager was asleep 90%
   of the time and read 42 mA. **Indoors it cannot hold a fix** and falls back to streaming continuously: 26% asleep, 60 mA. It is
   unreliable and we do not use it.
+* **Today's default** is switching the supply off between searches (below). **Backup mode** is what it does with that setting off.
 * **Backup mode** (`UBX-RXM-PMREQ`, backup flag, wake on UART RX edge). It is woken by sending it `0x00` bytes (see "A wake-up can go
   unheard"). The firmware wakes it, waits for a new fix (at least 6 s), then puts it back. How long it may search (`src/gpsduty.h`): up to 5 minutes until the first
   fix since start-up; after that 30 s, then 90 s and 3 minutes after misses. After a miss it retries after 1 minute twice, then every 5 minutes
@@ -325,21 +339,26 @@ Measured with the fuel gauge in the earlier work, no change beyond noise (the la
   costs more, as the processor does not light-sleep meanwhile (not yet measured). While the screen is on it runs
   continuously.
 * **Backup mode costs much more than expected on this board: switching the supply off saved 7.7 mA** (leak test, radio asleep: 13.17 mA with
-  the GPS in backup mode, 5.52 mA with its supply off and lines released; the MIA-M10Q data sheet gives about 0.05 mA for software standby).
+  the GPS in backup mode, 5.52 mA with its supply off and its serial lines released; in that test the reset line was held low, which later builds
+  release. The MIA-M10Q data sheet gives about 0.05 mA for software standby).
   Why is not known. One guess is that the antenna supply (`VCC_RF`) stays on.
 * **Option "Switch GPS power off between searches"** (phone setup; **on by default** since 2026-11-28; test builds can force it with `-DFORCE_GPSOFF`). The supply
   is cut and `GPS_RX`, `GPS_TX`, `PPS` and the reset line are released (the data sheet says not to drive the pins in hardware backup). The
   backup supply stays on. **Do not hold reset low while it is off:** the first version did, and every fix then took 75 to 82 s with the 30 s
   searches all missing. With reset released, the searches after power-off took 19, 14 and 15 s (USB test), data arriving about 250 ms after
   power-on. On battery (analyser, 19 minutes) sleep was 11.9 mA, both expected beacons were received (the second about 85 s late), and there
-  were no restarts; searches there lasted 30 to 67 s and whether each got a fix is not known (the log was lost with the power). Still to test:
-  long runs, moving, and without motion wake (after a power-off the position moved up to 92 m, which the 150 m filter for a quiet motion sensor
-  ignored; without the sensor the limit is 40 m).
+  were no restarts; searches there lasted 30 to 67 s and whether each got a fix is not known (the log was lost with the power). A 22 hour run
+  followed with no crashes (317 searches with a fix, 35 without), and the 13 and 11 hour runs below. It has been road tested with the screen
+  off, not on long drives. After a power-off the position moved up to 92 m, which the 150 m filter for a quiet motion sensor ignored; without
+  the sensor the limit is 40 m.
+* **The GPS position checks** (added 2026-11-29; see the README) also apply while the screen is off: a search ends only on a position that
+  passes them, a refused one counts as no fix, and a jump being checked can keep the GPS on up to 40 s longer. Switching the GPS off on
+  purpose does not count as losing the fix. Their effect on power has not been measured.
 * **The pager's own buzz woke the GPS.** In a 22 hour run with the pager still, 34 of 35 motion wakes in the saved log came within seconds
   after a beacon (nearly all about 0.23 s after it): the pager buzzes after a beacon, and the motion sensor reported steps. Each caused extra
   GPS searches. Motion reports are now ignored for 3 s from the start of any buzz (`src/buzzquiet.h`). Confirmed in a 13 hour battery run: 52 reports ignored, and the only 2 motion wakes were from picking the pager up.
 * **Haptic driver** (not part of the GPS, noted here with the other change): it is now enabled only around a buzz and disabled 2 s after the
-  latest one (`src/hapticpower.h`). Left enabled it cost 0.47 mA in the leak test. With the change, buzzes were felt from the disabled state (beacons, a USB test and five single knob clicks). In the analyser run below, sleep read 10.9 mA, about 0.9 mA under the run before; more than the 0.47 expected, and the rest is not explained.
+  latest one (`src/hapticpower.h`). Left enabled it cost 0.47 mA in the leak test. With the change, buzzes were felt from the disabled state (beacons, a USB test and five single knob clicks). In the analyser run below, sleep averaged 11.1 mA, about 0.8 mA under the run before (11.9); more than the 0.47 expected, and the rest is not explained.
 * **Position and time hint at boot** (the receiver accepts both: checked with the acknowledgments of `CFG-NAVSPG-ACKAIDING`, which a
   development check in the firmware turns on, `GPS_HINT_CHECK`; how much they speed up a fix has not been measured): the last good fix (saved to flash after a move of 3 km or more, at most every 10 minutes) and the
   RTC time are sent as `UBX-MGA-INI-POS_LLH` and `UBX-MGA-INI-TIME_UTC`. They shorten the first fix after a cold start. The M10's backup
@@ -427,20 +446,21 @@ From their `variants/esp32s3/tlora-pager` and `src/sleep.cpp` (read 2026-11-23, 
   gauge average 19 mA) the board used more than in the best light-sleep configuration. Possible explanations: pins left in a leaking
   state during deep sleep, or the +/-1 mAh error. Not resolved, so we do not treat 6 mA as exact.
 * **Real listening configuration.** The 6 mA figure has the GPS off and the radio in standby. Receiving adds about 6 mA, and the GPS
-  duty cycle adds more. The measured result of the real build is below.
+  duty cycle adds more. What the real build draws is in "What we ended up with".
 * **About 4.8 to 5 mA remains with the GPS supply off and the radio asleep** (keyboard connected; it was 5.5 mA with the keyboard
   disconnected and the haptic driver still enabled) and has not been traced. Three rounds of leak tests did not find it (see below). Finding
   it may need parts of the board measured separately.
 * **Deep sleep with the processor's pins released read about 23.5 mA** at the end of the third leak test (25 mA in the second), far above
   light sleep. Not explained.
-* **40 MHz with the GPS supply option** has had one 13 hour battery run with the pager still (see "Power analyser measurements"); neither has been tested while moving.
-* **Radio, GPS and beacons on battery** have been tested on one pager in runs of up to about an hour, including a 40 minute drive (27
-  beacons sent, none failed; the 26 in the compared period were all heard). Longer runs are still to be done.
+* **40 MHz with the GPS supply option** has had battery runs of 13 and 11 hours with the pager still, and road tests with the screen off, but no
+  long drives.
+* **Radio, GPS and beacons on battery** have run up to 22 hours with the pager still, and on drives including a 40 minute one (27 beacons sent,
+  none failed; the 26 in the compared period were all heard). A battery has not been run all the way down.
 * **Restarts in light sleep.** Two causes were found and fixed: interrupt-watchdog resets from a storm of level interrupts on the wake pins
   (every wake pin's processor interrupt is now switched off before sleeping), and task-watchdog resets with the main loop stuck in the radio
   library's channel check, which waits with no time limit (the firmware now limits it, resets the radio, and backs off if it keeps failing).
-  Why the channel check stuck on that occasion is not known. The runs since have had no restarts, but they were short. `PW` keeps a restart
-  list in memory that survives such resets.
+  Why the channel check stuck on that occasion is not known. Later runs, up to 22 hours, had no crashes. `PW` keeps a restart list in memory
+  that survives such resets.
 
 ## Reproducing and testing
 
@@ -453,17 +473,20 @@ USB serial commands (115200 baud). Open the port without setting DTR or RTS, whi
 | `P` + `D0/1` | panel sleep off / on |
 | `P` + `G0/1` | GPS backup cycle off / on |
 | `P` + `L0/1` | light sleep off / on |
-| `PW` | print the logs: restarts, power events, beacons, GPS searches (retries, motion, metres moved, next sleep), stuck channel checks |
+| `PW` | print the logs: restarts and restart history, power events, beacons, GPS searches (retries, motion, metres moved, next sleep), lost fixes, GPS signal and position checks, direction changes, map timings, stuck channel checks |
+| `I` | print the motion record (one line every 5 s with the screen on); `I9` restarts the GPS receiver (a test) |
 | `PT` | pretend the next channel check never finishes (tests the recovery) |
 | `PB0`..`PB3` | screen repairs for diagnosing a dark screen: backlight PWM, panel sleep-out, display-on, full re-init |
 | `PO<seconds>` | set the screen-off time (dim comes at half of it) and save it |
-| `PA<seconds>` | print the average, minimum and maximum gauge current (on USB it reads the charger) |
+| `PA` | print the stored screen-off current readings: how many, average, minimum, maximum (readings with USB in are skipped) |
 | `PN` | count the bytes the GPS sends, per second, for 12 s |
 | `PR` | in the test builds only: print the saved results of the automatic test |
 | `B` | dump the fuel gauge registers |
 
 For real numbers, use the menu: with USB unplugged and the screen off for a few minutes, wake it and read the screen-off battery line
 in the Backspace menu.
+
+What each test build ran, step by step, and what went differently: [power-tests.md](power-tests.md).
 
 **Automatic test builds** (`pio run -e powertest -t upload`, `-e leaktest` or `-e gyropower`): each runs once, 60 s after start-up, only without USB power.
 `powertest` steps through sleep, 80/40/20 MHz awake, GPS on, and three short status transmissions under the saved call sign. `leaktest`
@@ -474,17 +497,17 @@ script), and the USB command `Z` prints how many readings arrived in each block.
 Flash the normal build again afterwards.
 
 The experiment code that produced the earlier tables (a self-running test that stepped through the savings while the screen was off,
-logged the average current and the share of time asleep, and a 30-minute deep-sleep capacity test) is in the git history of the
-`power-saving` branch.
+logged the average current and the share of time asleep, and a 30-minute deep-sleep capacity test) is not in this repository's public history;
+its results are in [power-tests.md](power-tests.md#early-gauge-experiments-2026-11-23-and-24).
 
-## Power analyser measurements (2026-11-25 and 26)
+## Power analyser measurements (2026-11-25 to 27)
 
 **Normal firmware, screen off** (15 minutes): sleeping **19.45 mA** on average and very steady (the one-second timer wakes add only about
 0.14 mA); GPS searches about **51.5 mA** with the processor at 80 MHz. During start-up the screen read about 96 mA bright and 71 mA dimmed,
 and a beacon with the screen off about 141 mA for 2.5 s. Brief peaks of 80 to 100 mA during searches look solid on a zoomed-out graph but
 barely change the average.
 
-**Processor speed** (automatic test; the two 80 MHz repeats with the GPS on agreed within 0.1 mA):
+**Processor speed** (automatic test; the two 80 MHz repeats with the GPS on agreed within about 0.1 mA):
 
 | Awake | 80 MHz | 40 MHz | 20 MHz |
 |---|---|---|---|
@@ -493,11 +516,11 @@ barely change the average.
 | GPS lines read (good / bad) | 514 and 552 / 0 | 540 / 0 | 379 / 43 |
 | During a transmission | 150 mA | 137 mA | 132 mA |
 
-The GPS itself is about 10 to 11 mA. Radio receiving costs **6.1 mA** (asleep 13.22 mA, receiving 19.35 mA, both in light sleep). At 20 MHz
+GPS on drew about 10 to 11 mA more than GPS in backup mode. Radio receiving costs **6.1 mA** (asleep 13.22 mA, receiving 19.35 mA, both in light sleep). At 20 MHz
 about 10% of GPS lines were bad, so it is not used. A packet was sent at each speed and all three were received; a few packets were read
 without errors, too few to judge reception. **Option "Slower processor (40 MHz) while the screen is off"** (**on by default** since 2026-11-28; `-DFORCE_SLOW40`):
-in a 16 minute recording of the normal firmware, searches drew about **39 mA instead of 51.5**, sleep unchanged. Its GPS reliability in normal
-use is still to be checked (`PW` counts good and bad GPS lines at each speed).
+in a 16 minute recording of the normal firmware, searches drew about **39 mA instead of 51.5**, sleep unchanged. In the 13 hour run below about
+0.32% of GPS lines were bad at 40 MHz, about the same as at 80 MHz (`PW` counts good and bad GPS lines at each speed).
 
 **Leak test 1: the SD card and the shared SPI lines** (radio and GPS asleep; baseline 12.85 mA, repeats within 0.02; the last three steps
 were not recorded). From LilyGO's schematic: 10 k pull-ups on MOSI, SCK and MISO go to `SPI_PULLUP_EN` (expander P13, which the firmware
@@ -516,7 +539,7 @@ So switching the card off saves about **0.4 mA** against an idle card, and the s
 
 | Change | Against the baseline |
 |---|---|
-| **GPS supply off, its lines released** (instead of backup mode) | **-7.7 mA** |
+| **GPS supply off, serial lines released, reset held low** (instead of backup mode) | **-7.7 mA** |
 | NFC chip powered | **+20.2 mA** (keep it off) |
 | Haptic driver disabled | -0.47 mA |
 | NFC chip-select floating or low, keyboard light and supply, backlight pin, amplifier control, header pin | within 0.11 mA |
@@ -539,6 +562,11 @@ no two misses in a row in the 96 searches the log keeps (the last 8 hours: media
 0.32% of GPS lines were bad after the first 93 minutes (0.8% in those), about what 80 MHz gave. From these two runs together, an estimate of
 about **13 mA** on average with the pager still (about 4.7 days from 1500 mAh, 4 days from 85% of it); the battery was not run down.
 
+**Other long runs** (details in [power-tests.md](power-tests.md#long-battery-runs-no-analyser-figures-from-the-pagers-own-logs)): 11 hours still
+on the default settings gave 124 searches with a fix and 7 without, no crashes, and a **fuel gauge average of 12 mA with the screen off**, a
+rough independent check of the 13 mA. A **second, new pager** left overnight in a test build did much worse: 33 searches with a fix and 25
+without in the last 58; why is not known. So the 95% is one pager in one place. All these were before the new GPS position checks.
+
 **Earlier fuel gauge comparison** (2026-11-25, 20 minute runs, pager still): 21 mA with the SD card switched off and 21 mA with it left
 powered, searching 6% and 4% of the time. That fits the analyser's 0.4 mA. How the 2026-11-24 build read as low as 14 mA has not been
 established; it also had the radio and GPS wake faults described above, so it is not certain that everything in it was working.
@@ -550,14 +578,15 @@ For the lowest sleep measured with the radio receiving, **10.9 mA** (keyboard di
 | Part | About | How it is known |
 |---|---|---|
 | Radio receiving | 6.1 mA | analyser: radio asleep against receiving |
-| Wakes once a second | 0.14 mA | analyser, on the normal settings |
+| Wakes once a second | about 0.14 to 0.2 mA | analyser; the 10.9 mA figure leaves them out |
 | Motion sensor's tilt and movement detectors | 0.07 mA | data sheet; our test could not measure it reliably |
 | **Not traced** | **about 4.6 mA** | what is left |
 
-The larger measurements agree: with the GPS supply off and the radio asleep the leak test read 5.52 mA, and 5.52 + 6.1 = 11.6 mA, close to the
-11.9 mA measured with that option. One smaller gap is not explained: disabling the haptic driver between buzzes should have saved about
-0.47 mA, but sleep fell about 1 mA between the two runs (separate recordings). With the pager still, the 13 mA average estimate is the 10.9 mA
-sleep, about 1.6 mA of GPS searching (6% of the time) and about 0.5 mA of beacons; it was built from these figures, so it does not check them.
+The larger measurements are consistent: with the GPS supply off and the radio asleep the leak test read 5.52 mA, and 5.52 + 6.1 = 11.6 mA, close
+to the 11.9 mA measured with that option. One gap is not explained: disabling the haptic driver between buzzes should have saved about
+0.47 mA, but the average fell about 0.8 mA between the two runs (separate recordings). With the pager still, the 13 mA average estimate is the
+10.5 to 10.9 mA sleep, about 1.6 mA of GPS searching (6% of the time) and about 0.5 mA of beacons; it was built from these figures, so it does
+not check them (the 11 hour run's gauge reading of 12 mA is the rough outside check).
 Candidates for the untraced part, none measured: the processor and its memories in light sleep, the sleeping display panel, other chips on the
 always-on supply, the power converters, or a signal line that still leaks.
 
@@ -573,14 +602,14 @@ work (the test does not separate them). The data sheet gives 1.07 mA for the chi
 | Keyboard disconnected (three on blocks) | 11.37, 11.35, 11.34 mA | 12.84, 12.82, 12.81 mA | **1.475, 1.473, 1.473 mA** |
 | Keyboard connected (one off and one on block) | 10.98 mA | 12.46 mA | **1.48 mA** |
 
-The first run was stopped a little early: its last off block had only about 14 s of usable data (the three on blocks were complete).
+In the first run the scroll wheel was turned early in the last off block, leaving only a few seconds of it usable (the three on blocks were complete).
 **With the keyboard connected the pager used about 0.39 mA less**, gyroscope off or on. One run each; why is not known. All the analyser
 figures before this day were taken with the keyboard disconnected; whether the same difference applies to the normal firmware has not been
 checked, so they have not been corrected.
 
-The application uses the gyroscope only while the screen is on, to check the direction arrow after a stop (not with the screen off, and its
-cost with the screen on has not been measured). The idea tried in test builds is to let it notice turns while the GPS sleeps, for turn beacons. The
-plan, **not built**: on while travelling, off after the pager has sat still for several minutes, so it would add nothing to the still figures.
+The application now runs the gyroscope only while the screen is on or dimmed, to check the direction arrow after a stop, together with an
+acceleration sensor for the motion record (USB `I`). Neither runs with the screen off. Their cost with the screen on has not been measured.
+Using the gyroscope while the GPS sleeps, to notice turns for turn beacons, has been tried in test builds only.
 
 ## Leak test, round 3 (2026-11-28)
 
@@ -597,11 +626,13 @@ numbers read back.
 | Shared MISO line pulled low / high | 0.00 / +0.08 mA |
 | Clock and NFC interrupt lines pulled high; unused UART0 pins pulled high | +0.04 / -0.02 mA |
 
-**No new saving was found.** About the audio lines: the baseline rose by about 0.2 mA after they had been pulled and released. Our likely
-explanation, not proven, is that the test did not put them back as they started but left them floating; in the last, combined step, pulling them
-low again gave back about 0.23 mA. As the application leaves them (never touched) the baseline was already low, so nothing was changed. The
-motion chip result suggests that with motion wake switched off, when the application never loads the sensor's firmware, loading it might save
-power; that has not been tested from a normal start, and nothing was changed.
+**No new saving was found.** About the audio lines: the baseline rose by about 0.2 mA after they had been pulled and released. Our likely explanation, not proven, is that the
+test did not put them back as they started but left them floating; in the last, combined step, pulling them low again gave back about 0.23 mA.
+The application now plays sounds, and releases these lines afterwards; **sleep current after a sound has not been measured.**
+
+The motion chip result (it drew less running its firmware than without) matters less now: since the gyro check was added, the application loads
+the firmware shortly after start-up even with motion wake off, and the chip's movement detectors stay on. The effect on sleep current has not
+been measured.
 
 ## Result of the earlier build (2026-11-24)
 
