@@ -21,12 +21,13 @@ You do not need to open the pager to use this firmware.
 
 The plastic guard is held by **four screws: two under the keyboard and two under the screen.**
 
-Lift off the **keyboard board**. This uncovers **two** of the guard's screws.
+Lift off the **keyboard board**. Under it are **two** of the guard's screws. One is in plain view on the right; **the other lies under the red
+double-sided tape at the lower left.**
 
 ![The keyboard board removed](disassembly/IMG_7771.jpg)
 
 *The keyboard board lifted off, showing the plastic guard under it, with several red tape pads. One of the guard's screws is in view on the
-right. The other is not to be seen here: comparing with the next photo, it appears to be under the lower left red pad.*
+right. **The other is hidden under the red double-sided tape at the lower left.***
 
 ## 3. Loosen the screen (the difficult part), then remove the guard
 
