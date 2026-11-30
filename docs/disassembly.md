@@ -33,7 +33,7 @@ right. The other is not to be seen here: comparing with the next photo, it appea
 The screen is held down to the plastic guard with **very strong double-sided tape**, over the guard's other two screws.
 
 * What worked, eventually: **prying gently and sliding a small craft knife (X-Acto) under the screen to cut the tape**.
-* Even then the author had to **force the display much more than was comfortable** to get it loose.
+* Even then I had to **force the display much more than was comfortable** to get it loose.
 
 ![Screen folded out of the way, the plastic guard still in place](disassembly/IMG_7761.jpg)
 
