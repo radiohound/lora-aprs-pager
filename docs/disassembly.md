@@ -52,6 +52,8 @@ The main board is now almost free of the back of the case.
 *The board partly lifted, with the screen still attached to it. It is **still connected to the GPS antenna, and probably to the battery**. The
 white connector on the left, with the red and black wires, is the **speaker**. The black cable on top goes to the connector marked LORA.*
 
+## 5. The battery, in the back of the case
+
 ![The back of the case with the battery](disassembly/IMG_7760.jpg)
 
 *The back of the case with the board out: the battery and its three-wire connector, the GPS antenna (the small square patch, bottom left) and
