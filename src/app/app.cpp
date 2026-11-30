@@ -2450,4 +2450,7 @@ void loop() {
   // redraw at most every 300 ms (stations and GPS arrive in bursts)
   if (dirty && screenState != 2 && millis() - lastDraw > 300) { dirty = false; lastDraw = millis(); render(); }
   else if (notice && millis() > noticeUntil && !dirty) { notice = nullptr; dirty = true; }
+  // once, with the first screen (the map credits) up: list the map files, so that the first map that needs them does not wait. The credits'
+  // clock starts again afterwards, so that none of the text goes by unseen.
+  { static bool listed = false; if (!listed && lastDraw && haveVector) { listed = true; vmListFiles(); if (creditsOn) creditsAt = millis(); } }
 }

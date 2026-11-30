@@ -59,6 +59,9 @@ static bool vmGunzip(const uint8_t *in, size_t n, std::vector<uint8_t> &out) {
   bool ok = st == TINFL_STATUS_DONE && outLen == size; if (!ok) vmFails++;
   return ok;
 }
+static void vmReadCoverage(const char *folder, std::vector<VmLand> &list, bool &done, size_t most);
+// Read which files the public base map is in, ahead of the first map that wants it (3.6 s with 108 files).
+static void vmListFiles() { vmReadCoverage("base", vmBases, vmBasesRead, VM_BASE_MOST); }
 // Close every file and forget the tiles: before the card's power goes off. The lists of which files cover what are kept across that (reading
 // them again took 2.6 s with the 108 files of a split map): a card is looked for at start-up only, so after changing it the pager is
 // restarted. forgetLists: read them afresh too (a test command).
