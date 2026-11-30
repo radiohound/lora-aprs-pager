@@ -323,6 +323,15 @@ They cover the APRS frame parser and beacon builder, GPS sentences, the u-blox m
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
+| `src/fixgate.h`, `src/fixhold.h` | which GPS positions are believed; my marker through a short dropout while sending (plain C++) |
+| `src/gyroturn.h`, `src/app/gyro.h` | how far the pager has turned (plain C++); running the gyro while the screen is on |
+| `src/motionrec.h`, `src/app/motion.h`, `src/buzzquiet.h` | the record of motion beside the GPS; the motion sensor; ignoring the pager's own buzz |
+| `src/batterywarn.h`, `src/tones.h`, `src/msgsounds.h`, `src/refusal.h`, `src/levels.h` | battery warnings, warning tones, message sounds, spoken refusals, volume and brightness steps (plain C++) |
+| `src/repeater.h`, `src/txbackoff.h`, `src/rsthist.h`, `src/hapticpower.h` | which repeater sent a copy, waiting after failed sends, the restart history, powering the haptic driver (plain C++) |
+| `src/clock.h`, `src/textedit.h` | local time; typing on the keyboard (plain C++) |
+| `src/display.h`, `src/xl9555.h`, `src/ui_icons.h` | the screen, the I/O expander, the status icons (made by `tools/make_ui_icons.py`) |
+| `src/app/powertest.h`, `src/app/leaktest.h`, `src/app/gyropower.h` | power measurement builds only, not part of the normal firmware |
+| `src/chase.h` | what the map follows (me or a chosen station), and keeping the screen on (plain C++) |
 | `src/gsv.h`, `src/app/gpsscreen.h` | the satellite sentences (plain C++), and the GPS screen |
 | `src/vtiles.h`, `src/vrender.h`, `src/vbase.h`, `src/vwide.h`, `src/vterrain.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
@@ -343,8 +352,16 @@ there is no easy map downloader yet, and no terrain for the public base map.
 
 ## Releases
 
-> **The latest release is older than the code here** and lacks several recent fixes (among them: the radio with the SD card switched off, the
-> GPS wake-up, and message acknowledgements). To get those, build from source.
+> **The latest release is far behind the code here.** It was made on 2026-11-23, and much of what this page describes is not in it. To get
+> these, build from source:
+>
+> - **Maps:** close-up vector maps with terrain, free public maps for anywhere in the world, the heading-up map, the GPS screen, and running
+>   without a card or without maps.
+> - **GPS:** the checks on doubtful positions, the gyro check on the direction arrow, keeping my marker through the dropouts that sending
+>   causes, and restarting a stuck receiver.
+> - **Alerts:** low battery warnings, sounds and a large box for a new message, spoken refusals, larger notices, and speaker volume.
+> - **Power and fixes:** further savings with the screen off (the figures under [Battery life](#battery-life) are not the release's), and fixes
+>   made since, among them for restarts in sleep, the radio with the SD card switched off, GPS wake-ups and message acknowledgements.
 
 The latest release is **v0.1.0-alpha.2** (about 24 mA with the screen off instead of about 65 mA; the first was v0.1.0-alpha.1). Both are testing releases, meant for people who are comfortable building firmware and who hold an amateur radio licence.
 Bug reports are welcome. Not done yet is listed above; changing to the registered tocall once it is listed (the pager currently transmits as the
