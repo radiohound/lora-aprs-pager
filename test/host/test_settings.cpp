@@ -74,7 +74,9 @@ int main() {
     PagerSettings a3; a3.moveMetres = 300; settingsUpgradeMove(a3, false); expect(a3.moveMetres == 300, "another saved distance is kept"); }
   { M m7 = good(); m7["headup"] = "1"; PagerSettings u7; std::string e7; expect(parse(m7, u7, e7) && u7.headingUp, "heading-up setting parsed");
     std::string j7 = settingsToJson(u7); expect(j7.find("\"headup\":1,") != std::string::npos, "JSON carries it");
-    PagerSettings d7; expect(!d7.headingUp, "heading-up is off by default"); }
+    PagerSettings d7; expect(d7.headingUp, "heading-up is on by default");
+    std::string later; expect(settingsLaterDefault("headup", later) && later == "1", "settings saved before heading-up existed read as on");
+    M off = good(); off["headup"] = "0"; PagerSettings u0; expect(parse(off, u0, e7) && !u0.headingUp, "a saved north-up choice is kept"); }
   { M m8 = good(); m8["mapterr"] = "1"; m8["tedge"] = "1"; PagerSettings u8; std::string e8; expect(parse(m8, u8, e8) && u8.terrain == 1 && u8.trailEdge, "map terrain and trail outline parsed");
     { M m9 = good(); m9["mapterr"] = "2"; PagerSettings u9; std::string e9; expect(parse(m9, u9, e9) && u9.terrain == 2 && settingsToJson(u9).find("\"mapterr\":2") != std::string::npos, "terrain off");
       m9["mapterr"] = "3"; expect(!parse(m9, u9, e9), "terrain 3 refused"); }

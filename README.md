@@ -110,8 +110,8 @@ placed over a demo map.*
 
   <a href="docs/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
-- **Heading-up map (new; off by default).** Press **H**, use the menu or tick it on the phone setup page, and the map turns so the way
-  you are moving is at the top, with a north arrow. Station icons and call signs stay upright; the names printed in the map tiles turn with the
+- **Heading-up map (new; on by default).** The map turns so the way you are moving is at the top, with a north arrow. For north-up, press
+  **H**, use the menu or clear its box on the phone setup page; the choice is kept (a pager that already saved north-up stays north-up). Station icons and call signs stay upright; the names printed in the map tiles turn with the
   map. The direction comes from the GPS, so it needs movement (about 4 km/h or more); it changes in steps of 5 degrees or more, and when you stop,
   the last direction is held (after a stop, the checks described under **Position chevron** also decide when the map turns). It is north-up
   until a first direction is known, and while you pan or scroll the list, or follow another station.

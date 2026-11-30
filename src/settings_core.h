@@ -36,7 +36,7 @@ struct PagerSettings {
   bool rxDuty = false;             // while the screen is off the radio sleeps and wakes in short bursts to catch a packet's preamble (only at SF11/SF12; off until tested against real traffic)
   bool slow40 = true;              // processor at 40 MHz instead of 80 while the screen is off and no USB is connected (saves about 9 mA while awake)
   bool gpsPowerOff = true;          // switch the GPS supply off between searches (screen off) instead of its backup mode: saved 7.7 mA in the leak test
-  bool headingUp = false;           // turn the map so the way I am moving is at the top (only while it follows me); H key, menu, phone page
+  bool headingUp = true;            // turn the map so the way I am moving is at the top (only while it follows me); H key, menu, phone page
   int terrain = 0;                  // shaded terrain under the vector map: 0 full, 1 lightened, 2 off, which draws faster (menu, phone page)
   bool trailEdge = false;           // a light edge round trails on the close-up map (menu, phone page)
   int gpsBackstopMin = 60;         // with the motion sensor: how often the GPS wakes anyway while nothing moves (keeps its satellite data fresh), minutes
@@ -94,7 +94,7 @@ inline bool settingsValidSymbol(char table, char code) {
 // field is missing the whole load fails and the pager silently falls back to factory settings (the call sign would be lost).
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "0"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"refv", "1"}, {"vol", "4"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"refv", "1"}, {"vol", "4"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }
