@@ -328,7 +328,8 @@ Until then the pager listens and shows the map but will not transmit.
 `/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.png` or `.jpg`, 256 px tiles on a FAT32 card (the T-Deck's 128 GB FAT32 card mounts
 as SDHC and works; `/maps/<REGION>` is accepted too). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14. A card is not
 required: without one the screen shows positions only. Optional vector maps go in `/LoRa_Tracker/Vector/`: close-up files and terrain, or a
-public base map that works at every zoom without raster tiles; see [docs/map-files.md](docs/map-files.md).
+public base map that works at every zoom without raster tiles; see [docs/map-files.md](docs/map-files.md). For something as large as a continent,
+[split it into pieces of about 500 MB](docs/map-files.md#large-areas-split-them-into-pieces) (up to 128 files).
 Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile packs made for the T-Deck LoRa APRS firmware, or tiles you render yourself
 (for example from OpenStreetMap with a tile-rendering tool, respecting the map data's licence and attribution). This firmware only reads the card.
 
@@ -367,7 +368,7 @@ sounds and the vector map code.
 | `src/vtiles.h`, `src/vrender.h`, `src/vbase.h`, `src/vwide.h`, `src/vterrain.h`, `src/vlabels.h`, `src/vfiles.h` | reading PMTiles / vector tiles, drawing them, placing names, picking files (plain C++) |
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
-| `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp`; `analyze_powertest.py`, `analyze_leaktest.py`, `analyze_gyropower.py` (power recordings), `make_sound_samples.cpp`; `src/main.cpp` is the `pager` bring-up test |
+| `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `shard_map.py` (splits large maps), `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp`; `analyze_powertest.py`, `analyze_leaktest.py`, `analyze_gyropower.py` (power recordings), `make_sound_samples.cpp`; `src/main.cpp` is the `pager` bring-up test |
 | `docs/map-files.md` | the map files on the SD card: layout, format, credits |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
 | `docs/disassembly.md`, `docs/disassembly/`, `docs/video/` | taking the pager apart, with photos; the video of the heading-up map |

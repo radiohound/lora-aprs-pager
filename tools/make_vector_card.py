@@ -6,7 +6,8 @@
 
 On Windows, give the card as its drive letter (for example E:/) and start the line with "python". Needs Python 3 and nothing else.
 
---base         public base map files (Protomaps layout, cut from their daily build: see docs/map-files.md), to base/NAME.pmtiles
+--base         public base map files (Protomaps layout, cut from their daily build: see docs/map-files.md), to base/NAME.pmtiles. A FOLDER
+               stands for every .pmtiles file in it, each under its own name (the pieces made by tools/shard_map.py)
 --grid DIR     terrain-pipeline's grid folder: DIR/<cell>/<cell>_piece_vector_osm.pmtiles goes to roads/<cell>.pmtiles (roads, trails,
                points of interest) and, when it exists, <cell>_piece_vector.pmtiles to trails/<cell>.pmtiles (agency trails).
 --land         files with streams, water and contours (a state's vector file), to land/NAME.pmtiles
@@ -82,13 +83,26 @@ def main():
         agency = os.path.join(a.grid, c, f'{c}_piece_vector.pmtiles')
         if not a.no_agency and os.path.exists(agency):
             jobs.append((agency, os.path.join(root, 'trails', f'{c}.pmtiles')))
-    for folder, items in (('base', a.base), ('land', a.land), ('terrain', a.terrain)):
+    base_items = []
+    for item in a.base:
+        if '=' not in item and os.path.isdir(item):
+            found = sorted(f for f in os.listdir(item) if f.endswith('.pmtiles') and not f.startswith('.'))
+            if not found:
+                sys.exit(f'{item}: no .pmtiles files in this folder')
+            base_items += [f'{f[:-len(".pmtiles")]}={os.path.join(item, f)}' for f in found]
+        else:
+            base_items.append(item)
+    for folder, items in (('base', base_items), ('land', a.land), ('terrain', a.terrain)):
         for item in items:
             name, _, src = item.partition('=')
             if not src or '/' in name:
                 sys.exit(f'--{folder} takes NAME=file.pmtiles')
             jobs.append((src, os.path.join(root, folder, f'{name}.pmtiles')))
     base_folder = os.path.join(root, 'base')
+    on_card = {f for f in os.listdir(base_folder) if f.endswith('.pmtiles') and not f.startswith('.')} if os.path.isdir(base_folder) else set()
+    total = len(on_card | {os.path.basename(dst) for _, dst in jobs if os.path.dirname(dst) == base_folder})
+    if total > 128:
+        sys.exit(f'Vector/base would hold {total} map files: the pager reads at most 128 (cut larger pieces, or take some off the card)')
     for src, dst in jobs:
         check(src, os.path.dirname(dst) == base_folder)
     for src, dst in jobs:

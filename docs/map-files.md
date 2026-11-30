@@ -48,7 +48,8 @@ Cut with zooms 0 to 14, as below: the lower zooms are what the pager draws zoome
 
    Look for the archive size. A part of one city is a few MB (central Boston, about 3 by 3 km: 2 MB). **If it is far larger than you expect,
    stop and check the four numbers:** the whole planet is over 100 GB, the author's largest files 5 and 24 GB, and a missing or empty area can make the
-   program fetch all of what it is cut from. A card cannot take a file of 4 GB or more (FAT32).
+   program fetch all of what it is cut from. A card cannot take a file of 4 GB or more (FAT32), and large files are slow:
+   for more than about 500 MB see [Large areas](#large-areas-split-them-into-pieces).
 4. **Download:** the same line without `--dry-run`. `--maxzoom=14` is all the pager uses; leaving it out makes a much bigger file.
 5. **Copy it to the card** with the credits (change the path of the card; on Windows use `python` and a drive such as `E:\`):
 
@@ -71,6 +72,58 @@ An area outside what the source covers gives a file with nothing in it. Protomap
 ```
 
 `tools/make_vector_card.py` copies files into this layout under these names and checks each copy.
+
+## Large areas: split them into pieces
+
+For a state or two, the steps above are enough. For something as large as the eastern United States or Europe, **cut it into pieces** with
+`tools/shard_map.py`. A FAT32 card cannot hold a file of 4 GB or more, and large files are also **slow** on the pager. On one pager and one
+card, with the same part of northern Europe:
+
+| On the card | First view at zoom 14 (several places) |
+|---|---|
+| One file of 2.71 GB | 3.3 to 4.3 s |
+| 8 pieces of at most 500 MB | 0.7 to 2.2 s |
+| 27 pieces of at most 150 MB | 0.6 to 2.2 s |
+
+Each place was timed once. With the one large file, one tile in one view was **left blank** every time, while the pieces drew it (the copy on
+the card was identical to the original; the cause is not known). **So keep pieces to about 500 MB**, which got most of the gain with far fewer
+files than 150 MB. The likely reason for the difference, not proven: this firmware's SD card code has no fast seeking, so reaching far into a
+large file takes many reads.
+
+1. **Download the whole source file once** to your computer's disk, for example the author's western United States (2.1 GB), eastern
+   (5.5 GB) or Europe (24 GB) file from the table above. `curl -L -o europe_z14.pmtiles ADDRESS` does it. Allow room for twice its size.
+   (The tool can also read from a web address, but that makes a great many requests: please do not do that with the author's copies.)
+2. **See how many pieces it would be.** The area is given as in the steps above; for a whole file, use the bounds that `pmtiles show FILE`
+   prints.
+
+       python3 tools/shard_map.py europe_z14.pmtiles --bbox=-25,34,40,72 --max-mb 500 --out pieces --name europe --plan-only
+
+3. **Cut them**: the same line without `--plan-only`. Each piece is measured, cut and checked with `pmtiles verify`; where a piece would be too
+   large its area is halved, so dense places get smaller areas than empty ones. Existing files are never replaced. For several source files,
+   run it once for each, into the same folder, with a different `--name`.
+4. **Copy them all to the card** (a folder stands for every map file in it; each copy is compared with the original):
+
+       python3 tools/make_vector_card.py /Volumes/CARD --base pieces --credits docs/credits-basemap.txt
+
+The pager reads **at most 128 files** in `Vector/base/`, and picks the right one from where you are: there is nothing to choose or switch.
+What the author made from their own copies, at about 500 MB:
+
+| Source | Pieces | Size |
+|---|---|---|
+| Western United States | 7 | 2.1 GB |
+| Eastern United States | 20 | 5.5 GB |
+| Europe | 79 | 24.3 GB |
+| Alaska, Hawaii (small enough as they are) | 1 + 1 | 0.4 GB |
+| **All of it** | **108** | **about 32 GB** (use a 64 GB card or larger, formatted FAT32) |
+
+Cutting took about 15 minutes from a fast external disk; copying to a card in a USB reader took about 19 minutes, and checking the copies about
+as long again.
+
+**What it costs on the pager, with 108 files:** reading the list of files takes **about 3.6 s once at start-up**, while the map credits are up
+(the screen may pause for that long), and used about 7 KB of memory. The list is kept while the screen is off. **After changing the card,
+switch the pager off and on.** With the whole set, first views at zoom 14 took 0.8 to 3.3 s at places in the United States and Europe, and
+wide views 1.3 s (zoom 6) and 3.4 s (zoom 8): single readings, taken in demo mode with the pager still. **A card with the full set has not been
+tried on a drive**, and the splitting tool has not been tried on Windows.
 
 ## How the pager picks files
 
