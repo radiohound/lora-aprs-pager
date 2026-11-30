@@ -294,7 +294,7 @@ each test ran is in [power tests](docs/power-tests.md).*
 ESP32-S3, 16 MB flash, 8 MB QSPI PSRAM; ST7796 480x222 colour display; **SX1262** radio (the unit it was developed on; an LR1121 version
 exists and the bring-up test probes both, but the application drives the SX1262 only); MIA-M10Q GPS; TCA8418 keyboard; rotary encoder; DRV2605 haptic driver; BQ27220 fuel gauge;
 BHI260AP motion sensor with gyro; ES8311 audio codec, amplifier and speaker; XL9555 I/O expander that switches power to the radio, GPS, keyboard and SD and **must be initialised before them**; one SPI bus shared by the
-display, SD card, radio and NFC. Pins are in `src/pins.h` and match LilyGoLib's pager variant.
+display, SD card, radio and NFC. Pins are in `src/boards/tpager/pins.h` and match LilyGoLib's pager variant.
 
 **Opening it up:** you do not need to, but there are photos and notes in [taking the pager apart](docs/disassembly.md).
 
@@ -367,15 +367,16 @@ sounds and the vector map code.
 | `src/aprs.h`, `src/nmea.h`, `src/geo.h`, `src/ubx.h`, `src/gpsduty.h`, `src/rxduty.h` | APRS frames, GPS sentences, distance / bearing, u-blox GPS messages, the GPS sleep interval, the receive burst timing (plain C++) |
 | `src/messaging.h`, `src/msg_ui.h`, `src/emoticons.h` | messaging engine, its screens, emoticon matching |
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
-| `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
+| `src/boards/tpager/` | the pager's hardware: pins, screen, I/O expander, knob and keyboard chip, haptics, speaker, motion sensor |
+| `src/beacon.h`, `src/keymap.h` | beacon timing, the keyboard layout |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/fixgate.h`, `src/fixhold.h` | which GPS positions are believed; my marker through a short dropout while sending (plain C++) |
 | `src/gyroturn.h`, `src/app/gyro.h` | how far the pager has turned (plain C++); running the gyro while the screen is on |
-| `src/motionrec.h`, `src/app/motion.h`, `src/buzzquiet.h` | the record of motion beside the GPS; the motion sensor; ignoring the pager's own buzz |
+| `src/motionrec.h`, `src/buzzquiet.h` | the record of motion beside the GPS; ignoring the pager's own buzz |
 | `src/batterywarn.h`, `src/tones.h`, `src/msgsounds.h`, `src/refusal.h`, `src/levels.h` | battery warnings, warning tones, message sounds, spoken refusals, volume and brightness steps (plain C++) |
 | `src/repeater.h`, `src/txbackoff.h`, `src/rsthist.h`, `src/hapticpower.h` | which repeater sent a copy, waiting after failed sends, the restart history, powering the haptic driver (plain C++) |
 | `src/clock.h`, `src/textedit.h` | local time; typing on the keyboard (plain C++) |
-| `src/display.h`, `src/xl9555.h`, `src/ui_icons.h` | the screen, the I/O expander, the status icons (made by `tools/make_ui_icons.py`) |
+| `src/ui_icons.h` | the status icons (made by `tools/make_ui_icons.py`) |
 | `src/app/powertest.h`, `src/app/leaktest.h`, `src/app/gyropower.h` | power measurement builds only, not part of the normal firmware |
 | `src/chase.h` | what the map follows (me or a chosen station), and keeping the screen on (plain C++) |
 | `src/gsv.h`, `src/app/gpsscreen.h` | the satellite sentences (plain C++), and the GPS screen |
@@ -423,7 +424,7 @@ These pictures are **not** covered by this project's own licence:
 
 Libraries: LovyanGFX (display), RadioLib (radio), SensorLib (motion sensor; the firmware also contains the Bosch BHI260AP firmware image that
 comes with it), and the Arduino-ESP32 core; see each project for its licence. Pin numbers and the board's
-start-up order were checked against LilyGO's LilyGoLib (MIT). The sound chip's register values (`src/app/speaker.h`) follow `es8311.c` in
+start-up order were checked against LilyGO's LilyGoLib (MIT). The sound chip's register values (`src/boards/tpager/speaker.h`) follow `es8311.c` in
 LilyGoLib, from Espressif's esp_codec_dev (Apache-2.0, (c) 2023 Espressif Systems). The two spoken sounds (`src/voice_packet.pcm`,
 `src/voice_refuse.pcm`) were generated with the espeak-ng speech synthesiser, with pauses and lengths adjusted for one of them. The map tiles
 belong to whoever made them: credit them where they are shown.

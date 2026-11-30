@@ -6,8 +6,8 @@
 #pragma once
 #include <Wire.h>
 #include <driver/i2s.h>
-#include "../tones.h"
-#include "../pins.h"
+#include "../../tones.h"
+#include "pins.h"
 
 static const int SPK_MCLK = 10, SPK_BCLK = 11, SPK_WS = 18, SPK_DOUT = 45, SPK_DIN = 17;   // LilyGO's pin map
 static uint8_t spkVolume = 0xBF;                            // the sound chip's volume register (levels.h): 0xBF = 0 dB, each count 0.5 dB

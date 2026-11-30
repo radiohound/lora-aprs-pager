@@ -26,9 +26,9 @@ static void boardPower() {
   for (uint8_t p : {9, 39, 12}) { pinMode(p, OUTPUT); digitalWrite(p, HIGH); }   // LoRa, SD, display CS high
 }
 #else
-#include "../pins.h"
-#include "../xl9555.h"
-#include "../display.h"
+#include "pins.h"
+#include "xl9555.h"
+#include "display.h"
 #define BOARD_NAME "T-LoRa Pager"
 static XL9555 xp;
 static PagerDisplay tft;

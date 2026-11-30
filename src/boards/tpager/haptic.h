@@ -6,8 +6,8 @@
 #include <Wire.h>
 #include "pins.h"
 #include "xl9555.h"
-#include "buzzquiet.h"
-#include "hapticpower.h"
+#include "../../buzzquiet.h"
+#include "../../hapticpower.h"
 
 enum HapticKind : uint8_t { H_TICK, H_CLICK, H_MESSAGE, H_ACK, H_ERROR, H_KINDS };
 
