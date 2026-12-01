@@ -115,6 +115,14 @@ placed over a demo map.*
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
+- **Smart beaconing (new; off by default; not yet driven in this version; not in the v0.1.0-alpha.3 release).** Switch it on on the phone setup
+  page. The **While moving** time (60 s by default) is then used at 90 km/h (56 mph) and faster; slower, it is longer in proportion, up to 3
+  times (with 60 s: 90 s at 60 km/h, 120 s at 45 km/h, 180 s at 30 km/h or less, walking included). As before, a timed beacon while moving also
+  needs the **Moved** distance, and standing still the long interval is used. **Turns:** an extra beacon just after the GPS direction has changed
+  enough and is steady again (60 degrees at 8 km/h, about 32 at highway speed), at least 45 s and 50 m after the last beacon; below 8 km/h turns
+  are ignored. Doubtful positions give neither speed nor turns. **With the screen off** the GPS sleeps between fixes, so turns are mostly not
+  noticed, and the speed used is the last one read. The turn rule was tried on drives in an earlier test version; the speed timing is new and so
+  far tested only on a computer.
 - **Comment and status (new; tried briefly on the air with one pager; not in the v0.1.0-alpha.3 release).** On the phone setup page: **send the comment every N
   beacons** (the first beacon has it, then every Nth; 1, the default, is every beacon), which makes the others shorter; and an optional **status
   text** (up to 62 characters), sent as an APRS status report. A status report is a packet of its own, so each is **one more transmission**. It
@@ -355,7 +363,7 @@ The parsers and engines are plain C++ and are tested on a PC:
              buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate motionrec; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
-Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, which beacons carry the comment and when the status goes, the satellite sentences for the GPS screen, the settings validation, the messaging engine
+Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, which beacons carry the comment and when the status goes, the smart beaconing times and turns, the satellite sentences for the GPS screen, the settings validation, the messaging engine
 (including a message and its ack going through two engines), the emoticon matcher, the keyboard map and text entry (key sequences with the real key numbers), the GPS position checks, battery warnings,
 sounds and the vector map code.
 
@@ -368,6 +376,7 @@ sounds and the vector map code.
 | `src/messaging.h`, `src/msg_ui.h`, `src/emoticons.h` | messaging engine, its screens, emoticon matching |
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
+| `src/turnbeacon.h` | when a turn is worth a beacon (plain C++) |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/fixgate.h`, `src/fixhold.h` | which GPS positions are believed; my marker through a short dropout while sending (plain C++) |
 | `src/gyroturn.h`, `src/app/gyro.h` | how far the pager has turned (plain C++); running the gyro while the screen is on |

@@ -40,6 +40,7 @@ static void rxApply();
 #include "geo.h"
 #include "beacon.h"
 #include "beacontext.h"
+#include "turnbeacon.h"
 #include "settings_core.h"
 #include <Preferences.h>
 #include <WiFi.h>
@@ -112,6 +113,8 @@ static bool demoMode = false;     // test hook D: simulated stations and positio
 static BeaconScheduler beacon;
 static CommentTurn commentTurn; static StatusSchedule statusPlan;   // which beacons carry the comment; when the status report goes
 static unsigned long txCount = 0;
+static TurnWatch turnW; static unsigned turnBeacons = 0;       // smart beaconing: turns (turnbeacon.h)
+static double smartKmh = -1; static uint32_t smartKmhAt = 0;   // the latest speed from a trusted fix, and when it came
 
 // ---- Stations heard (positions only for now) ----
 struct Station { char call[10]; double lat, lon; char table, sym; uint32_t heard, first, heardUtc, firstUtc; float rssi, snr; bool used;      // heard/first: millis(); heardUtc/firstUtc: real time (0 = clock not set)
@@ -1116,7 +1119,7 @@ void setup() {
 
   pinMode(PIN_ROT_A, INPUT_PULLUP); pinMode(PIN_ROT_B, INPUT_PULLUP); pinMode(PIN_ROT_PRESS, INPUT_PULLUP);
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B);
-  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres;
+  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres; beacon.smart = S.smartBeacon;
   if (S.autoAtBoot) { autoBeacon = true; beacon.start(millis()); }
   else if (plogRestoreAuto()) { autoBeacon = true; beacon.start(millis()); }
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
@@ -1147,7 +1150,7 @@ static void sendScreenshot() {
 static void saveSettings(const PagerSettings &x) {
   Preferences p; p.begin("pgr-aprs", false);
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
-  p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin));
+  p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin)); p.putString("smart", x.smartBeacon ? "1" : "0");
   p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
   p.putString("refv", x.refuseVoice ? "1" : "0"); p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
@@ -1519,7 +1522,7 @@ static void applySettings() {
   tft.setBrightness(S.brightness);
   haptic.enabled = S.haptic; M.setCall(S.call);
   if (radioOk) radio->setOutputPower(S.txDbm);
-  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres;
+  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres; beacon.smart = S.smartBeacon;
 }
 
 // ---- Phone setup: the pager opens its own WiFi hotspot and serves the setup page (Enter key). Off again when you leave. ----
@@ -1690,7 +1693,9 @@ static void gpsRead() {
     satFeed(gc);
     if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
-      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true; } }      // north-up too: my chevron turns
+      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq;
+        if (gps.fix.valid && fixGate.beaconOk()) { smartKmh = gps.fix.speedKmh; smartKmhAt = millis(); turnFeed(turnW, gps.fix.speedKmh, gps.fix.courseDeg, millis()); }   // doubtful positions give no speed and no turns
+        if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true; } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
     gateFix();
     if (gps.fix.valid) gpsEverFix = true;
@@ -1789,6 +1794,7 @@ static bool sendBeacon(bool automatic = false) {
   if (r == 1) { say("Channel busy: beacon skipped"); return false; }
   if (r != 0) { say("TX failed"); if (!automatic || txBack.buzz()) haptic.play(H_ERROR); return false; }   // you asked: always buzz; on its own: once
   txCount++; beacon.sent(millis(), sentLat, sentLon); lastBeaconUtc = utcNow();
+  turnSent(turnW);
   commentTurn.beaconSent(); statusPlan.beaconSent(millis(), S.status[0] != 0, (uint32_t)S.statusMin * 60000UL);
   pstage(25); haptic.play(H_MESSAGE); pstage(26); say("Beacon sent");
   return true;
@@ -2237,6 +2243,7 @@ void loop() {
                             L.what == FG_LOG_DRIVE ? "driving: rule eased to 4" : L.what == FG_LOG_STRICT ? "strict rule again (6)" : L.what == FG_LOG_RESET ? "RECEIVER RESTARTED" : L.what == FG_LOG_WEAK ? "weak signals: not used" : L.what == FG_LOG_ALT ? "impossible altitude: not used" : L.what == FG_LOG_GOOD ? "usable again" :
                             L.what == FG_LOG_REGAIN ? "fix again after a long loss" : L.what == FG_LOG_STEADY ? "steady: beacons allowed" : L.what == FG_LOG_JUMP ? "JUMP held back" : L.what == FG_LOG_ACCEPT ? "jump believed after 30 s" : "held jump gone",
                             L.sats, L.strong, L.hdop10 / 10.0, (long)L.metres, L.secs); }
+            Serial.printf("smart beaconing: %s; beacons for turns since this start: %u; speed in use %.0f km/h; moving interval now %lu s\n", S.smartBeacon ? "on" : "off", turnBeacons, beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000));
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
             Serial.printf("turn sensor: %s, %lu readings, turned %.0f, run %lu\n", gyroMissing ? "NOT AVAILABLE" : !gyroOn ? "off" : gyroTurnReady(gyroT, millis()) ? "on, ready" : "on, NO readings",
                           (unsigned long)gyroT.samples, gyroT.deg, (unsigned long)gyroT.run);
@@ -2428,7 +2435,18 @@ void loop() {
   if (gps.fix.valid && !firstFixNoted && !demoMode) { firstFixNoted = true; blogBeacon('F', 0); }
   if (!autoBeacon || gps.fix.valid) noFixNoted = false;
   else if (!noFixNoted && beacon.due(millis(), true, gps.fix.lat, gps.fix.lon)) { noFixNoted = true; blogBeacon('N', 1); }   // would be due if there were a fix
-  if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis()) && beacon.due(millis(), gps.fix.valid && fixGate.beaconOk(), gps.fix.lat, gps.fix.lon)) { if (!sendBeacon(true)) nextTry = millis() + 10000; }
+  // a speed is relied on for as long as the GPS may sleep while moving, and half a minute more
+  beacon.speedKmh = (smartKmh >= 0 && millis() - smartKmhAt <= (uint32_t)S.gpsMoveSec * 1000UL + 30000UL) ? smartKmh : -1;
+  if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis())) {
+    bool fixOk = gps.fix.valid && fixGate.beaconOk();
+    bool timed = beacon.due(millis(), fixOk, gps.fix.lat, gps.fix.lon);
+    bool turn = !timed && fixOk && !demoMode && turnDue(turnW, millis()) && beacon.turnAllowed(millis(), gps.fix.lat, gps.fix.lon);
+    if (timed || turn) {
+      int deg = (int)turnW.angle;
+      if (!sendBeacon(true)) nextTry = millis() + 10000;
+      else if (turn) { turnBeacons++; blogBeacon('T', deg); }             // in the log the beacon's 'B' line is followed by 'T' with the size of the turn
+    }
+  }
   if (txBack.allowed(millis()) && statusPlan.ready(millis(), S.status[0] != 0)) sendStatus();
 
   pstage(10);
