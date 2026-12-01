@@ -70,6 +70,7 @@ static void mapNote(const char *text) {              // a line in a box at the t
   tft.setTextSize(1); tft.setTextColor(TFT_WHITE, TFT_BLACK); tft.setCursor(3, 2); tft.print(text);
 }
 
+static void mapStations(lgfx::LovyanGFX &D);        // list.h
 static void mapDraw() {
   uint32_t frameAt = millis();
   static bool tried = false, fbOk = false;
@@ -79,6 +80,7 @@ static void mapDraw() {
   std::vector<vt::Box> keep = {{W / 2 - 8, H / 2 - 8, W / 2 + 8, H / 2 + 8}, {0, 0, W, 36}, {0, H - 12, W, H}};
   vmDraw(D, 0, W, H, mapLat, mapLon, mapZoom, (double)mapHeading, keep, 0, false);
   if (!(mapFollow && gpsHasFix())) { D.drawFastHLine(W / 2 - 7, H / 2, 15, TFT_RED); D.drawFastVLine(W / 2, H / 2 - 7, 15, TFT_RED); }
+  mapStations(D);
   if (gpsEverFix) {                                          // my position: blue with a fix, grey for the last one known
     int sx, sy; mapScreenXY(gpsLastLat, gpsLastLon, sx, sy);
     if (sx > -8 && sy > -8 && sx < W + 8 && sy < H + 8) { D.fillCircle(sx, sy, 7, TFT_WHITE); D.fillCircle(sx, sy, 5, gpsHasFix() ? D.color565(20, 90, 220) : D.color565(130, 130, 130)); }
@@ -92,7 +94,7 @@ static void mapDraw() {
   if (turnN) snprintf(t, sizeof t, "%s %lu: draw %lu, all %lu, worst %lu ms", mapTurning ? "turning" : "turned", (unsigned long)turnN,
                       (unsigned long)(turnDrawSum / turnN), (unsigned long)(turnFrameSum / turnN), (unsigned long)turnWorst);
   if (turnN) { D.fillRect(0, 23, 6 * (int)strlen(t) + 6, 11, TFT_BLACK); D.setTextColor(TFT_YELLOW, TFT_BLACK); D.setCursor(3, 25); D.print(t); D.setTextColor(TFT_WHITE, TFT_BLACK); }
-  D.fillRect(0, H - 11, W, 11, TFT_BLACK); D.setCursor(3, H - 9); D.print("i/o zoom  r/t turn  a auto  c me/home  (c) OSM");
+  D.fillRect(0, H - 11, W, 11, TFT_BLACK); D.setCursor(3, H - 9); D.print("i/o zoom r/t turn a auto c me l list (c) OSM");
   if (fbOk) fb.pushSprite(0, 0);
   mapFrameMs = millis() - frameAt;
   if (mapTurning) { turnN++; turnDrawSum += vmDrawMs; turnFrameSum += mapFrameMs; if (mapFrameMs > turnWorst) turnWorst = mapFrameMs; }

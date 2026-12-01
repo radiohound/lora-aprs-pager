@@ -1,12 +1,13 @@
-// T-Deck bring-up test: screen, SD card, keyboard, trackball, battery voltage, the vector map and the GPS (listen only). Build: pio run -e tdeck_test
+// T-Deck bring-up test: screen, SD card, keyboard, trackball, battery voltage, vector map, GPS (listen only), LoRa APRS (receive only). Build: pio run -e tdeck_test
 // Test screen: type; roll the trackball left and right to move the cursor. Press the trackball for the map.
-// Map: roll to move it, i / o = zoom in / out, r / t = turn 15 degrees, a = keep turning (again: stop), c = start place and north up,
+// Map: l = list of stations heard; roll to move it, i / o = zoom in / out, r / t = turn 15 degrees, a = keep turning (again: stop), c = start place and north up,
 // press the trackball to return. With a GPS fix the map follows you; panning ends that, c brings it back.
-// The radio, Wi-Fi and Bluetooth are not started, so nothing is transmitted; nothing is sent to the GPS. The SD card is only read.
+// Nothing is transmitted: the radio only receives, Wi-Fi and Bluetooth are not started. Nothing is sent to the GPS. The SD card is only read.
 #include <Arduino.h>
 #include <Wire.h>
 #include <SPI.h>               // named here so that PlatformIO finds the libraries the board headers use
 #include <SD.h>
+#include <RadioLib.h>
 #include "pins.h"
 #include "board.h"
 #include "display.h"
@@ -17,8 +18,10 @@ static TDeckDisplay tft;
 static TDeckKeys keys;
 #include "gps.h"
 #include "map.h"
+#include "lora.h"
+#include "list.h"
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);          // drawing the map needs more than the usual 8 KB
-static bool cardOk = false, mapOk = false, showingMap = false;
+static bool cardOk = false, mapOk = false, showingMap = false, showingList = false;   // the list is a view of the map screen
 static String typed;
 static unsigned cursorAt = 0;                 // where the next character goes
 static BallSteps ballStep[BALL_DIRS];
@@ -41,7 +44,7 @@ static void drawScreen() {
   tft.setTextDatum(lgfx::top_right);    tft.drawString("TR", tft.width() - 3, 3, &fonts::Font2);
   tft.setTextDatum(lgfx::bottom_left);  tft.drawString("BL", 3, tft.height() - 3, &fonts::Font2);
   tft.setTextDatum(lgfx::bottom_right); tft.drawString("BR", tft.width() - 3, tft.height() - 3, &fonts::Font2);
-  tft.setTextDatum(lgfx::top_center);   tft.drawString("T-Deck test  (radio off)", tft.width() / 2, 3, &fonts::Font2);
+  tft.setTextDatum(lgfx::top_center);   tft.drawString("T-Deck test  (receive only)", tft.width() / 2, 3, &fonts::Font2);
   const struct { uint16_t c; const char *n; } BARS[3] = {{TFT_RED, "RED"}, {TFT_GREEN, "GREEN"}, {TFT_BLUE, "BLUE"}};
   for (int i = 0; i < 3; i++) {
     tft.fillRect(8 + i * 102, 24, 100, 22, BARS[i].c);
@@ -64,8 +67,9 @@ static void drawKeys() {
   String before = "> " + typed.substring(0, cursorAt);
   tft.fillRect(6 + tft.textWidth(before, &fonts::Font2), 146, 7, 2, TFT_YELLOW);
 }
-static void drawBall() {
-  line(150, ballPressed() ? TFT_YELLOW : TFT_WHITE, "ball button: %s  presses: %lu", ballPressed() ? "DOWN" : "up", (unsigned long)presses);
+static void drawRadio() {
+  char b[80]; loraText(b, sizeof b);
+  line(150, loraState != RADIOLIB_ERR_NONE ? TFT_RED : loraPackets ? TFT_GREEN : TFT_WHITE, "%s", b);
 }
 static void drawGps() {
   char a[64], b[64]; gpsText(a, sizeof a, b, sizeof b);
@@ -76,7 +80,7 @@ static void drawBattery() {                    // the row above the bottom corne
   int mv = boardBatteryMillivolts();
   line(200, TFT_WHITE, "battery %d.%02d V", mv / 1000, (mv % 1000) / 10);
 }
-static void drawAll() { drawScreen(); drawStatus(); drawKeys(); drawBall(); drawGps(); drawBattery(); }
+static void drawAll() { drawScreen(); drawStatus(); drawKeys(); drawRadio(); drawGps(); drawBattery(); }
 static void ballForget() { for (int d = 0; d < BALL_DIRS; d++) ballStep[d].skip(ballEdges[d]); }
 
 void setup() {
@@ -88,6 +92,7 @@ void setup() {
   keys.begin();
   ballBegin();
   gpsBegin();
+  loraBegin();
   cardOk = boardSdMount();
   mapOk = cardOk && SD.exists(VM_DIR);
   drawAll();
@@ -109,6 +114,11 @@ void loop() {
   }
 
   gpsPoll();
+  loraPoll();
+  static uint32_t newsShown = 0, listAt = 0;
+  bool news = loraNews != newsShown; newsShown = loraNews;
+  if (news && !showingMap) drawRadio();
+  if (showingList && (news || millis() - listAt > 5000)) { listAt = millis(); listDraw(tft); }     // also so that the ages move on
   static uint32_t gpsShownAt = 0;
   if (!showingMap && millis() - gpsShownAt > 1000) { gpsShownAt = millis(); drawGps(); }
 
@@ -117,8 +127,11 @@ void loop() {
   if (k) {
     lastCode = k; keyCount++;
     Serial.printf("key %u\n", k);
-    if (showingMap) {
-      if (k == 'i' && mapZoom < MAP_ZOOM_MAX) { mapZoom++; redraw = true; }
+    if (showingList) {
+      if (k == 'l') { showingList = false; redraw = true; }
+    } else if (showingMap) {
+      if (k == 'l') { showingList = true; mapTurning = false; listDraw(tft); }
+      else if (k == 'i' && mapZoom < MAP_ZOOM_MAX) { mapZoom++; redraw = true; }
       else if (k == 'o' && mapZoom > MAP_ZOOM_MIN) { mapZoom--; redraw = true; }
       else if (k == 'r') { mapTurnBy(MAP_TURN_KEY); redraw = true; }
       else if (k == 't') { mapTurnBy(-MAP_TURN_KEY); redraw = true; }
@@ -142,16 +155,19 @@ void loop() {
     was = down; changedAt = millis();
     if (down) {
       presses++;
-      if (showingMap) { showingMap = false; mapTurning = false; ballForget(); drawAll(); }
+      if (showingMap) { showingMap = showingList = false; mapTurning = false; ballForget(); drawAll(); }
       else if (mapOk) { showingMap = true; ballForget(); mapNote("reading the map files..."); redraw = true; }
     }
-    if (!showingMap) drawBall();
   }
 
   // Trackball steps (ballsteps.h). Counts that arrive while the map is being drawn are used on the next pass.
   int up = ballStep[BALL_UP].take(ballEdges[BALL_UP]), dn = ballStep[BALL_DOWN].take(ballEdges[BALL_DOWN]);
   int left = ballStep[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ballStep[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
-  if (showingMap) {
+  if (showingList) {
+    ballForget();                               // the list does not scroll
+    if (redraw) redraw = false;
+  } else if (showingMap) {
+    if (news) redraw = true;                    // a station may have appeared or moved
     if (right != left || dn != up) { mapFollow = false; mapPan((right - left) * MAP_PAN_PX, (dn - up) * MAP_PAN_PX); redraw = true; }
     if (mapFollowStep()) redraw = true;
     if (mapTurning) { mapTurnBy(MAP_TURN_AUTO); redraw = true; }
@@ -163,8 +179,5 @@ void loop() {
     if (to != (int)cursorAt) { cursorAt = to; drawKeys(); }
   }
 
-  static uint32_t seen = 0, ballAt = 0;
-  uint32_t total = ballEdges[0] + ballEdges[1] + ballEdges[2] + ballEdges[3];
-  if (!showingMap && total != seen && millis() - ballAt > 100) { seen = total; ballAt = millis(); drawBall(); }
   delay(10);
 }
