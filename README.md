@@ -368,7 +368,7 @@ sounds and the vector map code.
 | `src/messaging.h`, `src/msg_ui.h`, `src/emoticons.h` | messaging engine, its screens, emoticon matching |
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
 | `src/boards/tpager/` | the pager's hardware: pins, screen, I/O expander, knob and keyboard chip, haptics, speaker, motion sensor; battery, charger and clock chips (`board_chips.h`); start-up power, the shared SD / radio bus, switching the SD card, GPS and backlight (`board.h`) |
-| `src/boards/tdeck/`, `src/tdeck_test/` | **in progress, no T-Deck application yet:** the T-Deck's pins and hardware, and a bring-up test (`pio run -e tdeck_test`: screen, SD card, keyboard, trackball, battery voltage; the radio and GPS are not started) |
+| `src/boards/tdeck/`, `src/tdeck_test/` | **in progress, no T-Deck application yet:** the T-Deck's pins and hardware, and a bring-up test (`pio run -e tdeck_test`: screen, SD card, keyboard, trackball, battery voltage, the vector map; the radio and GPS are not started) |
 | `src/beacon.h`, `src/keymap.h` | beacon timing, the keyboard layout |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/fixgate.h`, `src/fixhold.h` | which GPS positions are believed; my marker through a short dropout while sending (plain C++) |

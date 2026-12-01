@@ -1,4 +1,6 @@
-// T-Deck bring-up test: screen, SD card, keyboard, trackball and battery voltage. Build: pio run -e tdeck_test
+// T-Deck bring-up test: screen, SD card, keyboard, trackball, battery voltage and the vector map. Build: pio run -e tdeck_test
+// Test screen: type; roll the trackball left and right to move the cursor. Press the trackball for the map.
+// Map: roll to move it, i / o = zoom in / out, c = back to the start place, press the trackball to return.
 // The radio, GPS, Wi-Fi and Bluetooth are not started, so nothing is transmitted. The SD card is only read.
 #include <Arduino.h>
 #include <Wire.h>
@@ -8,41 +10,24 @@
 #include "board.h"
 #include "display.h"
 #include "inputs.h"
+#include "ballsteps.h"
 
 static TDeckDisplay tft;
 static TDeckKeys keys;
-static bool cardOk = false, showingTile = false;
-static String tilePath;
+#include "map.h"
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);          // drawing the map needs more than the usual 8 KB
+static bool cardOk = false, mapOk = false, showingMap = false;
 static String typed;
+static unsigned cursorAt = 0;                 // where the next character goes
+static BallSteps ballStep[BALL_DIRS];
 static int lastCode = -1;
 static uint32_t keyCount = 0, presses = 0;
 
-// One text line, 8 x 16 pixel characters at size 1 of the built-in font 2
+// One text line in the built-in font 2 (16 pixels high)
 static void line(int y, uint16_t colour, const char *fmt, ...) {
   char b[96]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a);
   tft.fillRect(2, y, tft.width() - 4, 16, TFT_BLACK);
   tft.setTextColor(colour, TFT_BLACK); tft.setTextDatum(lgfx::top_left); tft.drawString(b, 6, y, &fonts::Font2);
-}
-
-// ---- The first map tile on the card: /LoRa_Tracker/Maps/<region>/<zoom>/<x>/<y>.jpg|png
-static String firstEntry(const String &dir, bool wantDir) {
-  File d = SD.open(dir); if (!d) return "";
-  while (true) {
-    File e = d.openNextFile(); if (!e) break;
-    String n = e.name(); bool isDir = e.isDirectory(); e.close();
-    if (isDir == wantDir && !n.startsWith(".")) { d.close(); return n; }
-  }
-  d.close(); return "";
-}
-static String region, zoomDir;
-static void findTile() {
-  String base = "/LoRa_Tracker/Maps";
-  region = firstEntry(base, true); if (region == "") return;
-  String r = base + "/" + region;
-  zoomDir = firstEntry(r, true); if (zoomDir == "") return;
-  String x = firstEntry(r + "/" + zoomDir, true); if (x == "") return;
-  String y = firstEntry(r + "/" + zoomDir + "/" + x, false);
-  if (y != "") tilePath = r + "/" + zoomDir + "/" + x + "/" + y;
 }
 
 static void drawScreen() {
@@ -62,42 +47,32 @@ static void drawScreen() {
   }
 }
 static void drawStatus() {
-  line(52, TFT_WHITE, "screen %d x %d    memory (PSRAM) %u KB", tft.width(), tft.height(), (unsigned)(ESP.getPsramSize() / 1024));
-  if (!cardOk) line(70, TFT_RED, "SD card: not found");
-  else line(70, TFT_GREEN, "SD card: %llu MB", SD.cardSize() / (1024 * 1024));
-  if (tilePath != "") line(88, TFT_GREEN, "map: %s, zoom %s  (press ball)", region.c_str(), zoomDir.c_str());
-  else line(88, TFT_YELLOW, "map: no tile found");
-  line(106, keys.ok() ? TFT_GREEN : TFT_RED, "keyboard: %s", keys.ok() ? "found" : "NOT found");
+  line(50, TFT_WHITE, "screen %d x %d    memory (PSRAM) %u KB", tft.width(), tft.height(), (unsigned)(ESP.getPsramSize() / 1024));
+  if (!cardOk) line(66, TFT_RED, "SD card: not found");
+  else line(66, TFT_GREEN, "SD card: %llu MB", SD.cardSize() / (1024 * 1024));
+  if (mapOk) line(82, TFT_GREEN, "vector map folder: found (press ball)");
+  else line(82, TFT_YELLOW, "no /LoRa_Tracker/Vector folder");
+  line(98, keys.ok() ? TFT_GREEN : TFT_RED, "keyboard: %s", keys.ok() ? "found" : "NOT found");
 }
 static void drawKeys() {
-  if (lastCode < 0) line(124, TFT_WHITE, "type something");
-  else line(124, TFT_WHITE, "last key: %d '%c'   keys: %lu", lastCode, (lastCode >= 32 && lastCode < 127) ? lastCode : ' ', (unsigned long)keyCount);
-  line(142, TFT_CYAN, "> %s", typed.c_str());
+  if (lastCode < 0) line(116, TFT_WHITE, "type, then roll left / right");
+  else line(116, TFT_WHITE, "last key: %d '%c'   keys: %lu", lastCode, (lastCode >= 32 && lastCode < 127) ? lastCode : ' ', (unsigned long)keyCount);
+  line(132, TFT_CYAN, "> %s", typed.c_str());
+  // the cursor: a bar under the place where the next character goes
+  String before = "> " + typed.substring(0, cursorAt);
+  tft.fillRect(6 + tft.textWidth(before, &fonts::Font2), 146, 7, 2, TFT_YELLOW);
 }
 static void drawBall() {
-  line(164, TFT_WHITE, "ball up %lu  down %lu", (unsigned long)ballEdges[BALL_UP], (unsigned long)ballEdges[BALL_DOWN]);
-  line(182, TFT_WHITE, "ball left %lu  right %lu", (unsigned long)ballEdges[BALL_LEFT], (unsigned long)ballEdges[BALL_RIGHT]);
-  line(200, ballPressed() ? TFT_YELLOW : TFT_WHITE, "ball button: %s  presses: %lu", ballPressed() ? "DOWN" : "up", (unsigned long)presses);
+  line(150, TFT_WHITE, "ball counts: up %lu  down %lu", (unsigned long)ballEdges[BALL_UP], (unsigned long)ballEdges[BALL_DOWN]);
+  line(166, TFT_WHITE, "             left %lu  right %lu", (unsigned long)ballEdges[BALL_LEFT], (unsigned long)ballEdges[BALL_RIGHT]);
+  line(182, ballPressed() ? TFT_YELLOW : TFT_WHITE, "ball button: %s  presses: %lu", ballPressed() ? "DOWN" : "up", (unsigned long)presses);
 }
-static void drawBattery() {
+static void drawBattery() {                    // the row above the bottom corner labels
   int mv = boardBatteryMillivolts();
-  line(218, TFT_WHITE, "      battery %d.%02d V (with USB: charging)", mv / 1000, (mv % 1000) / 10);
+  line(200, TFT_WHITE, "battery %d.%02d V", mv / 1000, (mv % 1000) / 10);
 }
 static void drawAll() { drawScreen(); drawStatus(); drawKeys(); drawBall(); drawBattery(); }
-
-static bool drawTile() {
-  File f = SD.open(tilePath); if (!f) return false;
-  size_t len = f.size();
-  uint8_t *buf = (len && len < 400 * 1024) ? (uint8_t *)ps_malloc(len) : nullptr;
-  bool ok = buf && f.read(buf, len) == len;
-  f.close();
-  if (ok) {
-    tft.fillScreen(TFT_BLACK);
-    ok = tilePath.endsWith(".png") ? tft.drawPng(buf, len, 32, 0) : tft.drawJpg(buf, len, 32, 0);   // 256 px wide, centred; the bottom 16 px are cut off
-  }
-  free(buf);
-  return ok;
-}
+static void ballForget() { for (int d = 0; d < BALL_DIRS; d++) ballStep[d].skip(ballEdges[d]); }
 
 void setup() {
   Serial.begin(115200); delay(500);
@@ -108,7 +83,7 @@ void setup() {
   keys.begin();
   ballBegin();
   cardOk = boardSdMount();
-  if (cardOk) findTile();
+  mapOk = cardOk && SD.exists(VM_DIR);
   drawAll();
 }
 
@@ -117,40 +92,57 @@ void loop() {
   static uint32_t reportAt = 0;
   if (millis() - reportAt > 5000) {
     reportAt = millis();
-    Serial.printf("psram %u KB, sd %s %llu MB, tile %s, keyboard %s, keys %lu, ball u%lu d%lu l%lu r%lu press %lu, battery %d mV\n",
+    Serial.printf("psram %u KB, sd %s %llu MB, vector folder %s, keyboard %s, keys %lu, ball u%lu d%lu l%lu r%lu press %lu, battery %d mV\n",
                   (unsigned)(ESP.getPsramSize() / 1024), cardOk ? "ok" : "NONE", cardOk ? SD.cardSize() / (1024 * 1024) : 0ULL,
-                  tilePath == "" ? "none" : tilePath.c_str(), keys.ok() ? "ok" : "NONE", (unsigned long)keyCount,
+                  mapOk ? "ok" : "NONE", keys.ok() ? "ok" : "NONE", (unsigned long)keyCount,
                   (unsigned long)ballEdges[0], (unsigned long)ballEdges[1], (unsigned long)ballEdges[2], (unsigned long)ballEdges[3],
                   (unsigned long)presses, boardBatteryMillivolts());
-    if (!showingTile) drawBattery();
+    if (!showingMap) drawBattery();
   }
 
+  bool redraw = false;                           // the map has to be drawn again
   uint8_t k = keys.poll();
   if (k) {
     lastCode = k; keyCount++;
-    if (k == 8) { if (typed.length()) typed.remove(typed.length() - 1); }
-    else if (k == 13) typed = "";
-    else if (k >= 32 && k < 127) { if (typed.length() >= 34) typed.remove(0, 1); typed += (char)k; }
     Serial.printf("key %u\n", k);
-    if (!showingTile) drawKeys();
+    if (showingMap) {
+      if (k == 'i' && mapZoom < MAP_ZOOM_MAX) { mapZoom++; redraw = true; }
+      else if (k == 'o' && mapZoom > MAP_ZOOM_MIN) { mapZoom--; redraw = true; }
+      else if (k == 'c') { mapLat = MAP_HOME_LAT; mapLon = MAP_HOME_LON; redraw = true; }
+    } else {
+      if (k == 8) { if (cursorAt) { typed.remove(cursorAt - 1, 1); cursorAt--; } }
+      else if (k == 13) { typed = ""; cursorAt = 0; }
+      else if (k >= 32 && k < 127 && typed.length() < 34) { typed = typed.substring(0, cursorAt) + (char)k + typed.substring(cursorAt); cursorAt++; }
+      drawKeys();
+    }
   }
 
-  // The ball button, debounced: a press switches between this screen and the map tile
+  // The ball button, debounced: a press switches between this screen and the map
   static bool was = false; static uint32_t changedAt = 0;
   bool down = ballPressed();
   if (down != was && millis() - changedAt > 30) {
     was = down; changedAt = millis();
     if (down) {
       presses++;
-      if (showingTile) { showingTile = false; drawAll(); }
-      else if (tilePath != "" && drawTile()) showingTile = true;
-      else line(88, TFT_RED, "map: the tile could not be drawn");
+      if (showingMap) { showingMap = false; ballForget(); drawAll(); }
+      else if (mapOk) { showingMap = true; ballForget(); mapNote("reading the map files..."); redraw = true; }
     }
-    if (!showingTile) drawBall();
+    if (!showingMap) drawBall();
+  }
+
+  // Trackball steps (ballsteps.h). Counts that arrive while the map is being drawn are used on the next pass.
+  int up = ballStep[BALL_UP].take(ballEdges[BALL_UP]), dn = ballStep[BALL_DOWN].take(ballEdges[BALL_DOWN]);
+  int left = ballStep[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ballStep[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
+  if (showingMap) {
+    if (right != left || dn != up) { mapPan((right - left) * MAP_PAN_PX, (dn - up) * MAP_PAN_PX); redraw = true; }
+    if (redraw) mapDraw();
+  } else if (right != left) {
+    int to = constrain((int)cursorAt + right - left, 0, (int)typed.length());
+    if (to != (int)cursorAt) { cursorAt = to; drawKeys(); }
   }
 
   static uint32_t seen = 0, ballAt = 0;
   uint32_t total = ballEdges[0] + ballEdges[1] + ballEdges[2] + ballEdges[3];
-  if (!showingTile && total != seen && millis() - ballAt > 100) { seen = total; ballAt = millis(); drawBall(); }
+  if (!showingMap && total != seen && millis() - ballAt > 100) { seen = total; ballAt = millis(); drawBall(); }
   delay(10);
 }
