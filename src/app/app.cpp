@@ -322,6 +322,9 @@ static const uint32_t FRESH_MS = 8000;            // a station heard this recent
 static const char *VIEW_TAG[] = {"LIST+MAP", "MAP+STATIONS", "MAP ONLY", "FULL LIST"};
 static const char *VIEW_NAME[] = {"View: LIST + MAP", "View: MAP + STATIONS (no list)", "View: MAP ONLY (no stations)", "View: FULL LIST (no map)"};
 static Mode nextMode(Mode m) {
+#ifdef BOARD_TDECK
+  return (m != M_LIST && stView == 0) ? M_LIST : M_ZOOM;    // the trackball pans by itself: a press switches between the map and the list
+#endif
   static const Mode cycle[] = {M_ZOOM, M_PANX, M_PANY, M_LIST};
   int i = 0; for (int k = 0; k < 4; k++) if (cycle[k] == m) i = k;
   Mode n = cycle[(i + 1) % 4];
@@ -976,6 +979,10 @@ void setup() {
   plogInit();
   esp_task_wdt_deinit(); esp_task_wdt_init(30, true); esp_task_wdt_add(NULL);     // if the main loop stops for 30 s the pager resets itself (and the log survives)
   S = loadSettings();
+#ifdef BOARD_TDECK
+  S.dimSec = 0; S.offSec = 0;                              // the screen stays on (sleep: stage 4)
+  S.slow40 = false; S.gpsSleep = false; S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false; S.autoAtBoot = false;
+#endif
 #if defined(POWER_TEST) || defined(LEAK_TEST)
   S.slow40 = false; S.gpsPowerOff = false;  // these measurement builds set speeds and the GPS themselves, starting as they did before the two were on by default
 #endif
@@ -1037,6 +1044,9 @@ void setup() {
   if (S.autoAtBoot) { autoBeacon = true; beacon.start(millis()); }
   else if (plogRestoreAuto()) { autoBeacon = true; beacon.start(millis()); }
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
+#ifdef BOARD_TDECK
+  ballBegin();
+#endif
   if (rstIsCrash((int)esp_reset_reason())) say("Restarted after a crash: see Help, page 3");
   creditsLoad(); creditsOn = !noMaps || haveVector; creditsAt = millis();
   if (noMaps && !haveVector && !rstIsCrash((int)esp_reset_reason())) say(noCard ? "No SD card: positions only, no maps" : "No maps on the card: positions only");
@@ -1462,6 +1472,9 @@ static void handleSave() {
   webReply(200, "application/json", "{\"ok\":true}");
 }
 static void startSetup() {
+#ifdef BOARD_TDECK
+  say("Phone setup: not on the T-Deck yet"); return;       // stage 2
+#endif
   uint8_t mac[6]; WiFi.macAddress(mac);
   snprintf(apSsid, sizeof apSsid, "Pager-%02X%02X", mac[4], mac[5]);
   static const char alpha[] = "abcdefghjkmnpqrstuvwxyz23456789";             // no look-alike characters
@@ -1492,6 +1505,9 @@ static void stopSetup() {
   setupMode = false; dirty = true;
 }
 static void drawSetup() {
+#ifdef BOARD_TDECK
+  if (!setupMode) return;
+#endif
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;
   D.fillScreen(TFT_BLACK);
   D.fillRect(0, 0, 480, 15, C_BAR); D.setTextSize(1);
@@ -1622,6 +1638,9 @@ static void gpsRead() {
 // moving (fixhold.h); the radio needs nothing from the processor meanwhile, and the display and card can use the bus. With the screen off it
 // is the library's plain blocking send, as before.
 static int radioSend(const unsigned char *f, size_t len) {
+#ifdef BOARD_RX_ONLY
+  (void)f; (void)len; return RADIOLIB_ERR_TX_TIMEOUT;   // the transmit calls are not even compiled in
+#else
   myFix.txBegins();
   if (screenState == 2 || setupMode) { int st = radio->transmit((uint8_t *)f, len); myFix.txEnded(millis()); return st; }
   int st = radio->startTransmit((uint8_t *)f, len);
@@ -1646,12 +1665,16 @@ static int radioSend(const unsigned char *f, size_t len) {
   }
   myFix.txEnded(millis());
   return st;
+#endif
 }
 
 // Put one frame on the air after listening first (channel activity detection, up to 3 tries with a random wait).
 // Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12.
 static int txFrame(const unsigned char *f, size_t len) {
   if (demoMode) return 1;                              // demo mode never transmits
+#ifdef BOARD_RX_ONLY
+  return 1;                                            // nothing sent
+#endif
   bool free = false;
   for (int tries = 0; tries < 3 && !free; tries++) {
     pstage(20); int c = scanChannelBounded(); pstage(21);
@@ -1688,6 +1711,10 @@ static int txEngineItem(const msg::TxItem &it) {
 // channel stays busy. Returns true if it went out. Blocks about 3 s at SF12.
 static bool sendBeacon(bool automatic = false) {
   pstage(19);
+#ifdef BOARD_RX_ONLY
+  if (!automatic) say("Receive only: nothing is sent");
+  return false;
+#endif
   if (demoMode) { say("Demo mode: nothing is sent"); return false; }
   if (!radioOk) { say("No radio"); return false; }
   if (strcmp(S.call, "N0CALL") == 0) { if (!automatic) refuse(REF_NO_CALL); else { say("Set your call sign: press Enter"); haptic.play(H_ERROR); } return false; }
@@ -1710,6 +1737,9 @@ static bool sendBeacon(bool automatic = false) {
 
 // The status report, a packet of its own, a little after a beacon (see beacontext.h). It needs no position. Quiet: no box on the screen.
 static void sendStatus() {
+#ifdef BOARD_RX_ONLY
+  statusPlan.cancel(); return;
+#endif
   if (demoMode || !radioOk || strcmp(S.call, "N0CALL") == 0) { statusPlan.cancel(); return; }
   unsigned char f[200];
   size_t len = aprsBuildStatus(f, sizeof f, S.call, TOCALL, S.path, S.status);
@@ -1722,6 +1752,9 @@ static void sendStatus() {
 
 // ---- Power off: the charger disconnects the battery (see boards/tpager/board_chips.h).
 static void powerOff() {
+#ifdef BOARD_TDECK
+  say("Use the power switch to switch off"); return;
+#endif
   if (usbPresent()) { refuse(REF_POWER_USB); return; }
   autoBeacon = false;                                   // tidy up first: nothing on the air, messages saved
   if (M.changed) { msgSave(); M.changed = false; }
@@ -2012,6 +2045,23 @@ static void pxRun() {
 #include "gyropower.h"
 #endif
 
+#ifdef BOARD_TDECK
+// The trackball. On the plain map it pans in both directions. In lists, menus, help and messages, up and down act as the pager's knob.
+static void tdeckBall() {
+  static BallSteps ball[BALL_DIRS];
+  int up = ball[BALL_UP].take(ballEdges[BALL_UP]), down = ball[BALL_DOWN].take(ballEdges[BALL_DOWN]);
+  int left = ball[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ball[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
+  bool plainMap = !helpOn && !mainMenu.on && !gpsScreen && !ui.active() && !creditsOn && stView != 3 && mode != M_LIST;
+  if (!plainMap) { if (up != down) knobSteps += up - down; return; }      // up on the knob = up the list
+  if (up == down && left == right) return;
+  chaseLook(chase, millis());                                // looking around pauses following (and the map is then north-up)
+  int z = ZOOMS[zi]; double cx, cy; toPx(clat, clon, z, cx, cy);
+  cx += 16.0 * (right - left); cy += 16.0 * (down - up);
+  fromPx(cx, cy, z, clat, clon);
+  dirty = true;
+}
+#endif
+
 void loop() {
   esp_task_wdt_reset(); pstage(5);
   rstHistAlive();
@@ -2264,6 +2314,9 @@ void loop() {
       else if (ch == 'g') { haptic.play(H_CLICK); gpsScreenOpen(true); }
       else if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openMainMenu(); }
       else if (ch == 'm') { ui.open(); haptic.play(H_CLICK); }
+#ifdef BOARD_TDECK
+      else if (ch == 'i' || ch == 'o') { mode = M_ZOOM; knobSteps += ch == 'i' ? 1 : -1; }     // zoom in / out
+#endif
       else if (e == 0x80 + KEY_ENTER) { haptic.play(H_CLICK); startSetup(); drawSetup(); }
       else if (ch == 'p') sendScreenshot();
       else if (ch == 't') { autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); haptic.play(H_CLICK); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); }
@@ -2288,6 +2341,9 @@ void loop() {
   if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
   wasPressed = pressed;
 
+#ifdef BOARD_TDECK
+  tdeckBall();
+#endif
   int32_t d; noInterrupts(); d = knobSteps; knobSteps = 0; interrupts();
   if (d && screenTouch()) d = 0;
   if (d && creditsOn) { creditsClose(); d = 0; }
