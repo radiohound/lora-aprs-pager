@@ -23,7 +23,7 @@
 #define PIN_LORA_IRQ  45   // DIO1
 #define PIN_LORA_BUSY 13
 
-#define PIN_GPS_RX 44      // ESP32 receives on 44, sends on 43, as the CA2RXU firmware opens the port (its names "GPS_RX 43" are the GPS's side)
+#define PIN_GPS_RX 44      // ESP32 receives on 44, sends on 43, as the CA2RXU firmware opens the port (its names "GPS_RX 43" are the GPS's side). Receiving on 44 confirmed on a T-Deck.
 #define PIN_GPS_TX 43
 #define GPS_BAUD 38400
 
