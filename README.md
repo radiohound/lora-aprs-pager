@@ -115,14 +115,16 @@ placed over a demo map.*
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
-- **Smart beaconing (new; off by default; not yet driven in this version; not in the v0.1.0-alpha.3 release).** Switch it on on the phone setup
+- **Smart beaconing (new; off by default; turns tried on one drive, speed timing not yet; not in the v0.1.0-alpha.3 release).** Switch it on on the phone setup
   page. The **While moving** time (60 s by default) is then used at 90 km/h (56 mph) and faster; slower, it is longer in proportion, up to 3
   times (with 60 s: 90 s at 60 km/h, 120 s at 45 km/h, 180 s at 30 km/h or less, walking included). As before, a timed beacon while moving also
   needs the **Moved** distance, and standing still the long interval is used. **Turns:** an extra beacon just after the GPS direction has changed
   enough and is steady again (60 degrees at 8 km/h, about 32 at highway speed), at least 45 s and 50 m after the last beacon; below 8 km/h turns
   are ignored. Doubtful positions give neither speed nor turns. **With the screen off** the GPS sleeps between fixes, so turns are mostly not
-  noticed, and the speed used is the last one read. The turn rule was tried on drives in an earlier test version; the speed timing is new and so
-  far tested only on a computer.
+  noticed, and the speed used is the last one read. **Tried:** one drive of about 8 minutes with this version (one pager, screen on): its log shows seven turn beacons, for turns of 74 to
+  107 degrees, each at least 47 s after the beacon before, none failed or finding the channel busy, and no restarts. Whether they were
+  received has not been checked. A turn came before any timed beacon was due, so **the speed timing has not been tried on the road**; it is
+  tested on a computer.
 - **Comment and status (new; tried briefly on the air with one pager; not in the v0.1.0-alpha.3 release).** On the phone setup page: **send the comment every N
   beacons** (the first beacon has it, then every Nth; 1, the default, is every beacon), which makes the others shorter; and an optional **status
   text** (up to 62 characters), sent as an APRS status report. A status report is a packet of its own, so each is **one more transmission**. It
