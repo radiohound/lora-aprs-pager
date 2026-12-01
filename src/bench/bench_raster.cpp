@@ -13,12 +13,8 @@
 #include <vector>
 #ifdef BENCH_TDECK
 // T-Deck (ESP32-S3, same CPU/clock as the pager): SD CS 39, LoRa CS 9, display CS 12, power-on GPIO 10.
-#include "tdeck_display.h"
+#include "../boards/tdeck/display.h"
 #define BOARD_NAME "T-Deck"
-#define PIN_SD_CS 39
-#define PIN_SCK 40
-#define PIN_MISO 38
-#define PIN_MOSI 41
 #define PAGER_ROTATION 1
 static TDeckDisplay tft;
 static void boardPower() {
