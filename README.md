@@ -377,6 +377,7 @@ sounds and the vector map code.
 | `src/batterywarn.h`, `src/tones.h`, `src/msgsounds.h`, `src/refusal.h`, `src/levels.h` | battery warnings, warning tones, message sounds, spoken refusals, volume and brightness steps (plain C++) |
 | `src/repeater.h`, `src/txbackoff.h`, `src/rsthist.h`, `src/hapticpower.h` | which repeater sent a copy, waiting after failed sends, the restart history, powering the haptic driver (plain C++) |
 | `src/clock.h`, `src/textedit.h` | local time; typing on the keyboard (plain C++) |
+| `src/app/symbols.h` | drawing the APRS symbol icons (also used by the T-Deck test) |
 | `src/ui_icons.h` | the status icons (made by `tools/make_ui_icons.py`) |
 | `src/app/powertest.h`, `src/app/leaktest.h`, `src/app/gyropower.h` | power measurement builds only, not part of the normal firmware |
 | `src/chase.h` | what the map follows (me or a chosen station), and keeping the screen on (plain C++) |

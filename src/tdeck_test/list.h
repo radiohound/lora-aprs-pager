@@ -1,5 +1,6 @@
 // The list of stations heard (map screen, key L). It uses the 6 x 8 font: 53 characters a line.
 #pragma once
+#include "../app/symbols.h"
 
 static void listDraw(lgfx::LovyanGFX &D) {
   D.fillScreen(TFT_BLACK); D.setTextSize(1);
@@ -29,10 +30,12 @@ static void mapStations(lgfx::LovyanGFX &D) {
   for (const Heard &h : heard.s) {
     if (!h.used || !h.havePos) continue;
     int x, y; mapScreenXY(h.lat, h.lon, x, y);
-    if (x < -6 || y < -6 || x > D.width() + 6 || y > D.height() + 6) continue;
-    D.fillCircle(x, y, 5, TFT_BLACK); D.fillCircle(x, y, 3, D.color565(255, 140, 0));
-    D.setTextSize(1); D.fillRect(x + 7, y - 5, 6 * (int)strlen(h.call) + 3, 11, TFT_BLACK);
-    D.setTextColor(TFT_WHITE); D.setCursor(x + 9, y - 3); D.print(h.call);
+    if (x < -ICON || y < -ICON || x > D.width() + ICON || y > D.height() + ICON) continue;
+    bool icon = drawSymbol(D, x, y, h.table, h.sym);       // an orange dot where there is no icon, or at the screen's edge
+    if (!icon) { D.fillCircle(x, y, 5, TFT_BLACK); D.fillCircle(x, y, 3, D.color565(255, 140, 0)); }
+    int tx = x + (icon ? ICON / 2 + 3 : 9);
+    D.setTextSize(1); D.fillRect(tx - 2, y - 5, 6 * (int)strlen(h.call) + 3, 11, TFT_BLACK);
+    D.setTextColor(TFT_WHITE); D.setCursor(tx, y - 3); D.print(h.call);
   }
   D.setTextColor(TFT_WHITE, TFT_BLACK);
 }

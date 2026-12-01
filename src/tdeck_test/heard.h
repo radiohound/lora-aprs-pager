@@ -8,6 +8,7 @@ static const int HEARD_MAX = 24;
 struct Heard {
   char call[10], via[10];            // via: the digipeater whose signal this was ("" = heard directly)
   double lat, lon; bool havePos;     // the last position it gave
+  char table, sym;                   // the APRS symbol sent with it
   float rssi, snr;                   // of the last copy heard
   uint32_t at; uint16_t count; bool used;
 };

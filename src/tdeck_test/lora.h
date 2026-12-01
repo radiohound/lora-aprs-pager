@@ -45,7 +45,8 @@ static void loraPoll() {
   }
   if (!call[0]) { loraUnread++; return; }
   double at[2] = {havePos ? pos.lat : 0, havePos ? pos.lon : 0};
-  heard.add(havePos && pos.object ? pos.call : call, via, havePos ? at : nullptr, rssi, snr, millis());
+  Heard &h = heard.add(havePos && pos.object ? pos.call : call, via, havePos ? at : nullptr, rssi, snr, millis());
+  if (havePos) { h.table = pos.table; h.sym = pos.sym; }
 }
 static void loraText(char *b, size_t n) {
   if (loraState != RADIOLIB_ERR_NONE) snprintf(b, n, "radio: set-up FAILED (%d)", loraState);
