@@ -8,3 +8,5 @@ inline void panTurned(double right, double down, double headingDeg, double &east
   east = right * cos(h) - down * sin(h);
   south = right * sin(h) + down * cos(h);
 }
+// The other way: where a place that far east and south of the screen's middle appears on the turned screen.
+inline void screenTurned(double east, double south, double headingDeg, double &right, double &down) { panTurned(east, south, -headingDeg, right, down); }

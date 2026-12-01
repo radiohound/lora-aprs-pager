@@ -1,8 +1,8 @@
-// T-Deck bring-up test: screen, SD card, keyboard, trackball, battery voltage and the vector map. Build: pio run -e tdeck_test
+// T-Deck bring-up test: screen, SD card, keyboard, trackball, battery voltage, the vector map and the GPS (listen only). Build: pio run -e tdeck_test
 // Test screen: type; roll the trackball left and right to move the cursor. Press the trackball for the map.
 // Map: roll to move it, i / o = zoom in / out, r / t = turn 15 degrees, a = keep turning (again: stop), c = start place and north up,
-// press the trackball to return.
-// The radio, GPS, Wi-Fi and Bluetooth are not started, so nothing is transmitted. The SD card is only read.
+// press the trackball to return. With a GPS fix the map follows you; panning ends that, c brings it back.
+// The radio, Wi-Fi and Bluetooth are not started, so nothing is transmitted; nothing is sent to the GPS. The SD card is only read.
 #include <Arduino.h>
 #include <Wire.h>
 #include <SPI.h>               // named here so that PlatformIO finds the libraries the board headers use
@@ -15,6 +15,7 @@
 
 static TDeckDisplay tft;
 static TDeckKeys keys;
+#include "gps.h"
 #include "map.h"
 SET_LOOP_TASK_STACK_SIZE(16 * 1024);          // drawing the map needs more than the usual 8 KB
 static bool cardOk = false, mapOk = false, showingMap = false;
@@ -64,15 +65,18 @@ static void drawKeys() {
   tft.fillRect(6 + tft.textWidth(before, &fonts::Font2), 146, 7, 2, TFT_YELLOW);
 }
 static void drawBall() {
-  line(150, TFT_WHITE, "ball counts: up %lu  down %lu", (unsigned long)ballEdges[BALL_UP], (unsigned long)ballEdges[BALL_DOWN]);
-  line(166, TFT_WHITE, "             left %lu  right %lu", (unsigned long)ballEdges[BALL_LEFT], (unsigned long)ballEdges[BALL_RIGHT]);
-  line(182, ballPressed() ? TFT_YELLOW : TFT_WHITE, "ball button: %s  presses: %lu", ballPressed() ? "DOWN" : "up", (unsigned long)presses);
+  line(150, ballPressed() ? TFT_YELLOW : TFT_WHITE, "ball button: %s  presses: %lu", ballPressed() ? "DOWN" : "up", (unsigned long)presses);
+}
+static void drawGps() {
+  char a[64], b[64]; gpsText(a, sizeof a, b, sizeof b);
+  line(168, gpsHasFix() ? TFT_GREEN : TFT_ORANGE, "%s", a);
+  line(184, TFT_WHITE, "%s", b);
 }
 static void drawBattery() {                    // the row above the bottom corner labels
   int mv = boardBatteryMillivolts();
   line(200, TFT_WHITE, "battery %d.%02d V", mv / 1000, (mv % 1000) / 10);
 }
-static void drawAll() { drawScreen(); drawStatus(); drawKeys(); drawBall(); drawBattery(); }
+static void drawAll() { drawScreen(); drawStatus(); drawKeys(); drawBall(); drawGps(); drawBattery(); }
 static void ballForget() { for (int d = 0; d < BALL_DIRS; d++) ballStep[d].skip(ballEdges[d]); }
 
 void setup() {
@@ -83,6 +87,7 @@ void setup() {
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   keys.begin();
   ballBegin();
+  gpsBegin();
   cardOk = boardSdMount();
   mapOk = cardOk && SD.exists(VM_DIR);
   drawAll();
@@ -93,6 +98,8 @@ void loop() {
   static uint32_t reportAt = 0;
   if (millis() - reportAt > 5000) {
     reportAt = millis();
+    Serial.printf("gps pin %d baud %lu %s, bytes %lu, good %lu bad %lu, fix %d, used %d\n", gpsHunt.now().rxPin, (unsigned long)gpsHunt.now().baud,
+                  gpsHunt.found ? "found" : "listening", (unsigned long)gpsBytes, (unsigned long)gpsGood(), (unsigned long)gps.bad, gpsHasFix(), gsvUsedCount(gsv, millis()));
     Serial.printf("psram %u KB, sd %s %llu MB, vector folder %s, keyboard %s, keys %lu, ball u%lu d%lu l%lu r%lu press %lu, battery %d mV\n",
                   (unsigned)(ESP.getPsramSize() / 1024), cardOk ? "ok" : "NONE", cardOk ? SD.cardSize() / (1024 * 1024) : 0ULL,
                   mapOk ? "ok" : "NONE", keys.ok() ? "ok" : "NONE", (unsigned long)keyCount,
@@ -100,6 +107,10 @@ void loop() {
                   (unsigned long)presses, boardBatteryMillivolts());
     if (!showingMap) drawBattery();
   }
+
+  gpsPoll();
+  static uint32_t gpsShownAt = 0;
+  if (!showingMap && millis() - gpsShownAt > 1000) { gpsShownAt = millis(); drawGps(); }
 
   bool redraw = false;                           // the map has to be drawn again
   uint8_t k = keys.poll();
@@ -112,7 +123,10 @@ void loop() {
       else if (k == 'r') { mapTurnBy(MAP_TURN_KEY); redraw = true; }
       else if (k == 't') { mapTurnBy(-MAP_TURN_KEY); redraw = true; }
       else if (k == 'a') { mapTurnStart(!mapTurning); redraw = true; }
-      else if (k == 'c') { mapTurnStart(false); turnN = 0; mapHeading = 0; mapLat = MAP_HOME_LAT; mapLon = MAP_HOME_LON; redraw = true; }
+      else if (k == 'c') {                          // north up, and back to me; without any fix yet, to the start place
+        mapTurnStart(false); turnN = 0; mapHeading = 0; mapFollow = true;
+        mapLat = gpsEverFix ? gpsLastLat : MAP_HOME_LAT; mapLon = gpsEverFix ? gpsLastLon : MAP_HOME_LON; redraw = true;
+      }
     } else {
       if (k == 8) { if (cursorAt) { typed.remove(cursorAt - 1, 1); cursorAt--; } }
       else if (k == 13) { typed = ""; cursorAt = 0; }
@@ -138,9 +152,12 @@ void loop() {
   int up = ballStep[BALL_UP].take(ballEdges[BALL_UP]), dn = ballStep[BALL_DOWN].take(ballEdges[BALL_DOWN]);
   int left = ballStep[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ballStep[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
   if (showingMap) {
-    if (right != left || dn != up) { mapPan((right - left) * MAP_PAN_PX, (dn - up) * MAP_PAN_PX); redraw = true; }
+    if (right != left || dn != up) { mapFollow = false; mapPan((right - left) * MAP_PAN_PX, (dn - up) * MAP_PAN_PX); redraw = true; }
+    if (mapFollowStep()) redraw = true;
     if (mapTurning) { mapTurnBy(MAP_TURN_AUTO); redraw = true; }
     if (redraw) mapDraw();
+    static uint32_t gpsLineAt = 0;
+    if (!redraw && millis() - gpsLineAt > 1000) { gpsLineAt = millis(); mapGpsLine(tft); }
   } else if (right != left) {
     int to = constrain((int)cursorAt + right - left, 0, (int)typed.length());
     if (to != (int)cursorAt) { cursorAt = to; drawKeys(); }

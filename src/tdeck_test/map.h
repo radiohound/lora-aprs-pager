@@ -31,6 +31,31 @@ static void mapTurnBy(int deg) { mapHeading = (mapHeading + deg + 360) % 360; }
 static void mapTurnStart(bool on) { mapTurning = on; if (on) turnN = turnDrawSum = turnFrameSum = turnWorst = 0; }
 static lgfx::LGFX_Sprite fb(&tft);                   // the map is drawn here, then shown in one go
 
+static bool mapFollow = true;                        // keep my position in the middle while there is a fix; panning ends it
+static const int MAP_FOLLOW_PX = 8;                  // redraw when I am this far from the middle
+// Where a place is on the screen, in pixels
+static void mapScreenXY(double lat, double lon, int &sx, int &sy) {
+  double x, y, cx, cy, r, d; vt::worldPx(lat, lon, mapZoom, x, y); vt::worldPx(mapLat, mapLon, mapZoom, cx, cy);
+  screenTurned(x - cx, y - cy, mapHeading, r, d);
+  sx = tft.width() / 2 + (int)lround(r); sy = tft.height() / 2 + (int)lround(d);
+}
+// true: the map has to be drawn again to keep up with me
+static bool mapFollowStep() {
+  if (!mapFollow || !gpsHasFix()) return false;
+  static uint32_t at = 0;
+  int sx, sy; mapScreenXY(gpsLastLat, gpsLastLon, sx, sy);
+  if (abs(sx - tft.width() / 2) < MAP_FOLLOW_PX && abs(sy - tft.height() / 2) < MAP_FOLLOW_PX) return false;
+  if (millis() - at < 1000) return false;
+  at = millis(); mapLat = gpsLastLat; mapLon = gpsLastLon;
+  return true;
+}
+// The GPS line on the map (also written straight to the screen once a second, without drawing the map again)
+static void mapGpsLine(lgfx::LovyanGFX &D) {
+  char a[64], b[64]; gpsText(a, sizeof a, b, sizeof b);
+  char t[96]; snprintf(t, sizeof t, "%s, %d used  %s", gpsHasFix() ? "GPS fix" : gpsEverFix ? "GPS fix lost" : "GPS no fix", gsvUsedCount(gsv, millis()), mapFollow ? "following" : "not following");
+  D.fillRect(0, 12, D.width(), 11, TFT_BLACK); D.setTextSize(1); D.setTextColor(gpsHasFix() ? TFT_GREEN : TFT_ORANGE, TFT_BLACK); D.setCursor(3, 14); D.print(t);
+  D.setTextColor(TFT_WHITE, TFT_BLACK);
+}
 static void mapPan(int right, int down) {            // in screen pixels, as seen on the screen
   double east, south; panTurned(right, down, mapHeading, east, south);
   double x, y; vt::worldPx(mapLat, mapLon, mapZoom, x, y);
@@ -51,18 +76,23 @@ static void mapDraw() {
   if (!tried) { tried = true; fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr; }
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;
   const int W = D.width(), H = D.height();
-  std::vector<vt::Box> keep = {{W / 2 - 8, H / 2 - 8, W / 2 + 8, H / 2 + 8}, {0, 0, W, 24}, {0, H - 12, W, H}};
+  std::vector<vt::Box> keep = {{W / 2 - 8, H / 2 - 8, W / 2 + 8, H / 2 + 8}, {0, 0, W, 36}, {0, H - 12, W, H}};
   vmDraw(D, 0, W, H, mapLat, mapLon, mapZoom, (double)mapHeading, keep, 0, false);
-  D.drawFastHLine(W / 2 - 7, H / 2, 15, TFT_RED); D.drawFastVLine(W / 2, H / 2 - 7, 15, TFT_RED);
+  if (!(mapFollow && gpsHasFix())) { D.drawFastHLine(W / 2 - 7, H / 2, 15, TFT_RED); D.drawFastVLine(W / 2, H / 2 - 7, 15, TFT_RED); }
+  if (gpsEverFix) {                                          // my position: blue with a fix, grey for the last one known
+    int sx, sy; mapScreenXY(gpsLastLat, gpsLastLon, sx, sy);
+    if (sx > -8 && sy > -8 && sx < W + 8 && sy < H + 8) { D.fillCircle(sx, sy, 7, TFT_WHITE); D.fillCircle(sx, sy, 5, gpsHasFix() ? D.color565(20, 90, 220) : D.color565(130, 130, 130)); }
+  }
   char b[64];
   snprintf(b, sizeof b, "zoom %d  top %d deg  drawn %lu ms", mapZoom, mapHeading, (unsigned long)vmDrawMs);
   D.fillRect(0, 0, 6 * (int)strlen(b) + 6, 12, TFT_BLACK);
   D.setTextSize(1); D.setTextColor(TFT_WHITE, TFT_BLACK); D.setCursor(3, 2); D.print(b);
+  mapGpsLine(D);
   char t[64] = "";
   if (turnN) snprintf(t, sizeof t, "%s %lu: draw %lu, all %lu, worst %lu ms", mapTurning ? "turning" : "turned", (unsigned long)turnN,
                       (unsigned long)(turnDrawSum / turnN), (unsigned long)(turnFrameSum / turnN), (unsigned long)turnWorst);
-  if (turnN) { D.fillRect(0, 12, 6 * (int)strlen(t) + 6, 11, TFT_BLACK); D.setTextColor(TFT_YELLOW, TFT_BLACK); D.setCursor(3, 14); D.print(t); D.setTextColor(TFT_WHITE, TFT_BLACK); }
-  D.fillRect(0, H - 11, W, 11, TFT_BLACK); D.setCursor(3, H - 9); D.print("i/o zoom  r/t turn  a auto  c reset  (c) OSM");
+  if (turnN) { D.fillRect(0, 23, 6 * (int)strlen(t) + 6, 11, TFT_BLACK); D.setTextColor(TFT_YELLOW, TFT_BLACK); D.setCursor(3, 25); D.print(t); D.setTextColor(TFT_WHITE, TFT_BLACK); }
+  D.fillRect(0, H - 11, W, 11, TFT_BLACK); D.setCursor(3, H - 9); D.print("i/o zoom  r/t turn  a auto  c me/home  (c) OSM");
   if (fbOk) fb.pushSprite(0, 0);
   mapFrameMs = millis() - frameAt;
   if (mapTurning) { turnN++; turnDrawSum += vmDrawMs; turnFrameSum += mapFrameMs; if (mapFrameMs > turnWorst) turnWorst = mapFrameMs; }
