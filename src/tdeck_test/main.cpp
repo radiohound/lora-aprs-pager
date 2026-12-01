@@ -1,6 +1,7 @@
 // T-Deck bring-up test: screen, SD card, keyboard, trackball, battery voltage and the vector map. Build: pio run -e tdeck_test
 // Test screen: type; roll the trackball left and right to move the cursor. Press the trackball for the map.
-// Map: roll to move it, i / o = zoom in / out, c = back to the start place, press the trackball to return.
+// Map: roll to move it, i / o = zoom in / out, r / t = turn 15 degrees, a = keep turning (again: stop), c = start place and north up,
+// press the trackball to return.
 // The radio, GPS, Wi-Fi and Bluetooth are not started, so nothing is transmitted. The SD card is only read.
 #include <Arduino.h>
 #include <Wire.h>
@@ -108,7 +109,10 @@ void loop() {
     if (showingMap) {
       if (k == 'i' && mapZoom < MAP_ZOOM_MAX) { mapZoom++; redraw = true; }
       else if (k == 'o' && mapZoom > MAP_ZOOM_MIN) { mapZoom--; redraw = true; }
-      else if (k == 'c') { mapLat = MAP_HOME_LAT; mapLon = MAP_HOME_LON; redraw = true; }
+      else if (k == 'r') { mapTurnBy(MAP_TURN_KEY); redraw = true; }
+      else if (k == 't') { mapTurnBy(-MAP_TURN_KEY); redraw = true; }
+      else if (k == 'a') { mapTurnStart(!mapTurning); redraw = true; }
+      else if (k == 'c') { mapTurnStart(false); turnN = 0; mapHeading = 0; mapLat = MAP_HOME_LAT; mapLon = MAP_HOME_LON; redraw = true; }
     } else {
       if (k == 8) { if (cursorAt) { typed.remove(cursorAt - 1, 1); cursorAt--; } }
       else if (k == 13) { typed = ""; cursorAt = 0; }
@@ -124,7 +128,7 @@ void loop() {
     was = down; changedAt = millis();
     if (down) {
       presses++;
-      if (showingMap) { showingMap = false; ballForget(); drawAll(); }
+      if (showingMap) { showingMap = false; mapTurning = false; ballForget(); drawAll(); }
       else if (mapOk) { showingMap = true; ballForget(); mapNote("reading the map files..."); redraw = true; }
     }
     if (!showingMap) drawBall();
@@ -135,6 +139,7 @@ void loop() {
   int left = ballStep[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ballStep[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
   if (showingMap) {
     if (right != left || dn != up) { mapPan((right - left) * MAP_PAN_PX, (dn - up) * MAP_PAN_PX); redraw = true; }
+    if (mapTurning) { mapTurnBy(MAP_TURN_AUTO); redraw = true; }
     if (redraw) mapDraw();
   } else if (right != left) {
     int to = constrain((int)cursorAt + right - left, 0, (int)typed.length());
