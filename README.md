@@ -124,6 +124,15 @@ placed over a demo map.*
   (aprslib). **On the air:** one pager, about 17 minutes in all, including one short drive in town (speeds of about 9 to 45 km/h): all 8 compressed
   beacons were received through two iGates, the course and speed decoded to the turns the pager had logged, parked beacons carried no course or speed,
   and aprs.fi showed the symbol and altitude correctly. Not yet tried: highway speeds, other receiving software, the pager with the screen off.
+- **Gyro-steadied heading (new; off by default; tried on a computer only; in release v0.1.0-alpha.4 and later).** On the phone setup page, **Steady the
+  heading with the gyro** (needs heading-up). The gyro carries the direction of the map and the arrow between the GPS readings, and each GPS course corrects it
+  gently, so the map turns smoothly through a corner instead of in the GPS's steps of a second, and the arrow is **not pulled off while the pager transmits**:
+  during a transmission and 3 seconds after it the GPS course is not used at all. The gyro moves the direction only while moving (not at a red light), a GPS course
+  that disagrees by more than 35 degrees three readings in a row wins at once (the pager moved on its mount, or the gyro drifted), and the GPS course is not
+  used to correct while the gyro says it is turning (it lags a turn). Without the gyro it is the GPS alone, as before. **Tried:** the pager's own code was replayed on
+  a recording of one 12 minute drive (screen on, GPS awake), with a transmission simulated every minute that pulled the GPS course off by 35 to 80 degrees:
+  the error inside the transmissions fell from a median of 59 degrees to 0.7, and jumps of 20 degrees or more between redraws from 23 to 3 (of 1,661). **Not yet driven
+  with this setting on.** The gyro runs only with the screen on, as before.
 - **Smart beaconing (new; off by default; turns tried on two short drives, speed timing not yet; not in the v0.1.0-alpha.3 release).** Switch it on on the phone setup
   page. The **While moving** time (60 s by default) is then used at 90 km/h (56 mph) and faster; slower, it is longer in proportion, up to 3
   times (with 60 s: 90 s at 60 km/h, 120 s at 45 km/h, 180 s at 30 km/h or less, walking included). As before, a timed beacon while moving also
@@ -386,7 +395,7 @@ The parsers and engines are plain C++ and are tested on a PC:
              buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate motionrec; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
-Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, which beacons carry the comment and when the status goes, the compressed beacon, the radio channel limits and time on the air, the smart beaconing times and turns, the satellite sentences for the GPS screen, the settings validation, the messaging engine
+Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the gyro-steadied direction, which beacons carry the comment and when the status goes, the compressed beacon, the radio channel limits and time on the air, the smart beaconing times and turns, the satellite sentences for the GPS screen, the settings validation, the messaging engine
 (including a message and its ack going through two engines), the emoticon matcher, the keyboard map and text entry (key sequences with the real key numbers), the GPS position checks, battery warnings,
 sounds and the vector map code.
 
@@ -401,6 +410,7 @@ sounds and the vector map code.
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
 | `src/turnbeacon.h` | when a turn is worth a beacon (plain C++) |
 | `src/loraparams.h` | the radio channel: limits, presets, preamble, time on the air (plain C++) |
+| `src/headingfilter.h` | the gyro-steadied direction: the gyro between GPS courses, held through transmissions (plain C++) |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/fixgate.h`, `src/fixhold.h` | which GPS positions are believed; my marker through a short dropout while sending (plain C++) |
 | `src/gyroturn.h`, `src/app/gyro.h` | how far the pager has turned (plain C++); running the gyro while the screen is on |

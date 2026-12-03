@@ -58,6 +58,7 @@ static void rxApply();
 #include <soc/gpio_sig_map.h>
 #include "chase.h"
 #include "headingup.h"
+#include "headingfilter.h"
 #include "fixgate.h"
 #include "txbackoff.h"
 #include "repeater.h"
@@ -352,6 +353,7 @@ static int stView = 0;
 static bool sortByDistance = true;          // S key: nearest first, or most recently heard first
 static char selCall[10] = "";               // selected station (kept by call sign so it survives re-sorting)
 static Chase chase;                          // what the map follows (me unless a station is chosen) and "keep screen on" (chase.h)
+static HeadingFilter hdgFilter; static double hdgDrawn = 0; static uint32_t txGuardUntil = 0;   // the gyro-steadied direction (headingfilter.h), what was last drawn, and when the GPS course is believed again after a transmission
 static HeadingUp heading;                    // the direction of travel, for the heading-up map (headingup.h)
 static FixGate fixGate;                      // which GPS positions are believed (fixgate.h)
 static void gateFix();
@@ -414,6 +416,7 @@ static bool rotMapReady() {                          // made the first time it i
   return rotOk;
 }
 // Turned only while the map follows me: after panning or scrolling the list it is north-up, so the pan directions stay true.
+static double headingShown() { return (S.gyroHeading && hdgFilter.have) ? hdgFilter.deg : heading.deg; }      // the direction to draw: steadied by the gyro when that is on
 static bool headingUpActive() { return S.headingUp && heading.have && chase.followingMe() && !chase.paused && fbOk; }
 
 static lgfx::LGFX_Sprite *loadTile(int z, int x, int y) {
@@ -847,6 +850,7 @@ static void render() {
   if (stView == 3) { drawFullList(D, W, H); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); drawBatBox(D); if (fbOk) fb.pushSprite(0, 0); return; }    // full list: no map at all
   double cx, cy; toPx(clat, clon, z, cx, cy);
   double ox = cx - xc, oy = cy - H / 2.0;
+  hdgDrawn = headingShown();
   bool turned = headingUpActive() && (noMaps || vec || rotMapReady());   // positions and the vector map are drawn turned; raster tiles go through rotMap
   // the part of the north-up world to draw: the map area itself, or, turned, a square around the centre as wide as the area's diagonal
   lgfx::LovyanGFX &T = turned ? (lgfx::LovyanGFX &)rotMap : D;
@@ -866,14 +870,14 @@ static void render() {
     uint32_t r0 = millis();
     D.setClipRect(x0, 0, W - x0, H);
     rotMap.setPivot(ROT_SZ / 2.0f, ROT_SZ / 2.0f);
-    rotMap.pushRotateZoom(&fb, (float)xc, H / 2.0f, (float)-heading.deg, 1.0f, 1.0f);
+    rotMap.pushRotateZoom(&fb, (float)xc, H / 2.0f, (float)-headingShown(), 1.0f, 1.0f);
     D.clearClipRect();
     rotMs = millis() - r0;
   }
   // where a point of the north-up map is on the screen
   auto toScreen = [&](double sx, double sy, int &px, int &py) {
     double a = sx - ox, b = sy - oy;
-    if (turned) headingUpRotate(heading.deg, xc, H / 2.0, a, b);
+    if (turned) headingUpRotate(headingShown(), xc, H / 2.0, a, b);
     px = (int)a; py = (int)b;
   };
   // neither a raster tile nor a vector map for the middle of the screen at this zoom: say so, instead of leaving it dark
@@ -906,7 +910,7 @@ static void render() {
     }
     cpuSet(240);                              // vector drawing at full speed also when nothing was touched (screenTick lowers it again)
     vmRasterFree();                                        // the terrain pictures need the room the raster tiles take
-    vmDraw(D, x0, W - x0, H, clat, clon, z, turned ? heading.deg : 0.0, keep, S.terrain, S.trailEdge);
+    vmDraw(D, x0, W - x0, H, clat, clon, z, turned ? headingShown() : 0.0, keep, S.terrain, S.trailEdge);
   }
   int lx[49], ly[49], lw[49], nl = 0;                          // label boxes placed so far (left, top, width; all 11 px high), mine first
   int ownTx = 0, ownTy = 0;                                    // where my label's text starts
@@ -969,7 +973,7 @@ static void render() {
   // that is straight up; it keeps the last direction while I stand still). Until then: my symbol inside a blue ring.
   bool chevron = hasMe && heading.have;
   if (chevron) {
-    double point = turned ? 0.0 : heading.deg;
+    double point = turned ? 0.0 : headingShown();
     auto arrow = [&](double scale, uint16_t col) {
       Chevron c = huChevron(point, mx, my, scale);
       D.fillTriangle((int)lround(c.tipX), (int)lround(c.tipY), (int)lround(c.leftX), (int)lround(c.leftY), (int)lround(c.notchX), (int)lround(c.notchY), col);
@@ -999,7 +1003,7 @@ static void render() {
     D.setCursor(x0 + 2, 2); D.printf(" %s%s ", t, chase.paused ? "  PAUSED" : "");
   }
   if (turned) {                                             // north arrow: where north is now (red tip with an N)
-    int nx = x0 + 15, ny = 28; double a = -heading.deg * M_PI / 180.0, ux = sin(a), uy = -cos(a);   // unit vector towards north on the screen
+    int nx = x0 + 15, ny = 28; double a = -headingShown() * M_PI / 180.0, ux = sin(a), uy = -cos(a);   // unit vector towards north on the screen
     D.fillCircle(nx, ny, 13, TFT_BLACK); D.drawCircle(nx, ny, 13, TFT_WHITE);
     D.fillTriangle(nx + (int)(11 * ux), ny + (int)(11 * uy), nx - (int)(4 * uy), ny + (int)(4 * ux), nx + (int)(4 * uy), ny - (int)(4 * ux), TFT_RED);
     D.fillTriangle(nx - (int)(11 * ux), ny - (int)(11 * uy), nx - (int)(4 * uy), ny + (int)(4 * ux), nx + (int)(4 * uy), ny - (int)(4 * ux), TFT_WHITE);
@@ -1165,7 +1169,7 @@ static void saveSettings(const PagerSettings &x) {
   p.putString("refv", x.refuseVoice ? "1" : "0"); p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
+  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 static PagerSettings loadSettings() {
   PagerSettings x; Preferences p; p.begin("pgr-aprs", true);
@@ -1720,7 +1724,12 @@ static void gpsRead() {
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
       if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq;
         if (gps.fix.valid && fixGate.beaconOk()) { smartKmh = gps.fix.speedKmh; smartCourse = gps.fix.courseDeg; smartKmhAt = millis(); turnFeed(turnW, gps.fix.speedKmh, gps.fix.courseDeg, millis()); }   // doubtful positions give no speed and no turns
-        if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true; } }      // north-up too: my chevron turns
+        // while transmitting (and just after) the GPS course is spoiled: with the gyro-steadied heading on, it is not used at all
+        bool courseOk = !S.gyroHeading || (!txOnAir && (int32_t)(millis() - txGuardUntil) >= 0);
+        if (gps.fix.valid && courseOk) {
+          if (headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true;
+          if (S.gyroHeading && heading.acceptedNow && hdgFilter.gps(heading.acceptedCourse, true, heading.released)) dirty = true;
+        } } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
     gateFix();
     if (gps.fix.valid) gpsEverFix = true;
@@ -1739,7 +1748,7 @@ static void gpsRead() {
 // is the library's plain blocking send, as before.
 static int radioSend(const unsigned char *f, size_t len) {
   myFix.txBegins();
-  if (screenState == 2 || setupMode) { int st = radio->transmit((uint8_t *)f, len); myFix.txEnded(millis()); return st; }
+  if (screenState == 2 || setupMode) { int st = radio->transmit((uint8_t *)f, len); myFix.txEnded(millis()); txGuardUntil = millis() + HF_TX_GUARD_MS; return st; }
   int st = radio->startTransmit((uint8_t *)f, len);
   if (st == RADIOLIB_ERR_NONE) {
     txOnAir = true;
@@ -1760,7 +1769,7 @@ static int radioSend(const unsigned char *f, size_t len) {
     int done = radio->finishTransmit(); if (st == RADIOLIB_ERR_NONE) st = done;
     txOnAir = false; dirty = true;
   }
-  myFix.txEnded(millis());
+  myFix.txEnded(millis()); txGuardUntil = millis() + HF_TX_GUARD_MS;
   return st;
 }
 
@@ -2246,7 +2255,7 @@ void loop() {
         else if (cmd[0] == 'W') {   // test: W1, W2, W3 = give that low battery warning now (nothing is switched off); W0 = print what the watch sees
           if (cmd[1] >= '1' && cmd[1] <= '3') batteryWarn(cmd[1] - '0');
           Serial.printf("battery watch: %d mV, %d%%, told %u; sounds played %lu, failed %lu\n", batMv, batPct, batWatch.told, (unsigned long)spkPlays, (unsigned long)spkFails); }
-        else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
+        else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); hdgFilter.reset(); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
         else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 3); dirty = true; }
         else if (cmd[0] == 'D') { double la, lo; int dz = 0; if (sscanf(cmd + 1, "%lf,%lf,%d", &la, &lo, &dz) >= 2) { for (int i = 0; i < NZ; i++) if (ZOOMS[i] == dz) zi = i;      // optional zoom (G would pause following, and the demo never ends a pause)
            loadDemo(la, lo); clat = la; clon = lo; dirty = true; Serial.println("demo mode on: simulated stations, nothing is transmitted until RST"); } }
@@ -2310,7 +2319,7 @@ void loop() {
                             L.sats, L.strong, L.hdop10 / 10.0, (long)L.metres, L.secs); }
             Serial.printf("smart beaconing: %s; beacons for turns since this start: %u; speed in use %.0f km/h; moving interval now %lu s\n", S.smartBeacon ? "on" : "off", turnBeacons, beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000));
             Serial.printf("radio: %.4f MHz, SF%d, %g kHz, preamble %d (settings: %.4f MHz, SF%d, %g kHz); a 70-byte packet takes %.2f s\n", radioFreq, radioSf, (double)radioBw, loraPreamble(radioSf), S.freqMHz, S.sf, (double)S.bwKHz, loraAirtimeMs(radioSf, radioBw, 70) / 1000.0);
-            Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
+            Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", headingShown(), (unsigned)rotMs);
             Serial.printf("turn sensor: %s, %lu readings, turned %.0f, run %lu\n", gyroMissing ? "NOT AVAILABLE" : !gyroOn ? "off" : gyroTurnReady(gyroT, millis()) ? "on, ready" : "on, NO readings",
                           (unsigned long)gyroT.samples, gyroT.deg, (unsigned long)gyroT.run);
             // the last changes of my direction, to explain an arrow that turned oddly
@@ -2397,7 +2406,9 @@ void loop() {
   pstage(7);
   { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind or the estimate steps on
     static double wasLat = 0, wasLon = 0; if (now != was || (now != FIX_LIVE && (la != wasLat || lo != wasLon))) { was = now; wasLat = la; wasLon = lo; dirty = true; } }
-  screenTick(); gyroTick(screenState != 2 && !setupMode); gpsHealthTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
+  screenTick(); gyroTick(screenState != 2 && !setupMode);
+  if (S.gyroHeading && screenState != 2 && hdgFilter.gyro({gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg}, heading.have && !heading.stopped) && fabs(huSigned(hdgFilter.deg, hdgDrawn)) >= HF_REDRAW_DEG) dirty = true;
+  gpsHealthTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); clockTick(); batteryWatchTick();
