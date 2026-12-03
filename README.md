@@ -115,14 +115,16 @@ placed over a demo map.*
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
-- **Compressed beacons with course and speed, and altitude (new; off by default; not yet tried on the air; not in the v0.1.0-alpha.3 release).** On
+- **Compressed beacons with course and speed, and altitude (new; off by default; tried briefly on the air; not in the v0.1.0-alpha.3 release).** On
   the phone setup page, **Position format**: **Plain text** (what it has always sent) or **Compressed, with course and speed**. The compressed form of the
   position is 13 characters instead of 19 (a typical beacon is 53 bytes instead of 59), and other stations and aprs.fi can see **which way you are
   going and how fast**. The course and speed are sent while a recent reading says the pager moves at 3 km/h or more; otherwise only the position.
   The course is in steps of 4 degrees and the speed to about 4 per cent. **Send the altitude** adds it in feet (`/A=`) in front of the comment, with
   either format. Tested on a computer against the specification's own example, our own decoder at several places on earth, and an independent decoder
-  (aprslib); on the air nothing yet.
-- **Smart beaconing (new; off by default; turns tried on one drive, speed timing not yet; not in the v0.1.0-alpha.3 release).** Switch it on on the phone setup
+  (aprslib). **On the air:** one pager, about 17 minutes in all, including one short drive in town (speeds of about 9 to 45 km/h): all 8 compressed
+  beacons were received through two iGates, the course and speed decoded to the turns the pager had logged, parked beacons carried no course or speed,
+  and aprs.fi showed the symbol and altitude correctly. Not yet tried: highway speeds, other receiving software, the pager with the screen off.
+- **Smart beaconing (new; off by default; turns tried on two short drives, speed timing not yet; not in the v0.1.0-alpha.3 release).** Switch it on on the phone setup
   page. The **While moving** time (60 s by default) is then used at 90 km/h (56 mph) and faster; slower, it is longer in proportion, up to 3
   times (with 60 s: 90 s at 60 km/h, 120 s at 45 km/h, 180 s at 30 km/h or less, walking included). As before, a timed beacon while moving also
   needs the **Moved** distance, and standing still the long interval is used. **Turns:** an extra beacon just after the GPS direction has changed
@@ -130,8 +132,8 @@ placed over a demo map.*
   are ignored. Doubtful positions give neither speed nor turns. **With the screen off** the GPS sleeps between fixes, so turns are mostly not
   noticed, and the speed used is the last one read. **Tried:** one drive of about 8 minutes with this version (one pager, screen on): its log shows seven turn beacons, for turns of 74 to
   107 degrees, each at least 47 s after the beacon before, none failed or finding the channel busy, and no restarts. Whether they were
-  received has not been checked. A turn came before any timed beacon was due, so **the speed timing has not been tried on the road**; it is
-  tested on a computer.
+  received has not been checked. A second short drive gave five more turn beacons (turns of 50 to 156 degrees, about 48 s apart), all received. In both drives a turn came
+  before any timed beacon was due, so **the speed timing has not been tried on the road**; it is tested on a computer.
 - **Comment and status (new; tried briefly on the air with one pager; not in the v0.1.0-alpha.3 release).** On the phone setup page: **send the comment every N
   beacons** (the first beacon has it, then every Nth; 1, the default, is every beacon), which makes the others shorter; and an optional **status
   text** (up to 62 characters), sent as an APRS status report. A status report is a packet of its own, so each is **one more transmission**. It
