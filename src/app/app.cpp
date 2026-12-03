@@ -1160,7 +1160,7 @@ static void sendScreenshot() {
 static void saveSettings(const PagerSettings &x) {
   Preferences p; p.begin("pgr-aprs", false);
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
-  p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin)); p.putString("smart", x.smartBeacon ? "1" : "0");
+  p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin)); p.putString("smart", x.smartBeacon ? "1" : "0"); p.putString("bfmt", String(x.beaconFormat)); p.putString("balt", x.sendAltitude ? "1" : "0");
   p.putString("sf", String(x.sf)); p.putString("bw", String(x.bwKHz, 2)); p.putString("freq", String(x.freqMHz, 4)); p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
   p.putString("refv", x.refuseVoice ? "1" : "0"); p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
