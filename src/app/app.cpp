@@ -353,6 +353,9 @@ static int stView = 0;
 static bool sortByDistance = true;          // S key: nearest first, or most recently heard first
 static char selCall[10] = "";               // selected station (kept by call sign so it survives re-sorting)
 static Chase chase;                          // what the map follows (me unless a station is chosen) and "keep screen on" (chase.h)
+// The heading record: one line for each speed and course reading of the GPS, kept for the last 15 minutes or so, read with the USB command Y.
+struct HdgRec { uint32_t utc; int16_t kmh10, gps10, shown10, old10; uint8_t flags; };   // flags: 1 gyro-steadied heading on, 2 GPS course not used (transmitting), 4 snapped to GPS, 8 no correction (turning), 16 stopped, 32 filter has a direction, 64 no fix
+static const int HDG_REC_N = 900; static HdgRec hdgRec[HDG_REC_N]; static uint32_t hdgRecN = 0; static unsigned hdgSkipped = 0, hdgSnaps = 0;
 static HeadingFilter hdgFilter; static double hdgDrawn = 0; static uint32_t txGuardUntil = 0;   // the gyro-steadied direction (headingfilter.h), what was last drawn, and when the GPS course is believed again after a transmission
 static HeadingUp heading;                    // the direction of travel, for the heading-up map (headingup.h)
 static FixGate fixGate;                      // which GPS positions are believed (fixgate.h)
@@ -1729,7 +1732,13 @@ static void gpsRead() {
         if (gps.fix.valid && courseOk) {
           if (headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true;
           if (S.gyroHeading && heading.acceptedNow && hdgFilter.gps(heading.acceptedCourse, true, heading.released)) dirty = true;
-        } } }      // north-up too: my chevron turns
+        }
+        if (!courseOk) hdgSkipped++;
+        if (hdgFilter.ev & HF_EV_SNAP) hdgSnaps++;
+        { HdgRec &r = hdgRec[hdgRecN++ % HDG_REC_N]; r.utc = utcNow(); r.kmh10 = (int16_t)lround(gps.fix.speedKmh * 10); r.gps10 = gps.fix.courseDeg < 0 ? -1 : (int16_t)lround(gps.fix.courseDeg * 10);
+          r.shown10 = (heading.have || hdgFilter.have) ? (int16_t)lround(headingShown() * 10) : -1; r.old10 = heading.have ? (int16_t)lround(heading.deg * 10) : -1;
+          r.flags = (S.gyroHeading ? 1 : 0) | (courseOk ? 0 : 2) | ((hdgFilter.ev & HF_EV_SNAP) ? 4 : 0) | ((hdgFilter.ev & HF_EV_TURNING) ? 8 : 0) | (heading.stopped ? 16 : 0) | (hdgFilter.have ? 32 : 0) | (gps.fix.valid ? 0 : 64); hdgFilter.ev = 0; }
+        } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
     gateFix();
     if (gps.fix.valid) gpsEverFix = true;
@@ -2233,6 +2242,12 @@ void loop() {
 #ifdef GYRO_POWER
         else if (cmd[0] == 'Z') gpPrint();
 #endif
+        else if (cmd[0] == 'Y') {       // Y = print the heading record (what the GPS said and what the screen showed, for each reading)
+          Serial.printf("heading record: %lu lines (the last %d kept); gyro-steadied heading %s; GPS courses not used while transmitting: %u; snaps back to the GPS: %u\n", (unsigned long)hdgRecN, HDG_REC_N, S.gyroHeading ? "on" : "off", hdgSkipped, hdgSnaps);
+          for (uint32_t i = hdgRecN > (uint32_t)HDG_REC_N ? hdgRecN - HDG_REC_N : 0; i < hdgRecN; i++) { const HdgRec &r = hdgRec[i % HDG_REC_N]; LocalTime t = clockBreak(r.utc);
+            Serial.printf("H %02d:%02d:%02d kmh %.1f gps %d shown %d old %d flags %u\n", t.hour, t.min, t.sec, r.kmh10 / 10.0, r.gps10 < 0 ? -1 : r.gps10 / 10, r.shown10 < 0 ? -1 : r.shown10 / 10, r.old10 < 0 ? -1 : r.old10 / 10, r.flags);
+            if (!(i % 20)) { Serial.flush(); esp_task_wdt_reset(); } }
+          Serial.println("heading record end"); }
         else if (cmd[0] == 'I') {       // I = print the motion record; I9 = restart the GPS receiver now (test)
           if (cmd[1] == '9') { gpsRestartReceiver(); Serial.println("GPS receiver restart sent"); }
           else { Serial.printf("motion record: %lu lines, every 5 s with the screen on; acceleration sensor %s\n", (unsigned long)motionLog.count, laccOn ? "on" : "off now");
@@ -2319,6 +2334,7 @@ void loop() {
                             L.sats, L.strong, L.hdop10 / 10.0, (long)L.metres, L.secs); }
             Serial.printf("smart beaconing: %s; beacons for turns since this start: %u; speed in use %.0f km/h; moving interval now %lu s\n", S.smartBeacon ? "on" : "off", turnBeacons, beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000));
             Serial.printf("radio: %.4f MHz, SF%d, %g kHz, preamble %d (settings: %.4f MHz, SF%d, %g kHz); a 70-byte packet takes %.2f s\n", radioFreq, radioSf, (double)radioBw, loraPreamble(radioSf), S.freqMHz, S.sf, (double)S.bwKHz, loraAirtimeMs(radioSf, radioBw, 70) / 1000.0);
+            Serial.printf("gyro-steadied heading: %s; GPS courses not used while transmitting: %u; snaps back to the GPS: %u (USB command Y prints the record)\n", S.gyroHeading ? "on" : "off", hdgSkipped, hdgSnaps);
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", headingShown(), (unsigned)rotMs);
             Serial.printf("turn sensor: %s, %lu readings, turned %.0f, run %lu\n", gyroMissing ? "NOT AVAILABLE" : !gyroOn ? "off" : gyroTurnReady(gyroT, millis()) ? "on, ready" : "on, NO readings",
                           (unsigned long)gyroT.samples, gyroT.deg, (unsigned long)gyroT.run);
@@ -2351,7 +2367,7 @@ void loop() {
       else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
                            w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I' || c == 'Y') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 

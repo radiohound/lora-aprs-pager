@@ -56,5 +56,8 @@ int main() {
     expect(!h.acceptedNow && h.stopped, "stopped: nothing reported");
     for (int i = 0; i < 6; i++) { headingUpFeed(h, 40, 200, LA + 0.001 * (i + 1), LO); if (h.released) break; }
     expect(h.released && h.acceptedNow, "the course that ends a stop is reported as that"); headingUpFeed(h, 40, 202, LA + 0.01, LO); expect(h.acceptedNow && !h.released, "and the next one is an ordinary one"); }
+  // what the last course did, for the record
+  { Sim s; s.f.gps(90, true, false); s.gyro(50.0); s.f.gps(90, true, false); expect(s.f.ev == HF_EV_TURNING, "after a turn the course was not used for a correction");
+    s.f.gps(90, true, false); expect(s.f.ev == 0, "an ordinary correction"); s.f.gps(90, true, false); s.f.gps(90, true, false); expect(s.f.ev == HF_EV_SNAP, "and the snap back"); }
   printf("all %d heading filter tests passed\n", n); return 0;
 }

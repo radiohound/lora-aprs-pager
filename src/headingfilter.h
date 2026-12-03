@@ -14,7 +14,9 @@ static const double HF_REDRAW_DEG = 2.0;     // the map is redrawn when the dire
 
 inline double huSigned(double to, double from) { double d = fmod(huWrap(to) - huWrap(from) + 540.0, 360.0) - 180.0; return d; }   // -180..180
 
+static const uint8_t HF_EV_SNAP = 1, HF_EV_TURNING = 2;   // what the last GPS course did (for the heading record)
 struct HeadingFilter {
+  uint8_t ev = 0;
   bool have = false; double deg = 0;         // the direction at the top of the screen, 0..360
   bool gyroOk = false; uint32_t run = 0; double lastG = 0; int bad = 0; double turned = 0;     // turned: how far the gyro has moved the direction since the last GPS course
   // The gyro, read about ten times a second. `moving`: the arrow follows my travel (not stopped): only then does the gyro move it, because a
@@ -31,13 +33,13 @@ struct HeadingFilter {
   // One GPS course that headingup.h believes. trusted: false during a transmission and just after (the receiver is badly disturbed): the gyro holds.
   // snapNow: just after a stop, when headingup.h has already checked the course against the gyro: take it at once. Returns true when it changed.
   bool gps(double course, bool trusted, bool snapNow) {
-    double c = huWrap(course), before = deg; bool turning = turned > HF_TURNING_DEG; turned = 0;
+    double c = huWrap(course), before = deg; bool turning = turned > HF_TURNING_DEG; turned = 0; ev = 0;
     if (!trusted) return false;
     if (!have) { have = true; deg = c; bad = 0; return true; }
     if (!gyroOk || snapNow) { deg = c; bad = 0; return deg != before; }     // without the gyro it is the GPS alone, as before
     double e = huSigned(c, deg);
-    if (turning) { bad = 0; return false; }                                  // in a corner the gyro leads the GPS: no correction towards its lagging course
-    if (fabs(e) > HF_SNAP_DEG) { if (++bad >= HF_SNAP_N) { deg = c; bad = 0; } }
+    if (turning) { bad = 0; ev |= HF_EV_TURNING; return false; }                                  // in a corner the gyro leads the GPS: no correction towards its lagging course
+    if (fabs(e) > HF_SNAP_DEG) { if (++bad >= HF_SNAP_N) { deg = c; bad = 0; ev |= HF_EV_SNAP; } }
     else { bad = 0; deg = huWrap(deg + HF_GAIN * e); }
     return deg != before;
   }
