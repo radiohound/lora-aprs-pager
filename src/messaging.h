@@ -314,7 +314,8 @@ private:
   }
 };
 
-// LoRa time on air in milliseconds (the standard Semtech formula): explicit header, CRC on, coding rate 4/(4+cr)
+// LoRa time on air in milliseconds (the standard Semtech formula): explicit header, CRC on, coding rate 4/(4+cr). SF12 unless told otherwise, and
+// only right for SF7 and up: the screens use loraAirtimeMs() in loraparams.h, which follows the radio's channel and knows SF5 and SF6.
 inline double airtimeMs(int payloadBytes, int sf = 12, double bwHz = 125000.0, int cr = 1, int preamble = 8) {
   double tsym = (double)(1 << sf) / bwHz * 1000.0;
   bool lowDr = tsym > 16.0;

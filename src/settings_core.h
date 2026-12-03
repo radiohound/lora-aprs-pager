@@ -7,6 +7,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include "loraparams.h"
 
 struct PagerSettings {
   char call[10] = "N0CALL";        // N0CALL = not set yet: the pager will not transmit until you set a real call sign
@@ -39,6 +40,9 @@ struct PagerSettings {
   int gpsMoveSec = 60;             // GPS wake interval while the pager is moving, seconds
   int gpsStillMin = 5;             // GPS wake interval once the pager has stayed put, minutes (without the motion sensor)
   bool gpsMotion = false;          // the motion sensor (Bosch BHI260AP) wakes the GPS when the pager moves; off until the sensor wake is proven on the pager
+  int sf = 12;                      // LoRa spreading factor, 5 to 12; the stations to be heard must use the same one (loraparams.h)
+  float bwKHz = 125.0f;             // LoRa bandwidth: 31.25, 62.5, 125, 250 or 500 kHz
+  double freqMHz = 433.775;         // LoRa frequency, 420 to 450 MHz in 2.5 kHz steps
   bool rxDuty = false;             // while the screen is off the radio sleeps and wakes in short bursts to catch a packet's preamble (only at SF11/SF12; off until tested against real traffic)
   bool slow40 = true;              // processor at 40 MHz instead of 80 while the screen is off and no USB is connected (saves about 9 mA while awake)
   bool gpsPowerOff = true;          // switch the GPS supply off between searches (screen off) instead of its backup mode: saved 7.7 mA in the leak test
@@ -54,6 +58,12 @@ inline bool toInt(const std::string &s, int lo, int hi, int &out) {
   char *e = nullptr; long v = strtol(s.c_str(), &e, 10);
   if (*e || v < lo || v > hi) return false;
   out = (int)v; return true;
+}
+inline bool toDouble(const std::string &s, double &out) {
+  if (s.empty()) return false;
+  char *e = nullptr; double v = strtod(s.c_str(), &e);
+  if (*e || !std::isfinite(v)) return false;
+  out = v; return true;
 }
 inline std::string trim(const std::string &s) {
   size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
@@ -105,7 +115,7 @@ inline bool settingsValidSymbol(char table, char code) {
 // field is missing the whole load fails and the pager silently falls back to factory settings (the call sign would be lost).
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"refv", "1"}, {"vol", "4"}, {"comev", "1"}, {"status", ""}, {"stmin", "60"}, {"smart", "0"}, {"bfmt", "0"}, {"balt", "0"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"refv", "1"}, {"vol", "4"}, {"comev", "1"}, {"status", ""}, {"stmin", "60"}, {"smart", "0"}, {"bfmt", "0"}, {"balt", "0"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }
@@ -120,7 +130,7 @@ inline void settingsUpgradeMove(PagerSettings &s, bool savedSince200) { if (!sav
 inline void settingsUpgradePower(PagerSettings &s, bool savedSincePowerOn) { if (!savedSincePowerOn) { s.slow40 = true; s.gpsPowerOff = true; } }
 
 // Read all fields through get(name, value). Returns true and fills `out` only if EVERY field is valid; otherwise `err` says
-// which one is wrong and `out` is left untouched. Fields: call path table sym comment txdbm moving stationary movem auto haptic batsnd msgsnd refv vol bright tz dst baticon dim off gpssl gpsmv gpsst gpsmo gpsbk rxd slow40 gpsoff headup mapterr tedge comev status stmin smart bfmt balt
+// which one is wrong and `out` is left untouched. Fields: call path table sym comment txdbm moving stationary movem auto haptic batsnd msgsnd refv vol bright tz dst baticon dim off gpssl gpsmv gpsst gpsmo gpsbk rxd slow40 gpsoff headup mapterr tedge comev status stmin smart bfmt balt sf bw freq
 using SettingsGet = std::function<bool(const char *, std::string &)>;
 inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::string &err) {
   using namespace settings_detail;
@@ -154,6 +164,9 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
   n.sendAltitude = b;
   if (!num("smart", 0, 1, b, "Smart beaconing: 0 or 1")) return false;
   n.smartBeacon = b;
+  if (!num("sf", LORA_SF_MIN, LORA_SF_MAX, n.sf, "Spreading factor: 5 to 12")) return false;
+  { if (!need("bw")) return false; double bw = 0; if (!toDouble(trim(v), bw) || loraBwIndex(bw) < 0) { err = "Bandwidth: 31.25, 62.5, 125, 250 or 500 kHz"; return false; } n.bwKHz = LORA_BW_LIST[loraBwIndex(bw)]; }
+  { if (!need("freq")) return false; double f = 0; if (!toDouble(trim(v), f) || !loraFreqOk(f)) { err = "Frequency: 420 to 450 MHz, in steps of 0.0025 MHz"; return false; } n.freqMHz = loraFreqSnap(f); }
   if (!num("txdbm", 2, 22, n.txDbm, "TX power: 2 to 22 dBm")) return false;
   if (!num("moving", 30, 3600, n.movingSec, "Moving interval: 30 to 3600 seconds")) return false;
   if (!num("stationary", 1, 120, n.stationaryMin, "Standing-still interval: 1 to 120 minutes")) return false;
@@ -208,8 +221,8 @@ inline std::string settingsToJson(const PagerSettings &s) {
   std::string cm = settingsJsonEscape(s.comment), pa = settingsJsonEscape(s.path), st = settingsJsonEscape(s.status);
   char t[3] = {s.table, 0, 0}; std::string tb = settingsJsonEscape(t); char y[2] = {s.sym, 0}; std::string sy = settingsJsonEscape(y);
   snprintf(b, sizeof b, "{\"call\":\"%s\",\"path\":\"%s\",\"table\":\"%s\",\"sym\":\"%s\",\"comment\":\"%s\",\"txdbm\":%d,\"moving\":%d,"
-           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"msgsnd\":%d,\"refv\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d,\"comev\":%d,\"status\":\"%s\",\"stmin\":%d,\"smart\":%d,\"bfmt\":%d,\"balt\":%d}",
+           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"msgsnd\":%d,\"refv\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d,\"comev\":%d,\"status\":\"%s\",\"stmin\":%d,\"smart\":%d,\"bfmt\":%d,\"balt\":%d,\"sf\":%d,\"bw\":%g,\"freq\":%.4f}",
            s.call, pa.c_str(), tb.c_str(), sy.c_str(), cm.c_str(), s.txDbm, s.movingSec, s.stationaryMin, s.moveMetres,
-           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.msgSound, s.refuseVoice ? 1 : 0, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.commentEvery, st.c_str(), s.statusMin, s.smartBeacon ? 1 : 0, s.beaconFormat, s.sendAltitude ? 1 : 0);
+           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.msgSound, s.refuseVoice ? 1 : 0, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.commentEvery, st.c_str(), s.statusMin, s.smartBeacon ? 1 : 0, s.beaconFormat, s.sendAltitude ? 1 : 0, s.sf, (double)s.bwKHz, s.freqMHz);
   return b;
 }

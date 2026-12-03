@@ -134,6 +134,18 @@ placed over a demo map.*
   107 degrees, each at least 47 s after the beacon before, none failed or finding the channel busy, and no restarts. Whether they were
   received has not been checked. A second short drive gave five more turn beacons (turns of 50 to 156 degrees, about 48 s apart), all received. In both drives a turn came
   before any timed beacon was due, so **the speed timing has not been tried on the road**; it is tested on a computer.
+- **Radio channel: spreading factor, bandwidth and frequency (new; not yet tried on the air; not in the v0.1.0-alpha.3 release).** On the phone
+  setup page (**Radio**) or in the pager's menu (Backspace, **Options**, **Radio**): spreading factor **SF5 to SF12**, bandwidth **31.25, 62.5, 125, 250
+  or 500 kHz**, and a frequency from **420 to 450 MHz** in 2.5 kHz steps. Two presets, **SF12 standard** (the default) and **SF7 standard**, are both
+  433.775 MHz and 125 kHz. A change takes effect at once and is kept. On the pager the frequency has its own window: turn the knob to change it,
+  press the knob to change the step (2.5 kHz, 12.5 kHz, 100 kHz, 1 MHz), Enter keeps it, Back cancels. The pager hears **only** stations on the same
+  settings, and only they hear it. It always sends with coding rate 4/5; packets say their own coding rate, so a station sending 4/6 is still
+  received. **SF5 and SF6** are sent with a 12-symbol preamble (Semtech's advice for them) and only work with radios that support them: the pager's
+  SX1262 does, the older SX127x does not (its SF6 is different and it has no SF5). The channel check at those speeds has not been tuned.
+  Check that you may use the frequency you choose. Time on the air of a 70-byte packet at 125 kHz: SF12 3.0 s, SF11 1.6 s, SF10 0.8 s, SF9 0.4 s,
+  SF8 0.2 s, SF7 0.13 s. A **yellow label** is on the map whenever the channel is not the SF12 standard (SF12 with a star: the bandwidth or frequency
+  is not the usual). Receive in bursts only does anything at SF11 and SF12 at 125 kHz. The retry and acknowledgement waits are tuned for the usual
+  channel and are not adjusted for the slowest ones.
 - **Comment and status (new; tried briefly on the air with one pager; not in the v0.1.0-alpha.3 release).** On the phone setup page: **send the comment every N
   beacons** (the first beacon has it, then every Nth; 1, the default, is every beacon), which makes the others shorter; and an optional **status
   text** (up to 62 characters), sent as an APRS status report. A status report is a packet of its own, so each is **one more transmission**. It
@@ -374,7 +386,7 @@ The parsers and engines are plain C++ and are tested on a PC:
              buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate motionrec; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
-Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, which beacons carry the comment and when the status goes, the compressed beacon, the smart beaconing times and turns, the satellite sentences for the GPS screen, the settings validation, the messaging engine
+Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, which beacons carry the comment and when the status goes, the compressed beacon, the radio channel limits and time on the air, the smart beaconing times and turns, the satellite sentences for the GPS screen, the settings validation, the messaging engine
 (including a message and its ack going through two engines), the emoticon matcher, the keyboard map and text entry (key sequences with the real key numbers), the GPS position checks, battery warnings,
 sounds and the vector map code.
 
@@ -388,6 +400,7 @@ sounds and the vector map code.
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
 | `src/beacon.h`, `src/haptic.h`, `src/inputs.h`, `src/keymap.h` | beacon timing, haptics, knob and keyboard |
 | `src/turnbeacon.h` | when a turn is worth a beacon (plain C++) |
+| `src/loraparams.h` | the radio channel: limits, presets, preamble, time on the air (plain C++) |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/fixgate.h`, `src/fixhold.h` | which GPS positions are believed; my marker through a short dropout while sending (plain C++) |
 | `src/gyroturn.h`, `src/app/gyro.h` | how far the pager has turned (plain C++); running the gyro while the screen is on |

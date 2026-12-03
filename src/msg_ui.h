@@ -311,7 +311,7 @@ struct MsgUi {
     std::string info = msg::messageInfo(to.len ? to.buf : "N0CALL", body.buf, "12345");
     int frame = 3 + (int)msg::tnc2(S.call, TOCALL, S.path, info).size();
     D.setTextSize(2); D.setTextColor(body.len > 60 ? TFT_ORANGE : C_GRAY, C_BG); D.setCursor(8, 168);
-    D.printf("%d/%d   %.1f s on air", body.len, msg::MAX_TEXT, msg::airtimeMs(frame) / 1000.0);
+    D.printf("%d/%d   %.1f s on air", body.len, msg::MAX_TEXT, loraAirtimeMs(radioSf, radioBw, frame) / 1000.0);      // the channel the radio is on now (loraparams.h)
     D.setTextSize(1);
     D.setCursor(8, 188); D.setTextColor(canned >= 0 ? TFT_YELLOW : C_GRAY, C_BG);
     D.printf("Turn the knob for quick replies: %s", canned >= 0 ? CANNED[canned] : "(none)");

@@ -19,7 +19,8 @@ static const int SOUND_REFUSAL = 100;       // in msgSoundDue: the spoken refusa
 // "You've got packet!": 16 kHz 16 bit samples built into the firmware
 extern const uint8_t voiceStart[] asm("_binary_src_voice_packet_pcm_start");
 extern const uint8_t voiceEnd[] asm("_binary_src_voice_packet_pcm_end");
-static const int LORA_SF = 12; static const float LORA_BW_KHZ = 125.0f;   // the channel: LoRa APRS 433.775 MHz, SF12, 125 kHz, 8-symbol preamble
+static void loraLabel(char *t, size_t n);
+static int radioSf = 12; static float radioBw = 125.0f; static double radioFreq = 433.775;   // the channel the radio is set to now (the settings give it; loraparams.h)
 static void rxApply();
 #include <SPI.h>
 #include <SD.h>
@@ -42,6 +43,7 @@ static void rxApply();
 #include "beacontext.h"
 #include "turnbeacon.h"
 #include "settings_core.h"
+#include "loraparams.h"
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -73,7 +75,7 @@ static Keys keys;
 static lgfx::LGFX_Sprite fb(&tft);   // off-screen frame buffer (PSRAM) so redraws never show half-drawn
 static bool fbOk = false;
 
-// ---- LoRa APRS receive (433.775 MHz, SF12, BW125, CR4/5, private sync 0x12). It also transmits beacons and messages once a call sign is saved. ----
+// ---- LoRa APRS receive (433.775 MHz, SF12 unless set otherwise, BW125, CR4/5, private sync 0x12). It also transmits beacons and messages once a call sign is saved. ----
 static SX1262 *radio = nullptr;
 static TxBackoff txBack;                             // radio failures in a row: automatic sends wait longer, one buzz
 // The SD card shares the SPI bus with the radio. With the card's power off and its chip-select (CS) not driven high, the radio stops working
@@ -584,7 +586,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   D.fillScreen(TFT_BLACK);
   const int LW = 196, rowH = 26, top = 14, rows = (H - top - 12) / rowH;
   D.fillRect(0, 0, W, 13, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(4, 3);
-  D.printf("FULL LIST   %d heard   %s first", nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "most recent");
+  { char rl[8]; loraLabel(rl, sizeof rl); D.printf("FULL LIST  %s   %d heard   %s first", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "most recent"); }
   bool follow = lastKnobAt == 0 || millis() - lastKnobAt > FOLLOW_PAUSE_MS;
   const char *ft = follow ? "Auto-showing each new packet" : "Paused: you turned the knob";   // the list jumps to each newly heard station until the knob is used, then waits 20 s
   D.setTextColor(follow ? TFT_GREEN : TFT_YELLOW); D.setCursor(W - 6 * (int)strlen(ft) - 4 - (S.batIcon ? 36 : 0), 3); D.print(ft);
@@ -636,9 +638,10 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][32]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
+static bool freqAdj = false; static double freqTry = 433.775; static int freqStepIdx = 1;      // the radio menu's frequency window (see openRadioMenu)
 static RstHist rstHist;                                          // restart history, kept in flash (rsthist.h)
 static void drawRestarts(lgfx::LovyanGFX &D) {
   D.setTextColor(TFT_WHITE); D.setCursor(8, 28); D.printf("Starts: %u    crashes: %u    (newest first)", (unsigned)rstHist.starts, (unsigned)rstHist.crashes);
@@ -1003,6 +1006,10 @@ static void render() {
     D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); D.setCursor(nx - 2, ny + 15); D.print("N");
   }
   if (chase.keepScreen) drawUiIcon(D, UI_LOCK, W - ICON_COL_W / 2, 164);
+  if (loraPresetIndex(radioSf, radioBw, radioFreq) != 0) {  // not the usual channel (SF12, 125 kHz, 433.775 MHz): always in view, so it is not forgotten
+    char t[8]; loraLabel(t, sizeof t); int tw = 12 * (int)strlen(t) + 4;
+    D.fillRect(W - tw - 1, 181, tw, 20, TFT_YELLOW); D.setTextSize(2); D.setTextColor(TFT_BLACK, TFT_YELLOW); D.setCursor(W - tw + 1, 183); D.print(t); D.setTextSize(1);
+  }
   {
     int ix = W - ICON_COL_W / 2;
     drawUiIcon(D, gps.fix.valid ? UI_GPS_FIX : UI_GPS_NONE, ix, 33);
@@ -1042,9 +1049,12 @@ static void render() {
 }
 
 // Reset the radio chip, set it up and start receiving.
+// What the map's label says: the spreading factor, with a star when the bandwidth or frequency is not the usual one.
+static void loraLabel(char *t, size_t n) { snprintf(t, n, "SF%d%s", radioSf, (radioBw != 125.0f || fabs(radioFreq - 433.775) > 1e-6) ? "*" : ""); }
 static bool radioSetup() {
   digitalWrite(PIN_LORA_RST, LOW); delay(10); digitalWrite(PIN_LORA_RST, HIGH); delay(50);
-  if (radio->begin(433.775, LORA_BW_KHZ, LORA_SF, 5, 0x12, 10, 8, 3.0) != RADIOLIB_ERR_NONE) return false;
+  if (radio->begin((float)S.freqMHz, S.bwKHz, S.sf, 5, 0x12, 10, loraPreamble(S.sf), 3.0) != RADIOLIB_ERR_NONE) return false;
+  radioSf = S.sf; radioBw = S.bwKHz; radioFreq = S.freqMHz;
   radio->setDio2AsRfSwitch(true); radio->setCurrentLimit(140.0); radio->setOutputPower(S.txDbm);
   radio->setPacketReceivedAction(onRx); radio->startReceive();
   return true;
@@ -1151,7 +1161,7 @@ static void saveSettings(const PagerSettings &x) {
   Preferences p; p.begin("pgr-aprs", false);
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
   p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin)); p.putString("smart", x.smartBeacon ? "1" : "0");
-  p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
+  p.putString("sf", String(x.sf)); p.putString("bw", String(x.bwKHz, 2)); p.putString("freq", String(x.freqMHz, 4)); p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
   p.putString("refv", x.refuseVoice ? "1" : "0"); p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
@@ -1436,7 +1446,7 @@ static uint32_t panelRetryUntil = 0, panelRetryAt = 0;      // after a wake, the
 // Receive mode: continuous, or (screen off, setting on, and the channel's preamble long enough) in short bursts. Restarts reception either way.
 static void rxApply() {
   if (!radioOk) return;
-  RxDutyPlan p = rxDutyPlan(LORA_SF, LORA_BW_KHZ, RXD_SENDER_PREAMBLE, RXD_MIN_SYMBOLS, 5000);
+  RxDutyPlan p = rxDutyPlan(radioSf, radioBw, loraPreamble(radioSf), RXD_MIN_SYMBOLS, 5000);
   if (S.rxDuty && screenState == 2 && !setupMode && p.usable) radio->startReceiveDutyCycle(p.wakeUs, p.sleepUs); else radio->startReceive();
 }
 static void powerApply() {
@@ -1517,11 +1527,25 @@ static void screenTick() {
   if (want != screenState) { screenState = want; powerApply(); tft.setBrightness(want == 2 ? 0 : (want == 1 ? std::min(S.brightness, 20) : S.brightness)); }
 }
 static uint8_t keyFiltered() { uint8_t e = keys.poll(); if (e) plog('k', e); if (e && screenTouch()) return 0; return e; }
+// Put the radio on the channel the settings give (spreading factor, bandwidth, frequency, and the preamble that goes with the spreading factor),
+// then listen again. If the radio refuses, it is set up from scratch.
+static void radioChannelApply() {
+  if (!radioOk || (S.sf == radioSf && S.bwKHz == radioBw && S.freqMHz == radioFreq)) return;
+  radio->standby();
+  int st = radio->setBandwidth(S.bwKHz);
+  if (st == RADIOLIB_ERR_NONE) st = radio->setSpreadingFactor(S.sf);
+  if (st == RADIOLIB_ERR_NONE) st = radio->setPreambleLength(loraPreamble(S.sf));
+  if (st == RADIOLIB_ERR_NONE) st = radio->setFrequency((float)S.freqMHz);
+  if (st == RADIOLIB_ERR_NONE) { radioSf = S.sf; radioBw = S.bwKHz; radioFreq = S.freqMHz; } else radioOk = radioSetup();
+  rxFlag = false; rxApply();
+  Serial.printf("radio now %.4f MHz, SF%d, %g kHz%s\n", radioFreq, radioSf, (double)radioBw, st == RADIOLIB_ERR_NONE ? "" : " (set up again)");
+}
 static void applySettings() {
   screenState = 0; powerApply(); lastActivity = millis();
   tft.setBrightness(S.brightness);
   haptic.enabled = S.haptic; M.setCall(S.call);
   if (radioOk) radio->setOutputPower(S.txDbm);
+  radioChannelApply();
   beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres; beacon.smart = S.smartBeacon;
 }
 
@@ -1631,8 +1655,8 @@ static void setupTick() {
 }
 
 // Channel activity detection with a time limit. RadioLib's scanChannel() waits for the radio's "done" pin with no limit, and on this pager the
-// main loop hung there until the watchdog reset it. A normal check takes a few LoRa symbols (about 33 ms each at SF12).
-static const uint32_t CAD_TIMEOUT_MS = 1500;
+// main loop hung there until the watchdog reset it. A normal check takes a few LoRa symbols (about 33 ms each at SF12, about 1 ms at SF7).
+static uint32_t cadTimeoutMs() { uint32_t t = (uint32_t)(12.0 * loraSymbolMs(radioSf, radioBw)); return t > 1500 ? t : 1500; }   // longer symbols (SF12, narrow bandwidth) take longer to check
 static const int CAD_STUCK = -30000;                 // our own result: the check did not start or did not finish
 static bool cadForceTimeout = false;                 // serial command PT: pretend the next check never finishes (tests the recovery)
 static int scanChannelBounded() {
@@ -1640,7 +1664,8 @@ static int scanChannelBounded() {
   int st = radio->startChannelScan();
   if (st == RADIOLIB_ERR_NONE) {
     uint32_t t0 = millis();
-    while (millis() - t0 < CAD_TIMEOUT_MS) {
+    uint32_t cadMost = cadTimeoutMs();
+    while (millis() - t0 < cadMost) {
       if (!forced && digitalRead(PIN_LORA_IRQ)) return radio->getChannelScanResult();
       yield();
     }
@@ -1740,7 +1765,7 @@ static int radioSend(const unsigned char *f, size_t len) {
 }
 
 // Put one frame on the air after listening first (channel activity detection, up to 3 tries with a random wait).
-// Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12.
+// Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12, far less at a lower spreading factor.
 static int txFrame(const unsigned char *f, size_t len) {
   if (demoMode) return 1;                              // demo mode never transmits
   bool free = false;
@@ -1776,7 +1801,7 @@ static int txEngineItem(const msg::TxItem &it) {
 }
 
 // Send one position beacon now. Listens first (channel activity detection, up to 3 tries with a random wait) and gives up if the
-// channel stays busy. Returns true if it went out. Blocks about 3 s at SF12.
+// channel stays busy. Returns true if it went out. Blocks about 3 s at SF12, far less at a lower spreading factor.
 static bool sendBeacon(bool automatic = false) {
   pstage(19);
   if (demoMode) { say("Demo mode: nothing is sent"); return false; }
@@ -1922,7 +1947,7 @@ static void batteryWatchTick() {
 }
 
 static void openMainMenu() {
-  mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Menu");
+  freqAdj = false; mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Menu");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;                // battery current from the fuel gauge, with words: negative = the battery is giving power
   { uint8_t b[2]; if (i2cRead(ADDR_BQ27220, 0x0C, b, 2) == 0) { int ma = (int16_t)(b[0] | (b[1] << 8));
       if (ma < 0) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   using %d mA", -ma); else snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   charging %d mA", ma);
@@ -1947,7 +1972,7 @@ static void toggleHeadingUp() {
 }
 // Heading-up, terrain and trail outline. It stays open after a change, so the result of one press is visible in the row.
 static void openMapMenu(int sel) {
-  mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Options");
+  freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Options");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;
   mmAdd(S.headingUp ? "Heading up: ON" : "Heading up: off", MA_HEADING);
   mmAdd(S.terrain == 2 ? "Terrain: off (faster map)" : S.terrain == 1 ? "Terrain: LIGHT" : "Terrain: FULL", MA_TERRAIN);
@@ -1955,15 +1980,45 @@ static void openMapMenu(int sel) {
   { char t[32]; snprintf(t, sizeof t, "Mail: %s", msgSoundName(S.msgSound)); mmAdd(t, MA_MSGSOUND);
     snprintf(t, sizeof t, "Speaker volume: %d of %d", S.volume, VOLUME_MOST); mmAdd(t, MA_VOLUME);
     snprintf(t, sizeof t, "Brightness: %d of %d", brightStep(S.brightness) + 1, BRIGHT_STEPS); mmAdd(t, MA_BRIGHT); }
+  { char t[32]; char rl[8]; loraLabel(rl, sizeof rl); snprintf(t, sizeof t, "Radio: %s %.3f MHz...", rl, radioFreq); mmAdd(t, MA_RADIO); }
   mmAdd("Close menu", MA_CLOSE);
   mainMenu.sel = sel; dirty = true;
 }
+// ---- Radio: the channel (presets, spreading factor, bandwidth, frequency). Each press changes it at once and keeps it. The frequency is moved with the
+// knob in its own small window: it changes by the step, a press of the knob changes the step, Enter keeps it, Back cancels.
+static const double FREQ_STEPS_KHZ[] = {2.5, 12.5, 100.0, 1000.0};
+static void saveRadioSettings() { Preferences p; p.begin("pgr-aprs", false); p.putString("sf", String(S.sf)); p.putString("bw", String(S.bwKHz, 2)); p.putString("freq", String(S.freqMHz, 4)); p.end(); }   // only these: S may hold values a test build forced
+static void openRadioMenu(int sel) {
+  freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Radio");
+  snprintf(mainMenu.info1, sizeof mainMenu.info1, "A 70-byte beacon takes %.2f s on the air.", loraAirtimeMs(S.sf, S.bwKHz, 70) / 1000.0);
+  strcpy(mainMenu.info2, "You hear only stations on the same settings."); mainMenu.info3[0] = 0;
+  char t[32]; int pi = loraPresetIndex(S.sf, S.bwKHz, S.freqMHz);
+  snprintf(t, sizeof t, "Preset: %s", pi >= 0 ? LORA_PRESETS[pi].name : "custom"); mmAdd(t, MA_LORA_PRESET);
+  snprintf(t, sizeof t, "Spreading factor: SF%d", S.sf); mmAdd(t, MA_LORA_SF);
+  snprintf(t, sizeof t, "Bandwidth: %g kHz", (double)S.bwKHz); mmAdd(t, MA_LORA_BW);
+  snprintf(t, sizeof t, "Frequency: %.4f MHz...", S.freqMHz); mmAdd(t, MA_LORA_FREQ);
+  mmAdd("Close menu", MA_CLOSE);
+  mainMenu.sel = sel; dirty = true;
+}
+static void radioChanged(int sel) { saveRadioSettings(); radioChannelApply(); char rl[8]; loraLabel(rl, sizeof rl); static char note[40]; snprintf(note, sizeof note, "Radio: %s %.4f MHz %g kHz", rl, radioFreq, (double)radioBw); say(note); openRadioMenu(sel); }
+static void showFreqWindow() {
+  freqAdj = true; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Frequency");
+  snprintf(mainMenu.info1, sizeof mainMenu.info1, "%.4f MHz", freqTry);
+  snprintf(mainMenu.info2, sizeof mainMenu.info2, "Turn the knob: %g kHz a step.  Press it: other step.", FREQ_STEPS_KHZ[freqStepIdx]);
+  strcpy(mainMenu.info3, "Enter keeps it.  Back cancels."); dirty = true;
+}
+static void openFreqWindow() { freqTry = S.freqMHz; showFreqWindow(); }
 static void saveFlag(const char *key, bool v) { Preferences p; p.begin("pgr-aprs", false); p.putString(key, v ? "1" : "0"); p.end(); }   // one only: S may hold values a test build forced
 static void mainMenuAct(MenuAct a) {
   mainMenu.on = false; dirty = true;
   switch (a) {
     case MA_MESSAGES: ui.open(); break;
     case MA_MAPOPTS: openMapMenu(0); break;
+    case MA_RADIO: openRadioMenu(0); break;
+    case MA_LORA_PRESET: { int pi = loraPresetIndex(S.sf, S.bwKHz, S.freqMHz); const LoraPreset &q = LORA_PRESETS[pi < 0 ? 0 : (pi + 1) % LORA_PRESET_COUNT]; S.sf = q.sf; S.bwKHz = q.bwKHz; S.freqMHz = q.mhz; radioChanged(0); } break;
+    case MA_LORA_SF: S.sf = S.sf >= LORA_SF_MAX ? LORA_SF_MIN : S.sf + 1; radioChanged(1); break;
+    case MA_LORA_BW: { int i = loraBwIndex(S.bwKHz); S.bwKHz = LORA_BW_LIST[(i + 1) % LORA_BW_COUNT]; radioChanged(2); } break;
+    case MA_LORA_FREQ: openFreqWindow(); break;
     case MA_HEADING: toggleHeadingUp(); openMapMenu(0); break;
     case MA_TERRAIN: S.terrain = (S.terrain + 1) % 3; { Preferences p; p.begin("pgr-aprs", false); p.putString("mapterr", String(S.terrain)); p.end(); } openMapMenu(1); break;
     case MA_TRAILEDGE: S.trailEdge = !S.trailEdge; saveFlag("tedge", S.trailEdge); openMapMenu(2); break;
@@ -2254,6 +2309,7 @@ void loop() {
                             L.what == FG_LOG_REGAIN ? "fix again after a long loss" : L.what == FG_LOG_STEADY ? "steady: beacons allowed" : L.what == FG_LOG_JUMP ? "JUMP held back" : L.what == FG_LOG_ACCEPT ? "jump believed after 30 s" : "held jump gone",
                             L.sats, L.strong, L.hdop10 / 10.0, (long)L.metres, L.secs); }
             Serial.printf("smart beaconing: %s; beacons for turns since this start: %u; speed in use %.0f km/h; moving interval now %lu s\n", S.smartBeacon ? "on" : "off", turnBeacons, beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000));
+            Serial.printf("radio: %.4f MHz, SF%d, %g kHz, preamble %d (settings: %.4f MHz, SF%d, %g kHz); a 70-byte packet takes %.2f s\n", radioFreq, radioSf, (double)radioBw, loraPreamble(radioSf), S.freqMHz, S.sf, (double)S.bwKHz, loraAirtimeMs(radioSf, radioBw, 70) / 1000.0);
             Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
             Serial.printf("turn sensor: %s, %lu readings, turned %.0f, run %lu\n", gyroMissing ? "NOT AVAILABLE" : !gyroOn ? "off" : gyroTurnReady(gyroT, millis()) ? "on, ready" : "on, NO readings",
                           (unsigned long)gyroT.samples, gyroT.deg, (unsigned long)gyroT.run);
@@ -2368,6 +2424,10 @@ void loop() {
     else if (mailOn && (e & 0x80) && keyLookup(e & 0x7F).ch != 'm') { mailOn = false; dirty = true; }   // so does any key on the message box; M goes on and opens the messages
     else if (ui.active()) { ui.key(e & 0x7F, e & 0x80); if (!ui.active()) dirty = true; }
     else if (helpOn) { if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER || (e & 0x7F) == KEY_BACKSPACE) helpOn = false; else helpPage = (helpPage + 1) % 4; dirty = true; } }
+    else if (mainMenu.on && freqAdj) {                            // the frequency window
+      if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER) { haptic.play(H_CLICK); S.freqMHz = freqTry; freqAdj = false; radioChanged(3); }
+        else if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openRadioMenu(3); } }
+    }
     else if (mainMenu.on) {
       if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER) mainMenuAct(mainMenu.act[mainMenu.sel]); else if ((e & 0x7F) == KEY_BACKSPACE) { mainMenu.on = false; dirty = true; } }
     }
@@ -2400,13 +2460,14 @@ void loop() {
     if (ignorePress) { if (!pressed) ignorePress = false; pressed = false; } }
   if (pressed && !wasPressed) { pressedAt = millis(); longDone = false; }
   if (pressed && !longDone && millis() - pressedAt >= 600) { longDone = true; if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { mainMenu.on = false; dirty = true; haptic.play(H_CLICK); } else if (ui.active()) { ui.press(true); haptic.play(H_CLICK); if (!ui.active()) dirty = true; } else if (stView == 3) { stView = 0; haptic.play(H_CLICK); say(VIEW_NAME[0]); dirty = true; } else centerOnGps(); }
-  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
+  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on && freqAdj) { haptic.play(H_CLICK); freqStepIdx = (freqStepIdx + 1) % 4; showFreqWindow(); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
   wasPressed = pressed;
 
   int32_t d; noInterrupts(); d = knobSteps; knobSteps = 0; interrupts();
   if (d && screenTouch()) d = 0;
   if (d && creditsOn) { creditsClose(); d = 0; }
   if (d && helpOn) { helpPage = (helpPage + (d > 0 ? 1 : 3)) % 4; haptic.play(H_TICK); dirty = true; }
+  else if (d && mainMenu.on && freqAdj) { freqTry = loraFreqMove(freqTry, d, FREQ_STEPS_KHZ[freqStepIdx]); haptic.play(H_TICK); showFreqWindow(); }     // up on the knob = higher
   else if (d && mainMenu.on) { mainMenu.sel = constrain(mainMenu.sel + (d > 0 ? -1 : 1), 0, mainMenu.n - 1); haptic.play(H_TICK); dirty = true; }
   else if (d && gpsScreen && !ui.active()) { }
   else if (d && ui.active()) { for (int i = 0, n = abs(d); i < n; i++) ui.knob(d > 0 ? 1 : -1); haptic.play(H_TICK); }
