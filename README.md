@@ -138,7 +138,7 @@ placed over a demo map.*
   setup page (**Radio**) or in the pager's menu (Backspace, **Options**, **Radio**): spreading factor **SF5 to SF12**, bandwidth **31.25, 62.5, 125, 250
   or 500 kHz**, and a frequency from **420 to 450 MHz** in 2.5 kHz steps. Two presets, **SF12 standard** (the default) and **SF7 standard**, are both
   433.775 MHz and 125 kHz. A change takes effect at once and is kept. On the pager the frequency has its own window: turn the knob to change it,
-  press the knob to change the step (2.5 kHz, 12.5 kHz, 100 kHz, 1 MHz), Enter keeps it, Back cancels. The pager hears **only** stations on the same
+  press Space to change the step (2.5 kHz, 12.5 kHz, 100 kHz, 1 MHz), press the knob or Enter to keep it, Back cancels. The pager hears **only** stations on the same
   settings, and only they hear it. It always sends with coding rate 4/5; packets say their own coding rate, so a station sending 4/6 is still
   received. **SF5 and SF6** are sent with a 12-symbol preamble (Semtech's advice for them) and only work with radios that support them: the pager's
   SX1262 does, the older SX127x does not (its SF6 is different and it has no SF5). The channel check at those speeds has not been tuned.

@@ -2004,8 +2004,8 @@ static void radioChanged(int sel) { saveRadioSettings(); radioChannelApply(); ch
 static void showFreqWindow() {
   freqAdj = true; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Frequency");
   snprintf(mainMenu.info1, sizeof mainMenu.info1, "%.4f MHz", freqTry);
-  snprintf(mainMenu.info2, sizeof mainMenu.info2, "Turn the knob: %g kHz a step.  Press it: other step.", FREQ_STEPS_KHZ[freqStepIdx]);
-  strcpy(mainMenu.info3, "Enter keeps it.  Back cancels."); dirty = true;
+  snprintf(mainMenu.info2, sizeof mainMenu.info2, "Turn the knob: %g kHz a step.   Space: other step.", FREQ_STEPS_KHZ[freqStepIdx]);
+  strcpy(mainMenu.info3, "Press the knob or Enter to keep it.  Back cancels."); dirty = true;
 }
 static void openFreqWindow() { freqTry = S.freqMHz; showFreqWindow(); }
 static void saveFlag(const char *key, bool v) { Preferences p; p.begin("pgr-aprs", false); p.putString(key, v ? "1" : "0"); p.end(); }   // one only: S may hold values a test build forced
@@ -2426,7 +2426,8 @@ void loop() {
     else if (helpOn) { if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER || (e & 0x7F) == KEY_BACKSPACE) helpOn = false; else helpPage = (helpPage + 1) % 4; dirty = true; } }
     else if (mainMenu.on && freqAdj) {                            // the frequency window
       if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER) { haptic.play(H_CLICK); S.freqMHz = freqTry; freqAdj = false; radioChanged(3); }
-        else if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openRadioMenu(3); } }
+        else if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openRadioMenu(3); }
+        else if ((e & 0x7F) == KEY_SPACE) { haptic.play(H_CLICK); freqStepIdx = (freqStepIdx + 1) % 4; showFreqWindow(); } }
     }
     else if (mainMenu.on) {
       if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER) mainMenuAct(mainMenu.act[mainMenu.sel]); else if ((e & 0x7F) == KEY_BACKSPACE) { mainMenu.on = false; dirty = true; } }
@@ -2460,7 +2461,8 @@ void loop() {
     if (ignorePress) { if (!pressed) ignorePress = false; pressed = false; } }
   if (pressed && !wasPressed) { pressedAt = millis(); longDone = false; }
   if (pressed && !longDone && millis() - pressedAt >= 600) { longDone = true; if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { mainMenu.on = false; dirty = true; haptic.play(H_CLICK); } else if (ui.active()) { ui.press(true); haptic.play(H_CLICK); if (!ui.active()) dirty = true; } else if (stView == 3) { stView = 0; haptic.play(H_CLICK); say(VIEW_NAME[0]); dirty = true; } else centerOnGps(); }
-  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on && freqAdj) { haptic.play(H_CLICK); freqStepIdx = (freqStepIdx + 1) % 4; showFreqWindow(); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
+  // a short press in the frequency window keeps the frequency, as a press does for every other menu choice
+  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on && freqAdj) { haptic.play(H_CLICK); S.freqMHz = freqTry; freqAdj = false; radioChanged(3); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
   wasPressed = pressed;
 
   int32_t d; noInterrupts(); d = knobSteps; knobSteps = 0; interrupts();

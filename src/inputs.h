@@ -59,10 +59,19 @@ public:
     if (!cnt) return 0;
     uint8_t e = rd(0x04);
     wr(0x02, 0xFF);
-    return e;
+    return enterOnce(e);
+  }
+  // The Enter key arrives as raw 98, as matrix key 20, or as both at once, depending on the keyboard: all three count as ONE Enter (98). The
+  // second contact of one press (within 200 ms, down or up) is dropped.
+  uint8_t enterOnce(uint8_t e) {
+    uint8_t raw = e & 0x7F; if (raw != 20 && raw != 98) return e;
+    bool down = (e & 0x80) != 0; uint32_t now = millis(); uint32_t &at = down ? _enterDownAt : _enterUpAt; uint8_t &by = down ? _enterDownBy : _enterUpBy;
+    if (at && (uint32_t)(now - at) < 200 && by != raw) { at = 0; return 0; }          // the other contact of the same press
+    at = now; by = raw; return (e & 0x80) | 98;
   }
 private:
   bool _ok = false;
+  uint32_t _enterDownAt = 0, _enterUpAt = 0; uint8_t _enterDownBy = 0, _enterUpBy = 0;
   static void wr(uint8_t r, uint8_t v) { Wire.beginTransmission(ADDR_TCA8418); Wire.write(r); Wire.write(v); Wire.endTransmission(); }
   static uint8_t rd(uint8_t r) {
     Wire.beginTransmission(ADDR_TCA8418); Wire.write(r); Wire.endTransmission(false);
