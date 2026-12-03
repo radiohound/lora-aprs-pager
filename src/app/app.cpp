@@ -114,7 +114,7 @@ static BeaconScheduler beacon;
 static CommentTurn commentTurn; static StatusSchedule statusPlan;   // which beacons carry the comment; when the status report goes
 static unsigned long txCount = 0;
 static TurnWatch turnW; static unsigned turnBeacons = 0;       // smart beaconing: turns (turnbeacon.h)
-static double smartKmh = -1; static uint32_t smartKmhAt = 0;   // the latest speed from a trusted fix, and when it came
+static double smartKmh = -1, smartCourse = -1; static uint32_t smartKmhAt = 0;   // the latest speed from a trusted fix, and when it came
 
 // ---- Stations heard (positions only for now) ----
 struct Station { char call[10]; double lat, lon; char table, sym; uint32_t heard, first, heardUtc, firstUtc; float rssi, snr; bool used;      // heard/first: millis(); heardUtc/firstUtc: real time (0 = clock not set)
@@ -1694,7 +1694,7 @@ static void gpsRead() {
     if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
       if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq;
-        if (gps.fix.valid && fixGate.beaconOk()) { smartKmh = gps.fix.speedKmh; smartKmhAt = millis(); turnFeed(turnW, gps.fix.speedKmh, gps.fix.courseDeg, millis()); }   // doubtful positions give no speed and no turns
+        if (gps.fix.valid && fixGate.beaconOk()) { smartKmh = gps.fix.speedKmh; smartCourse = gps.fix.courseDeg; smartKmhAt = millis(); turnFeed(turnW, gps.fix.speedKmh, gps.fix.courseDeg, millis()); }   // doubtful positions give no speed and no turns
         if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true; } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
     gateFix();
@@ -1785,7 +1785,17 @@ static bool sendBeacon(bool automatic = false) {
   if (!gps.fix.valid) { blogBeacon('N', 0); if (!automatic) refuse(REF_NO_FIX); else { say("No GPS fix: no beacon"); haptic.play(H_ERROR); } return false; }
   if (!fixGate.beaconOk()) { if (!automatic) { say("GPS not steady yet: try again shortly"); haptic.play(H_ERROR); } return false; }
   unsigned char f[200];
-  size_t len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, commentTurn.withComment(S.commentEvery) ? S.comment : "");
+  const char *cmt = commentTurn.withComment(S.commentEvery) ? S.comment : "";
+  size_t len;
+  if (S.beaconFormat == 1) {                       // compressed: with course and speed when a recent reading says the pager is moving (a still pager's course wanders)
+    bool moving = beacon.speedKmh >= 3.0 && smartCourse >= 0;
+    len = aprsBuildBeaconCompressed(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, moving ? smartCourse : -1, moving ? beacon.speedKmh : -1,
+                                    (S.sendAltitude && gps.fix.haveAlt) ? gps.fix.altM : NAN, cmt);
+  } else {
+    char withAlt[64]; withAlt[0] = 0;
+    if (S.sendAltitude && gps.fix.haveAlt) { char al[12]; aprsAltitudeField(al, gps.fix.altM); snprintf(withAlt, sizeof withAlt, "%s%s", al, cmt); cmt = withAlt; }     // the altitude goes in front of the comment
+    len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, cmt);
+  }
   if (!len) { say("Beacon too long"); return false; }
   say("Sending beacon..."); if (!ui.active() && screenState != 2) render();   // never draw while the screen is off: the panel is asleep and its bus was just woken from light sleep
   double sentLat = gps.fix.lat, sentLon = gps.fix.lon;          // newer reports may be read while it is being sent

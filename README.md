@@ -115,6 +115,13 @@ placed over a demo map.*
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
+- **Compressed beacons with course and speed, and altitude (new; off by default; not yet tried on the air; not in the v0.1.0-alpha.3 release).** On
+  the phone setup page, **Position format**: **Plain text** (what it has always sent) or **Compressed, with course and speed**. The compressed form of the
+  position is 13 characters instead of 19 (a typical beacon is 53 bytes instead of 59), and other stations and aprs.fi can see **which way you are
+  going and how fast**. The course and speed are sent while a recent reading says the pager moves at 3 km/h or more; otherwise only the position.
+  The course is in steps of 4 degrees and the speed to about 4 per cent. **Send the altitude** adds it in feet (`/A=`) in front of the comment, with
+  either format. Tested on a computer against the specification's own example, our own decoder at several places on earth, and an independent decoder
+  (aprslib); on the air nothing yet.
 - **Smart beaconing (new; off by default; turns tried on one drive, speed timing not yet; not in the v0.1.0-alpha.3 release).** Switch it on on the phone setup
   page. The **While moving** time (60 s by default) is then used at 90 km/h (56 mph) and faster; slower, it is longer in proportion, up to 3
   times (with 60 s: 90 s at 60 km/h, 120 s at 45 km/h, 180 s at 30 km/h or less, walking included). As before, a timed beacon while moving also
@@ -365,7 +372,7 @@ The parsers and engines are plain C++ and are tested on a PC:
              buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate motionrec; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
-Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, which beacons carry the comment and when the status goes, the smart beaconing times and turns, the satellite sentences for the GPS screen, the settings validation, the messaging engine
+Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, which beacons carry the comment and when the status goes, the compressed beacon, the smart beaconing times and turns, the satellite sentences for the GPS screen, the settings validation, the messaging engine
 (including a message and its ack going through two engines), the emoticon matcher, the keyboard map and text entry (key sequences with the real key numbers), the GPS position checks, battery warnings,
 sounds and the vector map code.
 

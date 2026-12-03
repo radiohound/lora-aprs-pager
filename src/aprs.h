@@ -158,6 +158,45 @@ inline size_t aprsBuildBeacon(unsigned char *out, size_t n, const char *call, co
   int k = snprintf((char *)out + 3, n - 3, "%s>%s%s%s:!%s%s", call, tocall, path && *path ? "," : "", path ? path : "", pos, comment ? comment : "");
   return (k > 0 && (size_t)k < n - 3) ? (size_t)k + 3 : 0;
 }
+// ---- Compressed position (APRS 1.0 chapter 9): "/" + 4 characters of latitude + 4 of longitude + symbol + course and speed (2) + type (1) = 13
+// characters instead of 19, and the course and speed come with it. All numbers are base 91: a character is 33 + the digit.
+inline void aprsBase91(char *out, int digits, uint32_t v) { for (int i = digits - 1; i >= 0; i--) { out[i] = (char)(33 + v % 91); v /= 91; } }
+// What a compressed position says for the symbol table: '/' and '\\' and letters stay, an overlay digit 0-9 is written a-j.
+inline char aprsCompressedTable(char table) { return (table >= '0' && table <= '9') ? (char)('a' + (table - '0')) : table; }
+// course < 0 or speed < 0: not known; then c is a space and the type byte is not used by a reader. Speed in km/h; it is written in knots on a
+// scale of 1.08 to the power s, so it is exact to about 4 per cent (0 to 1,000 knots).
+// Returns the 13 characters (no terminator) written to out, which must hold 14.
+inline void aprsCompressPosition(char *out, double lat, double lon, char table, char sym, double courseDeg, double speedKmh) {
+  double y = floor(380926.0 * (90.0 - lat)), x = floor(190463.0 * (180.0 + lon));       // the whole number, as the specification does (under 1 metre)
+  if (y < 0) y = 0; if (y > 68574960.0) y = 68574960.0; if (x < 0) x = 0; if (x > 68574960.0) x = 68574960.0;
+  out[0] = aprsCompressedTable(table);
+  aprsBase91(out + 1, 4, (uint32_t)y); aprsBase91(out + 5, 4, (uint32_t)x);
+  out[9] = sym;
+  if (courseDeg >= 0 && speedKmh >= 0) {
+    int c = (int)floor(fmod(courseDeg, 360.0) / 4.0 + 0.5) % 90;                         // 0 to 89, in steps of 4 degrees
+    double knots = speedKmh / 1.852; int s = (int)floor(log(knots + 1.0) / log(1.08) + 0.5); if (s > 90) s = 90;
+    out[10] = (char)(33 + c); out[11] = (char)(33 + s);
+  } else { out[10] = ' '; out[11] = '!'; }
+  out[12] = 'G';                                                                         // current GPS fix, from another tracker: the type byte other trackers send
+  out[13] = 0;
+}
+// The altitude as the comment extension "/A=" and six digits of feet (NAN: nothing). out must hold 10.
+inline void aprsAltitudeField(char *out, double altitudeM) {
+  out[0] = 0; if (altitudeM != altitudeM) return;
+  long ft = lround(altitudeM * 3.28084); if (ft > 999999) ft = 999999; if (ft < -99999) ft = -99999; snprintf(out, 10, "/A=%06ld", ft);
+}
+// A beacon in the compressed form: "CALL>TOCALL,PATH:!" + the 13 characters + the altitude ("/A=" and six digits of feet, when given) + the comment.
+// course < 0 or speed < 0 = not known. altitudeM = NAN to leave the altitude out.
+inline size_t aprsBuildBeaconCompressed(unsigned char *out, size_t n, const char *call, const char *tocall, const char *path, double lat, double lon,
+                                        char table, char sym, double courseDeg, double speedKmh, double altitudeM, const char *comment) {
+  if (n < 4) return 0;
+  char pos[14]; aprsCompressPosition(pos, lat, lon, table, sym, courseDeg, speedKmh);
+  char alt[12]; aprsAltitudeField(alt, altitudeM);
+  out[0] = 0x3C; out[1] = 0xFF; out[2] = 0x01;
+  int k = snprintf((char *)out + 3, n - 3, "%s>%s%s%s:!%s%s%s", call, tocall, path && *path ? "," : "", path ? path : "", pos, alt, comment ? comment : "");
+  return (k > 0 && (size_t)k < n - 3) ? (size_t)k + 3 : 0;
+}
+
 // A status report, a packet of its own: "CALL>TOCALL,PATH:>text". Returns its length, 0 if there is no text or it does not fit.
 inline size_t aprsBuildStatus(unsigned char *out, size_t n, const char *call, const char *tocall, const char *path, const char *text) {
   if (n < 4 || !text || !*text) return 0;
