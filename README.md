@@ -57,8 +57,19 @@ Downloads and full notes are on the [Releases page](https://github.com/radiohoun
   - The crash record names the step that hung, with battery voltage and temperature; a heading record for checking drives
 - **Fixes:** the Enter key on some keyboards; two settings that were not saved; the frequency window; message airtime at other speeds
 
-### v0.1.0-alpha.3 (2026-11-30): maps for anyone, and ready for the road
+### v0.1.0-alpha.3 (2026-11-30): days of battery, maps for anyone, and ready for the road
 
+- **Battery: from about 1 day to about 4 to 5 days** with the screen off, still listening (3 to 4 with weak GPS reception). The result of days of
+  measuring on one pager, with a Nordic PPK2 power analyser for the final figures:
+  - **10.5 mA asleep**, about **13 mA average** (estimated) with GPS searches and a beacon every 10 minutes; before any power work about 65 mA
+    all the time (read on the pager's fuel gauge)
+  - Screen on about **96 mA**, dimmed about **71 mA**
+  - Light sleep between events; the processor at **40 MHz** with the screen off (about 12.5 mA less while the GPS searches)
+  - The GPS **power switched off between searches** (about 7.6 mA less asleep), waking more rarely while the pager is still; optional
+    **motion wake** and receive in bursts
+  - The SD card and display panel powered down without current leaking into them; the haptic driver off between buzzes (0.47 mA); the pager's
+    own buzz no longer wakes the GPS
+  - Test builds that measure these automatically, and the full [power notes](docs/low-power.md) and [power tests](docs/power-tests.md)
 - **Maps**
   - A **[web page that makes your map](https://radiohound.github.io/lora-aprs-pager/)** and puts it on the card (United States and Europe), splitting large areas
   - **Public vector maps at every zoom**, no picture maps needed
@@ -76,15 +87,11 @@ Downloads and full notes are on the [Releases page](https://github.com/radiohoun
   - **Low battery warnings** with sound, and a clean switch-off
   - A box that says why when it cannot do what you ask
   - A message waits for a digipeater's repeat before acknowledging
-- **Battery**
-  - About **10.5 mA asleep** with the screen off, still listening (about 13 mA average, estimated): adaptive GPS wake-ups, GPS power off between
-    searches, 40 MHz processor
-  - Optional **motion wake** for the GPS and receive in bursts
 - **Reliability:** restart history kept in flash, watchdog and crash log; fixes for restarts in sleep, missed GPS wake-ups, the radio stopping
   with the card off, early beacons from a still pager
-- **Documents:** [taking the pager apart](docs/disassembly.md) with photos, a driving video, and detailed [power measurements](docs/low-power.md)
+- **Documents:** [taking the pager apart](docs/disassembly.md) with photos, and a driving video
 
-### v0.1.0-alpha.2 (2026-11-23): low power
+### v0.1.0-alpha.2 (2026-11-23): the first big power saving
 
 - The processor **light-sleeps with the screen off and still hears every packet**; SD card and display powered down; the GPS wakes for fixes
   (about 24 mA instead of about 65 mA)
