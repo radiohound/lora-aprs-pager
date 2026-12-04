@@ -7,6 +7,7 @@ the top (heading-up), a GPS screen shows the satellites in the sky and their sig
 on the pager itself or from a phone.
 
 > **[Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it: [Build and flash](#build-and-flash))
+> **· [What is new in each version](#timeline-versions)**
 > **· [Make your map in the browser](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
 > **· [Watch it driving](https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4)** (43 seconds)
 
@@ -25,6 +26,31 @@ on the pager itself or from a phone.
 firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
 were replaced with sample values (the summit of Mount Diablo); the rest of it is a real reading. In the map credits picture the credits window was
 placed over a demo map.*
+
+## Timeline (versions)
+
+Newest first; what each version added. All are testing releases. Downloads and full notes are on the
+[Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
+
+- **v0.1.0-alpha.4** (December 2026, *not yet released*): **the pager talks**, and **can be set up without a phone**
+  - Messages read aloud (**Text to Speech**, PicoTTS), playing while the pager goes on working; short spoken reasons when it cannot do something
+  - **Settings menus on the pager**: My station, Beacons, Radio, Map, Screen and sound, GPS, power and clock
+  - **Radio channel**: SF5 to SF12, bandwidth and frequency, with SF12 and SF7 presets
+  - **Compressed beacons** with course and speed, altitude, **smart beaconing** with turn beacons, comment every N beacons, status text
+  - **Gyro-steadied heading** and a **predicted position** (both off by default)
+  - Battery gauge and charger set correctly (1500 mAh, 704 mA), battery voltage in the menu, a message for a card that is not FAT32
+- **v0.1.0-alpha.3** (2026-11-30): **maps for anyone**
+  - A **[web page that makes your map](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe), public vector maps, close-up vector
+    maps with shaded terrain, and use without an SD card
+  - **Heading-up map**, a **GPS screen**, checks on doubtful GPS positions, my position kept through the GPS losses of transmitting
+  - Follow another station, see which repeaters repeat you, a large new message box with sounds, low battery warnings, speaker volume
+  - About **10.5 mA asleep** with the screen off, still listening (about 13 mA average, estimated)
+- **v0.1.0-alpha.2** (2026-11-23): **low power**
+  - The processor light-sleeps with the screen off and still hears every packet; the GPS sleeps between fixes (about 24 mA instead of about 65 mA)
+  - A Help screen with a QR code for the map card guide
+- **v0.1.0-alpha.1** (2026-11-23): **first release**
+  - Map from your own SD card, heard stations with their symbols and a full list, beacon with listen-before-talk
+  - **Messaging** with acknowledgements and retries and emoticon pictures, setup from a phone, Mic-E decoding
 
 ## What it does
 
@@ -483,11 +509,8 @@ there is no easy map downloader yet, and no terrain for the public base map.
 
 ## Releases
 
-The latest release is **v0.1.0-alpha.4**: **speech** (messages read aloud), **all settings on the pager**, the radio channel (SF5 to SF12,
-bandwidth, frequency), compressed beacons with course, speed and altitude, smart beaconing, a comment every N beacons and a status text, a
-gyro-steadied heading and a predicted position (both off by default), battery gauge and charger fixes, and other fixes (earlier: alpha.3, alpha.2
-and alpha.1). All are testing releases, meant for people who are comfortable flashing firmware and who hold an amateur radio licence. The source
-here may be newer than the release.
+What each version added is in the [timeline](#timeline-versions). All releases are meant for people who are comfortable flashing firmware and who
+hold an amateur radio licence. The source here may be newer than the latest release.
 Bug reports are welcome. Not done yet is listed above; changing to the registered tocall once it is listed (the pager currently transmits as the
 experimental `APZPGR`, see `docs/tocall-request.md`) is one of the first things to do.
 
