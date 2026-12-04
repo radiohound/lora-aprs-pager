@@ -14,7 +14,7 @@ int main() {
     expect(abs(s.front()) < 300 && abs(s.back()) < 300, "starts and ends quietly: no click");
   }
   std::vector<int16_t> a, b; makeMsgSound(MSND_ROBOT, 12000, a); makeMsgSound(MSND_PAGER, 12000, b); expect(a != b, "they differ");
-  { std::vector<int16_t> s; expect(!makeMsgSound(MSND_OFF, 12000, s) && !makeMsgSound(MSND_VOICE, 12000, s) && !makeMsgSound(99, 12000, s) && s.empty(), "off, the voice and unknown numbers make nothing here"); }
+  { std::vector<int16_t> s; expect(!makeMsgSound(MSND_OFF, 12000, s) && !makeMsgSound(MSND_VOICE, 12000, s) && !makeMsgSound(MSND_READ, 12000, s) && !makeMsgSound(99, 12000, s) && s.empty(), "off, the voices and unknown numbers make nothing here"); }
   expect(!strcmp(msgSoundName(MSND_ROBOT), "Robot chirps") && !strcmp(msgSoundName(7), "?"), "names");
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;

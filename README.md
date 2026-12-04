@@ -109,8 +109,7 @@ placed over a demo map.*
   the phone setup page, or on the pager (Menu, **Options**, **Mail**): **robot chirps** (the default, made for this project), **"You've got packet!"** (a synthetic voice, spoken by
   espeak-ng), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
 - **It says when it cannot (new; the Power off case tried on one pager, the other two not yet).** Asked by hand for something it cannot do (Power off with USB plugged in, a
-  beacon with no GPS fix or no call sign), it shows a box that says why and what to do, and a synthetic voice (espeak-ng) says "I'm afraid I
-  can't do that". The voice can be switched off on the phone setup page.
+  beacon with no GPS fix or no call sign), it shows a box that says why and what to do, and, if the message sound is "Text to Speech (read aloud)", the pager's voice (PicoTTS) says in a few words why.
 - **Video:** the heading-up map on a drive (43 seconds, no sound). Click the picture.
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
@@ -378,6 +377,9 @@ Until then the pager listens and shows the map but will not transmit.
 
 ## SD card
 
+**The card must be FAT32.** Cards over 32 GB usually come formatted exFAT, which the pager cannot read; the pager says so at start-up
+("Card is exFAT: format it FAT32"). Formatting erases the card. Windows' own format tool does not offer FAT32 above 32 GB.
+
 `/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.png` or `.jpg`, 256 px tiles on a FAT32 card (the T-Deck's 128 GB FAT32 card mounts
 as SDHC and works; `/maps/<REGION>` is accepted too). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14. A card is not
 required: without one the screen shows positions only. Optional vector maps go in `/LoRa_Tracker/Vector/`: close-up files and terrain, or a
@@ -467,8 +469,8 @@ These pictures are **not** covered by this project's own licence:
 Libraries: LovyanGFX (display), RadioLib (radio), SensorLib (motion sensor; the firmware also contains the Bosch BHI260AP firmware image that
 comes with it), and the Arduino-ESP32 core; see each project for its licence. Pin numbers and the board's
 start-up order were checked against LilyGO's LilyGoLib (MIT). The sound chip's register values (`src/app/speaker.h`) follow `es8311.c` in
-LilyGoLib, from Espressif's esp_codec_dev (Apache-2.0, (c) 2023 Espressif Systems). The two spoken sounds (`src/voice_packet.pcm`,
-`src/voice_refuse.pcm`) were generated with the espeak-ng speech synthesiser, with pauses and lengths adjusted for one of them. The map tiles
+LilyGoLib, from Espressif's esp_codec_dev (Apache-2.0, (c) 2023 Espressif Systems). The recorded phrase (`src/voice_packet.pcm`) was generated with the espeak-ng speech synthesiser. Speech made on the pager
+(a message read aloud, the spoken refusal) is PicoTTS by SVOX (Apache 2.0; see `lib/picotts`). The map tiles
 belong to whoever made them: credit them where they are shown.
 
 ## Prior art (searched 2026-11-22)

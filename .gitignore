@@ -8,3 +8,4 @@ __pycache__/
 *.png.tmp
 !src/symbols24.bin
 !src/emoji18.bin
+!lib/picotts/lang/*.bin

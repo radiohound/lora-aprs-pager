@@ -141,9 +141,15 @@ All of these were before the GPS position checks added on 2026-11-29, which can 
 
 ## Fuel gauge (BQ27220)
 
-* It reports a **full capacity of 3000 mAh** for the 1500 mAh battery (probably its factory setting; the firmware never changes it). After the
-  11 hour run it read 91%, 4197 mV and 2702 mAh. Treat its percentage and mAh figures with caution. A "learned" capacity needs a full
-  discharge without recharging, as the maker describes.
+* On the opened pager it reported a **full capacity of 3000 mAh** for the 1500 mAh battery in the readings after its battery had been
+  disconnected for measuring (it read 1500 mAh before, and so did a second pager that had not been opened): the gauge forgets the setting
+  without battery power, and the firmware then did not set it. After the 11 hour run it read 91%, 4197 mV and 2702 mAh, so treat the
+  percentage and mAh figures from those days with caution. Newer firmware writes 1500 mAh at start-up when it finds another value. A
+  "learned" capacity needs a full discharge without recharging, as the maker describes.
+* **Charger (BQ25896).** Until this was found the firmware did not set the charger, which then ran on its own defaults: a fast charge limit
+  of 2048 mA (what flows also depends on the USB supply; 1.08 A was seen once), above half the battery's 1500 mAh. Newer firmware sets
+  704 mA, as LilyGO's pager code does, turns off the charger's 40 s watchdog (which would put the default back) and leaves the charge
+  voltage at 4.208 V (LilyGO's code uses 4.288 V). A charge from low then takes about 3 hours (estimated).
 * Its current readings are the battery's only with USB unplugged, and wander by about 3 mA between identical runs.
 * The 30 minute deep-sleep test used its mAh counter.
 

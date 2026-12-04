@@ -54,6 +54,13 @@ The main board is now almost free of the back of the case.
 * Disconnect the **GPS antenna** cable and the **WiFi antenna** cable (small push-on connectors).
 * **Leave the LoRa antenna cable connected if you can.**
 
+> **Disconnecting the battery resets the battery gauge.** The fuel gauge chip (BQ27220) keeps the battery's capacity only while it has power.
+> After the battery has been unplugged (or run completely flat) it is back at the chip's default of **3000 mAh**, although the pager's battery
+> is **1500 mAh**: the percentage and the low battery warnings are then wrong. On the author's opened pager the gauge read 1500 mAh before and
+> 3000 mAh after the battery had been disconnected for power measurements. Firmware from this project that includes the gauge check (newer
+> than release v0.1.0-alpha.4) writes 1500 mAh back at start-up when it finds another value; the percentage may need a full charge and some
+> use to settle. With other firmware, check that it sets the capacity.
+
 ![The board lifted in the case](disassembly/IMG_7750.jpg)
 
 *The board partly lifted, with the screen still attached to it. It is **still connected to the GPS antenna, and probably to the battery**. The
