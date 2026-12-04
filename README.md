@@ -29,28 +29,76 @@ placed over a demo map.*
 
 ## Timeline (versions)
 
-Newest first; what each version added. All are testing releases. Downloads and full notes are on the
-[Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
+Newest first; what each version added. All are testing releases; what has and has not been tried is said under [What it does](#what-it-does).
+Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
-- **v0.1.0-alpha.4** (December 2026, *not yet released*): **the pager talks**, and **can be set up without a phone**
-  - Messages read aloud (**Text to Speech**, PicoTTS), playing while the pager goes on working; short spoken reasons when it cannot do something
-  - **Settings menus on the pager**: My station, Beacons, Radio, Map, Screen and sound, GPS, power and clock
-  - **Radio channel**: SF5 to SF12, bandwidth and frequency, with SF12 and SF7 presets
-  - **Compressed beacons** with course and speed, altitude, **smart beaconing** with turn beacons, comment every N beacons, status text
-  - **Gyro-steadied heading** and a **predicted position** (both off by default)
-  - Battery gauge and charger set correctly (1500 mAh, 704 mA), battery voltage in the menu, a message for a card that is not FAT32
-- **v0.1.0-alpha.3** (2026-11-30): **maps for anyone**
-  - A **[web page that makes your map](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe), public vector maps, close-up vector
-    maps with shaded terrain, and use without an SD card
-  - **Heading-up map**, a **GPS screen**, checks on doubtful GPS positions, my position kept through the GPS losses of transmitting
-  - Follow another station, see which repeaters repeat you, a large new message box with sounds, low battery warnings, speaker volume
-  - About **10.5 mA asleep** with the screen off, still listening (about 13 mA average, estimated)
-- **v0.1.0-alpha.2** (2026-11-23): **low power**
-  - The processor light-sleeps with the screen off and still hears every packet; the GPS sleeps between fixes (about 24 mA instead of about 65 mA)
-  - A Help screen with a QR code for the map card guide
-- **v0.1.0-alpha.1** (2026-11-23): **first release**
-  - Map from your own SD card, heard stations with their symbols and a full list, beacon with listen-before-talk
-  - **Messaging** with acknowledgements and retries and emoticon pictures, setup from a phone, Mic-E decoding
+### v0.1.0-alpha.4 (December 2026, *not yet released*): the pager talks, and can be set up without a phone
+
+- **Speech**
+  - **Messages read aloud** (Text to Speech, PicoTTS American voice): who it is from, call sign in groups, then the text, emoticons said by name
+  - Plays **in the background**: the map, GPS, radio and keys go on; a press of the wheel stops it
+  - Says in a few words why it cannot do something ("No GPS fix.")
+- **Settings on the pager**
+  - **My station:** call sign, comment, status text, symbol (picked by name or typed) and path
+  - Menus for **Beacons**, **Beacon contents**, **Radio**, **Map**, **Screen and sound**, and **GPS, power and clock**
+- **Radio**
+  - **Spreading factor SF5 to SF12, bandwidth 31.25 to 500 kHz, frequency 420 to 450 MHz**, with SF12 and SF7 presets, from the pager or the phone
+  - A yellow label on the map when the channel is not the standard one; time on the air shown for the channel in use
+- **Beacons**
+  - **Compressed positions with course and speed**; **altitude**
+  - **Smart beaconing:** the interval follows your speed, and turns are beaconed
+  - Comment with **every Nth beacon**; a **status text** sent as its own packet
+- **Map and GPS**
+  - **Gyro-steadied heading:** the map turns smoothly and is not pulled off while transmitting (off by default)
+  - **Predicted position:** your marker up to 1.25 s ahead of the last fix while moving (off by default)
+- **Battery and reliability**
+  - The battery gauge told the battery is 1500 mAh, and the charger set to 704 mA (both had been at the chips' defaults)
+  - Battery voltage in the menu; a clear message for a card that is not FAT32
+  - The crash record names the step that hung, with battery voltage and temperature; a heading record for checking drives
+- **Fixes:** the Enter key on some keyboards; two settings that were not saved; the frequency window; message airtime at other speeds
+
+### v0.1.0-alpha.3 (2026-11-30): maps for anyone, and ready for the road
+
+- **Maps**
+  - A **[web page that makes your map](https://radiohound.github.io/lora-aprs-pager/)** and puts it on the card (United States and Europe), splitting large areas
+  - **Public vector maps at every zoom**, no picture maps needed
+  - **Close-up vector maps** (zooms 15 to 17): street and trail names, points of interest, water, **shaded terrain** (Full, Light, Off) or contour
+    lines, trail outline
+  - Works **without an SD card or maps** (positions and a scale bar); map credits at start-up
+- **On the road**
+  - **Heading-up map**, with a position chevron checked against the gyro after stops
+  - **GPS screen:** sky map of the satellites, signal bars, fix, position, altitude and speed
+  - **Doubtful GPS positions held back** (weak signals, impossible altitudes, jumps); a stuck receiver is restarted
+  - Your marker kept sensible through the GPS losses that transmitting causes
+  - **Follow another station**, keep the screen on; **repeaters that hear you** are listed; status icons down the side
+- **Messages and alerts**
+  - A large box for a new message, with a **choice of sounds**; speaker volume; large readable notices
+  - **Low battery warnings** with sound, and a clean switch-off
+  - A box that says why when it cannot do what you ask
+  - A message waits for a digipeater's repeat before acknowledging
+- **Battery**
+  - About **10.5 mA asleep** with the screen off, still listening (about 13 mA average, estimated): adaptive GPS wake-ups, GPS power off between
+    searches, 40 MHz processor
+  - Optional **motion wake** for the GPS and receive in bursts
+- **Reliability:** restart history kept in flash, watchdog and crash log; fixes for restarts in sleep, missed GPS wake-ups, the radio stopping
+  with the card off, early beacons from a still pager
+- **Documents:** [taking the pager apart](docs/disassembly.md) with photos, a driving video, and detailed [power measurements](docs/low-power.md)
+
+### v0.1.0-alpha.2 (2026-11-23): low power
+
+- The processor **light-sleeps with the screen off and still hears every packet**; SD card and display powered down; the GPS wakes for fixes
+  (about 24 mA instead of about 65 mA)
+- A **Help screen** with a QR code for the map card guide; a power event log
+
+### v0.1.0-alpha.1 (2026-11-23): first release
+
+- **Map** from your own SD card (the T-Deck LoRa APRS tile layout), GPS position, knob pan and zoom
+- **Heard stations** with their APRS symbols, a list, and a full-list view with path, digipeated or direct, signal strength and the raw packet;
+  Mic-E positions decoded
+- **Beacon** with listen-before-talk
+- **Messaging** with acknowledgements and retries, conversations, delete with undo, emoticon pictures
+- **Setup from a phone** through the pager's own WiFi hotspot
+- Date, time and battery from GPS and the pager's clock; screen dimming with no lock screen; power off from the menu
 
 ## What it does
 
