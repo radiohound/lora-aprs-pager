@@ -17,6 +17,11 @@ int main() {
   expect(stationSet(s, ST_SYMBOL, "/>", e) && s.table == '/' && s.sym == '>', "symbol");
   expect(!stationSet(s, ST_SYMBOL, "/", e) && !stationSet(s, ST_SYMBOL, "??", e) && s.sym == '>', "a bad symbol changes nothing");
   expect(stationSet(s, ST_PATH, "wide1-1,wide2-1", e) && !strcmp(s.path, "WIDE1-1,WIDE2-1"), "path");
+  for (const char *bad : {"WIDE-1", "wide-1", "WIDE", "WIDE1-1,WIDE-1", "WIDE-2,WIDE2-1"}) { PagerSettings d; std::string x; expect(!stationSet(d, ST_PATH, bad, x) && x.find("WIDE1-1") != std::string::npos && !strcmp(d.path, "WIDE1-1"), "a path nobody repeats is refused, with the likely meaning"); }
+  for (const char *ok : {"WIDE1-1", "WIDE2-2", "WIDE1-1,WIDE2-1", "K6DEMO-3", "WIDEN", ""}) { PagerSettings d; std::string x; expect(stationSet(d, ST_PATH, ok, x), "others are accepted"); }
+  for (int i = 0; i < STATION_PATH_COUNT; i++) { PagerSettings d; std::string x; expect(stationSet(d, ST_PATH, STATION_PATHS[i].path, x), "every listed path is valid"); }
+  expect(stationPathMove("WIDE1-1", 1) == "WIDE1-1,WIDE2-1" && stationPathMove("WIDE1-1", -1) == "" && stationPathMove("WIDE-1", 1) == "WIDE1-1", "the knob steps through the paths, and from anything else to the usual one");
+  expect(settingsValidPath("WIDE-1"), "a saved WIDE-1 still loads (the trap is only where a path is typed)");
   for (int f = 0; f < ST_FIELDS; f++) { PagerSettings d; std::string t = stationText(d, f), x; expect((int)t.size() <= stationMaxLen(f) && (f == ST_CALL || stationSet(d, f, t, x)), "the defaults are accepted as they are"); expect(strlen(stationTitle(f)) > 0 && strlen(stationTitle(f)) < 34, "a title that fits"); }
   for (int i = 0; i < STATION_SYMBOL_COUNT; i++) { PagerSettings d; std::string x; expect(stationSet(d, ST_SYMBOL, STATION_SYMBOLS[i].code, x), "every listed symbol is valid"); }
   expect(stationSymbolMove("/[", 1) == "/>" && stationSymbolMove("/[", -1) == "/_" && stationSymbolMove("\\k", 1) == "/[", "the knob steps through them");

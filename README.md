@@ -34,6 +34,7 @@ under [What it does](#what-it-does). Downloads and full notes are on the [Releas
 
 ### v0.1.0-alpha.4 (December 2026, *not yet released*): the pager talks, and can be set up without a phone
 
+- 2026-12-04 The path chosen with the knob; "WIDE-1", which nobody repeats, is refused with a hint
 - 2026-12-04 **Settings menus on the pager**: Beacons, Beacon contents, Map, Screen and sound, GPS, power and clock
 - 2026-12-04 **My station on the pager**: call sign, comment, status text, symbol (picked by name or typed) and path, typed on the keyboard
 - 2026-12-04 **Speech plays in the background**: the map, GPS, radio and keys go on while it talks; a press of the wheel stops it
@@ -159,7 +160,7 @@ Written from scratch for the pager: everything on its own screen, rotary knob an
   yet tried: a message received over the air, stopping it with the wheel while it plays in the background, a drive, a long battery run.**
   It uses about 1.6 MB of flash and about 2.5 MB of the extra memory.
 - **All settings on the pager (new).** Menu, **Settings**: **My station** (call sign, comment, status text, symbol, path, typed on the keyboard;
-  the symbol also chosen by name with the knob), **Beacons** and **Beacon contents**, **Radio**, **Map**, **Screen and sound**, and **GPS, power
+  the symbol also chosen by name with the knob, the path from the usual ones), **Beacons** and **Beacon contents**, **Radio**, **Map**, **Screen and sound**, and **GPS, power
   and clock**. A press moves a setting to its next usual value; an unusual value can still be set from the phone page. The rules are the phone
   page's. **Checked by tests on a computer; the menus have hardly been walked through on a pager yet.**
 - **Predicted position (new; off by default).** A GPS fix is always a moment old, so while moving, your marker can be drawn ahead of the last fix

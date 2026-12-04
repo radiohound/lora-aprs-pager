@@ -19,9 +19,19 @@ inline bool stationSet(PagerSettings &s, int f, const std::string &text, std::st
     case ST_COMMENT: { std::string c = trim(text); if (!settingsValidComment(c)) { err = "Up to 43 plain characters, no | or ~"; return false; } strcpy(s.comment, c.c_str()); return true; }
     case ST_STATUS: { std::string c = trim(text); if (!settingsValidStatus(c)) { err = "Up to 62 plain characters, no | or ~"; return false; } strcpy(s.status, c.c_str()); return true; }
     case ST_SYMBOL: if (text.size() != 2 || !settingsValidSymbol(text[0], text[1])) { err = "Two characters: / or \\ or an overlay, then the symbol"; return false; } s.table = text[0]; s.sym = text[1]; return true;
-    case ST_PATH: { std::string p = upper(trim(text)); if (!settingsValidPath(p)) { err = "Up to 3 hops, like WIDE1-1,WIDE2-1"; return false; } strcpy(s.path, p.c_str()); return true; }
+    case ST_PATH: { std::string p = upper(trim(text)); if (settingsPathTrap(p)) { err = "Not repeated! Did you mean WIDE1-1?"; return false; } if (!settingsValidPath(p)) { err = "Up to 3 hops, like WIDE1-1,WIDE2-1"; return false; } strcpy(s.path, p.c_str()); return true; }
   }
   err = "?"; return false;
+}
+// Usual paths, chosen with the knob in the path window (any other can be typed).
+struct StationPath { const char *path, *name; };
+static const StationPath STATION_PATHS[] = {{"WIDE1-1", "one hop (usual)"}, {"WIDE1-1,WIDE2-1", "two hops"}, {"WIDE2-1", "wide only"}, {"", "no digipeating"}};
+static const int STATION_PATH_COUNT = sizeof STATION_PATHS / sizeof STATION_PATHS[0];
+inline int stationPathIndex(const std::string &p) { for (int i = 0; i < STATION_PATH_COUNT; i++) if (p == STATION_PATHS[i].path) return i; return -1; }
+inline std::string stationPathMove(const std::string &p, int d) {
+  int i = stationPathIndex(p); if (i < 0) return STATION_PATHS[0].path;
+  i = ((i + (d > 0 ? 1 : -1)) % STATION_PATH_COUNT + STATION_PATH_COUNT) % STATION_PATH_COUNT;
+  return STATION_PATHS[i].path;
 }
 // Common symbols, chosen with the knob in the symbol window (any other can be typed).
 struct StationSymbol { const char *code, *name; };

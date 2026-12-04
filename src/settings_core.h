@@ -97,6 +97,17 @@ inline bool settingsValidPath(const std::string &p) {
   }
   return run > 0 && hops <= 3;
 }
+// "WIDE-1" (or plain "WIDE") looks like an address, so the rules above allow it, but no digipeater repeats it: the hop number is missing
+// ("WIDE1-1"). Refused where a path is typed (the phone page, the pager). Not part of settingsParse, which also reads SAVED settings: a pager
+// that already holds such a path must keep all its settings.
+inline bool settingsPathTrap(const std::string &p) {
+  size_t i = 0;
+  while (i <= p.size()) { size_t e = p.find(',', i); if (e == std::string::npos) e = p.size(); std::string h = p.substr(i, e - i);
+    if (h == "WIDE" || h.compare(0, 5, "WIDE-") == 0) return true;
+    i = e + 1; }
+  return false;
+}
+static const char *const SETTINGS_PATH_TRAP_MSG = "No digipeater repeats WIDE-1. Did you mean WIDE1-1?";
 inline bool settingsValidComment(const std::string &c) {
   if (c.size() > 43) return false;
   for (unsigned char ch : c) if (ch < 32 || ch > 126 || ch == '|' || ch == '~') return false;   // | and ~ are reserved in APRS comments

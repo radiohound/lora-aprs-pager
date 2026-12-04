@@ -1625,6 +1625,7 @@ static void webReply(int code, const char *type, const String &body) { web.sendH
 static void handleSave() {
   PagerSettings n; std::string err;
   bool ok = settingsParse([&](const char *k, std::string &v) { if (!web.hasArg(k)) return false; v = web.arg(k).c_str(); return true; }, n, err);
+  if (ok && settingsPathTrap(n.path)) { ok = false; err = SETTINGS_PATH_TRAP_MSG; }
   if (!ok) { webReply(400, "application/json", String("{\"ok\":false,\"error\":\"") + settingsJsonEscape(err.c_str()).c_str() + "\"}"); return; }
   bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
   if (strcmp(n.comment, S.comment) || n.commentEvery != S.commentEvery) commentTurn.restart();
@@ -1963,6 +1964,14 @@ static void refuse(int why) {
 }
 static void chirp() { std::vector<int16_t> s; if (makeMsgSound(MSND_ROBOT, SPK_PEAK, s)) spkPlaySamples(xp, s.data(), s.size()); }   // no voice: at least a sound
 static void speechStop() { speechFinish(xp, true); }
+// After a long run on battery the serial port has twice answered nothing when the cable was plugged back in (it received, but sent
+// nothing) until it was plugged in again. So when USB power returns, the pager starts its serial port afresh.
+static bool usbPresent();
+static void usbSerialTick() {
+  static uint32_t at = 0, due = 0; static int was = -1;
+  if (millis() - at >= 2000) { at = millis(); int now = usbPresent() ? 1 : 0; if (was == 0 && now) due = millis() + 1500; was = now; }
+  if (due && (int32_t)(millis() - due) >= 0) { due = 0; Serial.end(); delay(20); Serial.begin(115200); delay(10); Serial.println("USB serial started afresh after the cable was plugged in"); }
+}
 static void msgSoundTick() {
   if (!msgSoundDue) return;
   if (speechOn && msgSoundDue == MSND_READ) return;                    // the next message waits its turn
@@ -2148,9 +2157,10 @@ static void openStationMenu(int sel) {
 static void showStationEdit() {
   mainMenu.n = 0; mainMenu.on = true; strncpy(mainMenu.title, stationTitle(stEdit), sizeof mainMenu.title - 1); mainMenu.title[sizeof mainMenu.title - 1] = 0;
   const char *from = stText.len > 48 ? stText.buf + stText.len - 48 : stText.buf;                     // the end of a long text, where the typing is
-  int i = stEdit == ST_SYMBOL ? stationSymbolIndex(stText.buf) : -1;
-  snprintf(mainMenu.info1, sizeof mainMenu.info1, "%s%s_%s%s", stText.len > 48 ? "..." : "", from, i >= 0 ? "   " : "", i >= 0 ? STATION_SYMBOLS[i].name : "");
-  strcpy(mainMenu.info2, stEdit == ST_SYMBOL ? "Turn the knob for common symbols, or type two." : "Type; Alt for digits; tap Shift for a capital.");
+  int i = stEdit == ST_SYMBOL ? stationSymbolIndex(stText.buf) : -1, w = stEdit == ST_PATH ? stationPathIndex(stText.buf) : -1;
+  const char *name = i >= 0 ? STATION_SYMBOLS[i].name : w >= 0 ? STATION_PATHS[w].name : "";
+  snprintf(mainMenu.info1, sizeof mainMenu.info1, "%s%s_%s%s", stText.len > 48 ? "..." : "", from, *name ? "   " : "", name);
+  strcpy(mainMenu.info2, stEdit == ST_SYMBOL ? "Turn the knob for common symbols, or type two." : stEdit == ST_PATH ? "Turn the knob for usual paths, or type one." : "Type; Alt for digits; tap Shift for a capital.");
   strncpy(mainMenu.info3, stError[0] ? stError : "Press the knob or Enter: keep.  Hold it: cancel.", sizeof mainMenu.info3 - 1); mainMenu.info3[sizeof mainMenu.info3 - 1] = 0; dirty = true;
 }
 static void openStationEdit(int f) {
@@ -2569,6 +2579,7 @@ void loop() {
   }
 
   if (!speechPoll(xp)) chirp();
+  usbSerialTick();
   msgSoundTick();
   if (setupMode) {   // while the phone setup screen is open, only the battery watch runs besides it (and receiving): nothing is sent
     gyroTick(false); setupTick();
@@ -2664,7 +2675,7 @@ void loop() {
   if (d && screenTouch()) d = 0;
   if (d && creditsOn) { creditsClose(); d = 0; }
   if (d && helpOn) { helpPage = (helpPage + (d > 0 ? 1 : 3)) % 4; haptic.play(H_TICK); dirty = true; }
-  else if (d && mainMenu.on && stEdit >= 0) { if (stEdit == ST_SYMBOL) { stText.set(stationSymbolMove(stText.buf, d).c_str()); stError[0] = 0; haptic.play(H_TICK); showStationEdit(); } }
+  else if (d && mainMenu.on && stEdit >= 0) { if (stEdit == ST_SYMBOL || stEdit == ST_PATH) { stText.set((stEdit == ST_SYMBOL ? stationSymbolMove(stText.buf, d) : stationPathMove(stText.buf, d)).c_str()); stError[0] = 0; haptic.play(H_TICK); showStationEdit(); } }
   else if (d && mainMenu.on && freqAdj) { freqTry = loraFreqMove(freqTry, d, FREQ_STEPS_KHZ[freqStepIdx]); haptic.play(H_TICK); showFreqWindow(); }     // up on the knob = higher
   else if (d && mainMenu.on) { mainMenu.sel = constrain(mainMenu.sel + (d > 0 ? -1 : 1), 0, mainMenu.n - 1); haptic.play(H_TICK); dirty = true; }
   else if (d && gpsScreen && !ui.active()) { }
