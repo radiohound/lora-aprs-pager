@@ -17,7 +17,7 @@ extern const uint8_t picoTaStart[] asm("_binary_lib_picotts_lang_en_ta_bin_start
 extern const uint8_t picoSgStart[] asm("_binary_lib_picotts_lang_en_sg_bin_start"), picoSgEnd[] asm("_binary_lib_picotts_lang_en_sg_bin_end");
 
 uint32_t ttsSays = 0, ttsFails = 0, ttsLastMs = 0, ttsLastSamples = 0;
-int ttsLetterGap = SPEECH_LETTER_GAP_MS;
+int ttsLetterGap = SPEECH_LETTER_GAP_MS, ttsSenderPause = SPEECH_SENDER_PAUSE_MS;
 
 namespace {
 const uint32_t TTS_DEADLINE_MS = 20000;
@@ -81,7 +81,7 @@ bool ttsStart(const char *text) {
     if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < SPEECH_MAX_SAMPLES * 2 || heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < SPEECH_MAX_SAMPLES * 4 + (started ? 0 : 2700000)) { ttsFails++; return false; }
     raw.reserve(SPEECH_MAX_SAMPLES);
   }
-  raw.clear(); say = speakMarked(text, ttsLetterGap); startedAt = millis(); result = false; made.store(0); stopAsked.store(false); done.store(false);
+  raw.clear(); say = speakMarked(text, ttsLetterGap, ttsSenderPause); startedAt = millis(); result = false; made.store(0); stopAsked.store(false); done.store(false);
   if (xTaskCreatePinnedToCore(work, "tts", 16 * 1024, nullptr, 1, nullptr, 0) != pdPASS) { done.store(true); ttsFails++; return false; }
   running = true; return true;
 }

@@ -2410,7 +2410,7 @@ void loop() {
           if (cmd[1] >= '1' && cmd[1] <= '5') msgSoundDue = cmd[1] - '0';
           Serial.printf("message sound setting %d (%s); sounds played %lu, failed %lu; speech made %lu, failed %lu, last %lu ms for %lu samples, free heap %u KB, free PSRAM %u KB\n", S.msgSound, msgSoundName(S.msgSound), (unsigned long)spkPlays, (unsigned long)spkFails,
                         (unsigned long)ttsSays, (unsigned long)ttsFails, (unsigned long)ttsLastMs, (unsigned long)ttsLastSamples, (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getFreePsram() / 1024)); }
-        else if (cmd[0] == 'A') { if (cmd[1]) ttsLetterGap = constrain(atoi(cmd + 1), 0, 500); Serial.printf("letter pause %d ms\n", ttsLetterGap); }   // test: A<ms> = pause between call sign letters (not saved)
+        else if (cmd[0] == 'A') { if (cmd[1] && cmd[1] != ',') ttsLetterGap = constrain(atoi(cmd + 1), 0, 500); if (const char *c = strchr(cmd + 1, ',')) ttsSenderPause = constrain(atoi(c + 1), 0, 2000); Serial.printf("letter pause %d ms, after the sender %d ms\n", ttsLetterGap, ttsSenderPause); }   // test: A<ms> = pause between call sign letters (not saved)
         else if (cmd[0] == 'L') {       // L = check the battery gauge's capacity again now, writing it if wrong, and print the steps
           gaugeFix = gaugeCapacityCheck(); Serial.printf("gauge capacity: before %d / %d, after %d / %d mAh, %s %s\n", gaugeFix.designBefore, gaugeFix.fullBefore, gaugeFix.designAfter, gaugeFix.fullAfter, gaugeFix.tried ? (gaugeFix.ok ? "written" : "WRITE FAILED") : "nothing to do", gaugeFix.steps); }
         else if (cmd[0] == 'F') {   // test: F<text> = make the speech and send the samples over USB as hex (not played), to compare with a computer

@@ -16,6 +16,7 @@ size_t ttsMade();
 bool ttsDone();
 bool ttsOverdue();                        // the engine should long have finished: stop feeding the watchdog
 bool ttsEnd();                            // true if speech was made
+extern int ttsSenderPause;                // pause after the sender's call sign, ms; USB command A<letter ms>,<this> tries another
 extern int ttsLetterGap;                  // pause between call sign letters, ms (speechtext.h); USB command A<n> tries another, not saved
 // Counters for the serial "N0" report.
 extern uint32_t ttsSays, ttsFails, ttsLastMs, ttsLastSamples;

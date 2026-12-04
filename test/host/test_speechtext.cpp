@@ -6,7 +6,7 @@
 static int fails = 0;
 static void expect(bool ok, const char *what) { if (!ok) { fails++; printf("FAIL: %s\n", what); } }
 static void same(const std::string &raw, const char *want, const char *what) {
-  std::string got; for (char c : raw) if (c != SPEECH_GAP_MARK) got += c;                    // the letter pause marks are checked on their own
+  std::string got; for (char c : raw) if (c != SPEECH_GAP_MARK && c != SPEECH_PAUSE_MARK) got += c;                    // the letter pause marks are checked on their own
  if (got != want) { fails++; printf("FAIL: %s: got \"%s\", wanted \"%s\"\n", what, got.c_str(), want); } }
 int main() {
   same(speakCall("K6ATV-7"), "K 6, A T V, 7", "a call sign is spelled, with its SSID");
@@ -36,6 +36,10 @@ int main() {
   { std::string m = speakMarked(speakCall("K6A").c_str(), 120); expect(m == "<speed level=\"100\">K <break time=\"120ms\"/> 6, A</speed>", "a pause between the letters of a group");
     expect(speakMarked(speakCall("K6A").c_str(), 0) == "<speed level=\"100\">K 6, A</speed>", "none when set to 0");
     expect(speakText("a\x1f""b") == "a b", "a message cannot carry the mark"); }
+  // a longer pause between who it is from and what it says
+  { std::string m = speakMarked(speakMessage("N0A", "hi").c_str(), 0, 700); expect(m == "<speed level=\"100\">Message from N 0, A. <break time=\"700ms\"/> hi</speed>", "a pause after the sender");
+    expect(speakMarked(speakMessage("N0A", "").c_str(), 0, 700).find("<break") == std::string::npos, "none when there is no text");
+    expect(speakText("a\x1e""b") == "a b", "a message cannot carry that mark either"); }
   // the fixed gain used while playing as it is made
   { int16_t in[5] = {0, 23000, -11500, 32767, -32768}, o[5]; speechScale(in, 5, 12000, o);
     expect(o[0] == 0 && o[1] == 16800 && o[2] == -8400, "the engine's usual peak is played at the speech peak"); expect(o[3] == 16800 && o[4] == -16800, "anything higher is held there"); }

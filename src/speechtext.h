@@ -19,6 +19,9 @@ static const float SPEECH_LOUDER = 1.4f;                // speech peaks this muc
 // made into a pause of this many milliseconds by speakMarked.
 static const char SPEECH_GAP_MARK = '\x1f';
 static const int SPEECH_LETTER_GAP_MS = 100;
+// After who a message is from, before its text: a second mark, a longer pause.
+static const char SPEECH_PAUSE_MARK = '\x1e';
+static const int SPEECH_SENDER_PAUSE_MS = 700;
 static const int SPEECH_SPEED = 100;                    // PicoTTS speed, percent of its normal (the pager and tools use it)
 // Limits. A received message is a stranger's text: digits and symbols take far longer to say than to write, and the pager can do nothing
 // else while it speaks. The message text is cut at SPEECH_MAX_CHARS (after emoticon names), and the sound never exceeds SPEECH_MAX_S.
@@ -127,15 +130,16 @@ inline std::string speakLimit(const std::string &t) {
 inline std::string speakMessage(const char *from, const std::string &text) {
   std::string t = speakLimit(speakText(text));
   std::string s = "Message from " + speakCall(from) + ".";
-  if (!t.empty()) s += " " + t;
+  if (!t.empty()) { s += SPEECH_PAUSE_MARK; s += " " + t; }
   return s;
 }
 // What is handed to PicoTTS: the text, with any remaining angle bracket removed (the engine takes <...> as commands, some of which name
 // files), inside the speed setting.
-inline std::string speakMarked(const char *text, int letterGapMs = SPEECH_LETTER_GAP_MS) {
+inline std::string speakMarked(const char *text, int letterGapMs = SPEECH_LETTER_GAP_MS, int senderPauseMs = SPEECH_SENDER_PAUSE_MS) {
   std::string t;
   for (const char *p = text; p && *p; p++) {
-    if (*p == SPEECH_GAP_MARK) { if (letterGapMs > 0) t += " <break time=\"" + std::to_string(letterGapMs) + "ms\"/>"; }
+    if (*p == SPEECH_PAUSE_MARK) { if (senderPauseMs > 0) t += " <break time=\"" + std::to_string(senderPauseMs) + "ms\"/>"; }
+    else if (*p == SPEECH_GAP_MARK) { if (letterGapMs > 0) t += " <break time=\"" + std::to_string(letterGapMs) + "ms\"/>"; }
     else t += (*p == '<' || *p == '>') ? ' ' : *p;
   }
   return "<speed level=\"" + std::to_string(SPEECH_SPEED) + "\">" + t + "</speed>";
