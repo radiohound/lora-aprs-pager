@@ -97,15 +97,27 @@ Downloads and full notes are on the [Releases page](https://github.com/radiohoun
   (about 24 mA instead of about 65 mA)
 - A **Help screen** with a QR code for the map card guide; a power event log
 
-### v0.1.0-alpha.1 (2026-11-23): first release
+### v0.1.0-alpha.1 (2026-11-23): first release, a complete tracker, station map and messenger
 
-- **Map** from your own SD card (the T-Deck LoRa APRS tile layout), GPS position, knob pan and zoom
-- **Heard stations** with their APRS symbols, a list, and a full-list view with path, digipeated or direct, signal strength and the raw packet;
-  Mic-E positions decoded
-- **Beacon** with listen-before-talk
-- **Messaging** with acknowledgements and retries, conversations, delete with undo, emoticon pictures
-- **Setup from a phone** through the pager's own WiFi hotspot
-- Date, time and battery from GPS and the pager's clock; screen dimming with no lock screen; power off from the menu
+Written from scratch for the pager: everything on its own screen, rotary knob and keyboard.
+
+- **Map**
+  - Offline map from your own SD card (the T-Deck LoRa APRS tile layout, so one card works in both), knob pan and zoom, GPS position, centre on me
+- **Heard stations**
+  - Position packets, plain and compressed, objects, and **Mic-E** (checked against 301 real packets), including position ambiguity
+  - Each drawn with its **APRS symbol** (with overlay letters); crowded icons fanned out and labels stacked so none covers another
+  - **Four views** (list and map, map and stations, map only, full list); the full list shows age, packet count, direct or digipeated and by whom,
+    path, RSSI and SNR, position, distance and bearing, comment and the raw packet; sort by nearest or most recent
+- **Beacon**
+  - Your symbol and comment, **listening first** and skipping a busy channel; automatic by movement and time, off at power-on unless you choose
+- **Messaging**
+  - Conversations per call sign with unread badges, compose with quick replies on the knob, **acknowledgements and retries**, delete with undo,
+    **emoticons drawn as pictures** (plain text on the air), signal strength on received messages, kept in the pager's flash
+- **On the pager**
+  - **Setup from a phone** through its own WiFi hotspot with QR codes, including a symbol picker
+  - Date and time from GPS (kept in the clock chip), battery shape, screen dimming and off with **no lock screen**, power off from the menu
+  - Battery current in the menu; the processor idles at 80 MHz when untouched; **haptic feedback**
+- **For builders:** screenshots over USB, a demo mode with simulated stations (never transmits), and computer tests of the parsers
 
 ## What it does
 
