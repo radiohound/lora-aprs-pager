@@ -1221,8 +1221,8 @@ static void saveSettings(const PagerSettings &x) {
 static PagerSettings loadSettings() {
   PagerSettings x; Preferences p; p.begin("pgr-aprs", true);
   std::string err;
-  bool ok = settingsParse([&](const char *k, std::string &v) {
-    if (!p.isKey(k)) return settingsLaterDefault(k, v);              // saved by an older version: the default for settings added later, else the load fails
+  bool ok = settingsLoad([&](const char *k, std::string &v) {       // any field may be missing (settings_core.h)
+    if (!p.isKey(k)) return false;
     v = p.getString(k, "").c_str(); return true; }, x, err);
   if (ok) { settingsUpgradeMove(x, p.isKey("move200")); settingsUpgradePower(x, p.isKey("pwron")); }
   p.end();

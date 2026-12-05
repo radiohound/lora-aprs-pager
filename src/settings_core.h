@@ -240,3 +240,19 @@ inline std::string settingsToJson(const PagerSettings &s) {
            s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.msgSound, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.commentEvery, st.c_str(), s.statusMin, s.smartBeacon ? 1 : 0, s.beaconFormat, s.sendAltitude ? 1 : 0, s.sf, (double)s.bwKHz, s.freqMHz, s.gyroHeading ? 1 : 0, s.predictPos ? 1 : 0);
   return b;
 }
+
+// The text of field `k` of settings left at their defaults, as the page sends and the pager saves it (read out of settingsToJson).
+inline bool settingsDefaultText(const char *k, std::string &v) {
+  const std::string j = settingsToJson(PagerSettings()), find = std::string("\"") + k + "\":";
+  size_t i = j.find(find); if (i == std::string::npos) return false;
+  i += find.size(); v.clear();
+  if (j[i] == '"') { for (i++; i < j.size() && j[i] != '"'; i++) { if (j[i] == '\\' && i + 1 < j.size()) i++; v += j[i]; } return true; }
+  while (i < j.size() && j[i] != ',' && j[i] != '}') v += j[i++];
+  return true;
+}
+// Loading what the pager has saved. `saved(k, v)` gives a saved field. The pager's own menus save only what was changed, so ANY field may be
+// missing: one added since the settings were saved has its "later default", every other the ordinary default. (Before this, a pager that had
+// never had its settings saved as a whole, from the phone page, lost everything set on its menus at the next start, the call sign too.)
+inline bool settingsLoad(const SettingsGet &saved, PagerSettings &out, std::string &err) {
+  return settingsParse([&](const char *k, std::string &v) { return saved(k, v) || settingsLaterDefault(k, v) || settingsDefaultText(k, v); }, out, err);
+}
