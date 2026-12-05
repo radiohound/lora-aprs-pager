@@ -29,4 +29,5 @@ static void ballBegin() {
   for (int d = 0; d < BALL_DIRS; d++) { pinMode(PIN[d], INPUT_PULLUP); attachInterruptArg(PIN[d], ballIsr, (void *)(intptr_t)d, CHANGE); }
   pinMode(PIN_BALL_PRESS, INPUT_PULLUP);
 }
+static void ballStop() { for (uint8_t pin : {PIN_BALL_UP, PIN_BALL_DOWN, PIN_BALL_LEFT, PIN_BALL_RIGHT}) detachInterrupt(pin); }   // ballBegin starts them again
 static bool ballPressed() { return digitalRead(PIN_BALL_PRESS) == LOW; }

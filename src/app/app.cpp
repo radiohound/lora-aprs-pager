@@ -68,6 +68,10 @@ static void rxApply();
 #ifdef BOARD_TDECK
 #include "../menu.h"
 #endif
+#ifdef BOARD_TX_BY_HAND
+#include "../handtx.h"
+static HandTx handTx;
+#endif
 #include "textedit.h"
 #include "chargercfg.h"
 #include <sd_diskio.h>
@@ -704,7 +708,7 @@ static void drawHelp(lgfx::LovyanGFX &D) {
       "Trackball roll   move the map, or a list or menu",
       "Trackball press  select; map or list control",
       "Trackball hold   centre the map on me",
-      "Receive only: nothing is transmitted yet.",
+      "B  beacon now (nothing else is transmitted)",
       "Map tiles are only read from the SD card."};
 #else
     static const char *L[] = {
@@ -1153,9 +1157,9 @@ void setup() {
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   gpsSendWake();   // wake the GPS if a restart caught it in backup mode (harmless if it is awake)
   delay(300);
-#ifndef BOARD_RX_ONLY
+#ifndef BOARD_TDECK
   gpsHint();
-#endif                // listen only: nothing reaches the GPS, so waiting 4.5 s for it to answer would only hold up the start
+#endif                // T-Deck, GPS listen only: nothing reaches the GPS, so waiting 4.5 s for it to answer would only hold up the start
   keys.begin();
   radio = boardNewRadio();
   if (radioSetup()) radioOk = true;
@@ -1805,9 +1809,9 @@ static void gpsRead() {
 // moving (fixhold.h); the radio needs nothing from the processor meanwhile, and the display and card can use the bus. With the screen off it
 // is the library's plain blocking send, as before.
 static int radioSend(const unsigned char *f, size_t len) {
-#ifdef BOARD_RX_ONLY
-  (void)f; (void)len; return RADIOLIB_ERR_TX_TIMEOUT;   // the transmit calls are not even compiled in
-#else
+#ifdef BOARD_TX_BY_HAND
+  if (!handTx.open) { (void)f; (void)len; return RADIOLIB_ERR_TX_TIMEOUT; }   // nothing is sent that was not asked for by hand
+#endif
 #ifdef NO_TRANSMIT
   // TEST BUILD for a pager without a LoRa antenna (env:notx): nothing is ever sent. Every transmission in this firmware goes through here.
   (void)f; Serial.printf("NO TRANSMIT build: %u bytes not sent\n", (unsigned)len); return -1;
@@ -1836,15 +1840,14 @@ static int radioSend(const unsigned char *f, size_t len) {
   }
   myFix.txEnded(millis()); txGuardUntil = millis() + HF_TX_GUARD_MS;
   return st;
-#endif
 }
 
 // Put one frame on the air after listening first (channel activity detection, up to 3 tries with a random wait).
 // Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12, far less at a lower spreading factor.
 static int txFrame(const unsigned char *f, size_t len) {
   if (demoMode) return 1;                              // demo mode never transmits
-#ifdef BOARD_RX_ONLY
-  return 1;                                            // nothing sent
+#ifdef BOARD_TX_BY_HAND
+  if (!handTx.open) return 1;                          // nothing sent, and the radio goes on receiving
 #endif
   bool free = false;
   for (int tries = 0; tries < 3 && !free; tries++) {
@@ -1856,12 +1859,18 @@ static int txFrame(const unsigned char *f, size_t len) {
   // On battery the knob lines pick up transmitter noise and their pin-change interrupts can fire thousands of times a second, which trips the
   // interrupt watchdog (seen on this pager by the Meshtastic project). So the knob interrupts are off while we transmit.
   detachInterrupt(PIN_ROT_A); detachInterrupt(PIN_ROT_B);
+#ifdef BOARD_TDECK
+  ballStop();
+#endif
   // The antenna icon turns red while we are on the air. transmit() blocks, so it is drawn straight onto the panel just before (a few ms, far
   // quicker than a full redraw), on the map only and never with the screen off; the next redraw puts the normal icon back.
   if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, 65); dirty = true; }
   pstage(22); int st = radioSend(f, len); pstage(23);
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
+#ifdef BOARD_TDECK
+  ballBegin();
+#endif
   rxFlag = false;                                   // the TX-done interrupt shares the receive pin
   rxApply();
   pstage(24); M.noteTx(millis());
@@ -1882,9 +1891,8 @@ static int txEngineItem(const msg::TxItem &it) {
 // channel stays busy. Returns true if it went out. Blocks about 3 s at SF12, far less at a lower spreading factor.
 static bool sendBeacon(bool automatic = false) {
   pstage(19);
-#ifdef BOARD_RX_ONLY
-  if (!automatic) say("Receive only: nothing is sent");
-  return false;
+#ifdef BOARD_TX_BY_HAND
+  if (automatic) return false;                      // only "Beacon now"
 #endif
   if (demoMode) { say("Demo mode: nothing is sent"); return false; }
   if (!radioOk) { say("No radio"); return false; }
@@ -1906,6 +1914,9 @@ static bool sendBeacon(bool automatic = false) {
   if (!len) { say("Beacon too long"); return false; }
   say("Sending beacon..."); if (!ui.active() && screenState != 2) render();   // never draw while the screen is off: the panel is asleep and its bus was just woken from light sleep
   double sentLat = gps.fix.lat, sentLon = gps.fix.lon;          // newer reports may be read while it is being sent
+#ifdef BOARD_TX_BY_HAND
+  HandTx::Permit permit(handTx, true);              // for this beacon, until this function returns
+#endif
   int r = txFrame(f, len);
   blogBeacon('B', r);
   if (r == 1) { say("Channel busy: beacon skipped"); return false; }
@@ -1919,8 +1930,8 @@ static bool sendBeacon(bool automatic = false) {
 
 // The status report, a packet of its own, a little after a beacon (see beacontext.h). It needs no position. Quiet: no box on the screen.
 static void sendStatus() {
-#ifdef BOARD_RX_ONLY
-  statusPlan.cancel(); return;
+#ifdef BOARD_TX_BY_HAND
+  statusPlan.cancel(); return;                      // no status reports yet
 #endif
   if (demoMode || !radioOk || strcmp(S.call, "N0CALL") == 0) { statusPlan.cancel(); return; }
   unsigned char f[200];
@@ -2051,15 +2062,15 @@ static void openMainMenu() {
       else snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  USB was plugged in");
     } else { strcpy(mainMenu.info1, "Battery current: no reading from the gauge"); } }
 #endif
-#ifdef BOARD_RX_ONLY
-  mmAdd("Messages", MA_MESSAGES);                          // receive only: nothing that sends, and no phone setup yet
+#ifdef BOARD_TX_BY_HAND
+  mmAdd("Messages", MA_MESSAGES); mmAdd("Beacon now", MA_BEACON);      // no phone setup yet
 #else
   mmAdd("Messages", MA_MESSAGES); mmAdd("Phone setup", MA_SETUP); mmAdd("Beacon now", MA_BEACON);
 #endif
   if (!chase.followingMe()) { char t[32]; snprintf(t, sizeof t, "Following %s: follow me", chase.call); mmAdd(t, MA_FOLLOW_ME); }
   else if (nOrd && selCall[0]) { char t[32]; snprintf(t, sizeof t, "Follow %s", selCall); mmAdd(t, MA_FOLLOW_STATION); }     // the station selected in the list
   mmAdd(chase.keepScreen ? "Screen is kept on: turn off" : "Keep screen on...", chase.keepScreen ? MA_KEEP_OFF : MA_KEEP_ASK);
-#ifndef BOARD_RX_ONLY
+#ifndef BOARD_TX_BY_HAND
   mmAdd(autoBeacon ? "Auto-beacon is ON: turn off" : "Auto-beacon is OFF: turn on", MA_AUTO);
 #endif
   mmAdd("Settings...", MA_MAPOPTS);
@@ -2681,7 +2692,11 @@ void loop() {
 #endif
       else if (e == 0x80 + KEY_ENTER) { haptic.play(H_CLICK); startSetup(); drawSetup(); }
       else if (ch == 'p') sendScreenshot();
+#ifdef BOARD_TX_BY_HAND
+      else if (ch == 't') say("Auto beacon: not yet on the T-Deck");
+#else
       else if (ch == 't') { autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); haptic.play(H_CLICK); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); }
+#endif
       else if (ch == 'b') { if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); }
       else if (ch == 'c') centerOnGps();
       else if (ch == 'h') { haptic.play(H_CLICK); toggleHeadingUp(); }

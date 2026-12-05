@@ -4,10 +4,10 @@
 #include "../pins.h"
 
 #define BOARD_TDECK 1
-#define BOARD_RX_ONLY 1                 // stage 1: the application never transmits on this board (see radioSend in app.cpp)
+#define BOARD_TX_BY_HAND 1              // the application transmits only a beacon asked for by hand (../handtx.h; see radioSend in app.cpp)
 
 #undef PIN_GPS_TX
-#define PIN_GPS_TX (-1)                 // stage 1: listen only. The GPS serial port gets no transmit pin, so nothing the application writes reaches it
+#define PIN_GPS_TX (-1)                 // listen only. The GPS serial port gets no transmit pin, so nothing the application writes reaches it
 
 // The application's knob: its press is the trackball's press. There is no quadrature knob: with both lines on one pin its decoder never
 // counts a step, and the trackball is read separately (app.cpp, tdeckBall).

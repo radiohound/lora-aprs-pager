@@ -18,7 +18,7 @@ static void busPark(bool) {}
 static const float BOARD_TCXO_VOLTS = 1.6f;
 static SX1262 *boardNewRadio() { return new SX1262(new Module(PIN_LORA_CS, PIN_LORA_IRQ, PIN_LORA_RST, PIN_LORA_BUSY)); }
 static void boardRadioReset() { pinMode(PIN_LORA_RST, OUTPUT); digitalWrite(PIN_LORA_RST, LOW); delay(10); digitalWrite(PIN_LORA_RST, HIGH); delay(50); }
-static void boardRadioAfterBegin(SX1262 &radio) { radio.setRxBoostedGainMode(true); }
+static void boardRadioAfterBegin(SX1262 &radio) { radio.setCurrentLimit(140.0); radio.setRxBoostedGainMode(true); }   // 140 mA: the default limit is too low for full transmit power
 
 static bool boardPowerOn(XL9555 &) {
   pinMode(PIN_POWERON, OUTPUT); digitalWrite(PIN_POWERON, HIGH);
