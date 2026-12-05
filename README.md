@@ -29,102 +29,41 @@ placed over a demo map.*
 
 ## Timeline (versions)
 
-Newest first, one line for each addition, with the date it was built. All releases are testing releases; what has and has not been tried is said
-under [What it does](#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
+Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
+notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
 ### v0.1.0-alpha.4 (2026-12-04): the pager talks, and can be set up without a phone
 
-- 2026-12-04 The path chosen with the knob; "WIDE-1", which nobody repeats, is refused with a hint
-- 2026-12-04 "You've got packet!" in the same voice as the rest
-- 2026-12-04 **Settings menus on the pager**: Beacons, Beacon contents, Map, Screen and sound, GPS, power and clock
-- 2026-12-04 **My station on the pager**: call sign, comment, status text, symbol (picked by name or typed) and path, typed on the keyboard
-- 2026-12-04 **Speech plays in the background**: the map, GPS, radio and keys go on while it talks; a press of the wheel stops it
-- 2026-12-04 A longer pause after the sender's call sign, and a pause between its letters
-- 2026-12-04 Battery charger set to 704 mA (it ran at the chip's own 2048 mA limit)
-- 2026-12-04 Battery gauge told the battery is 1500 mAh (it forgets this when the battery is disconnected)
-- 2026-12-04 Battery voltage on the menu's first line
-- 2026-12-04 Speech starts about 1 to 2 seconds after it is asked for, while the rest is still being made
-- 2026-12-04 **Messages read aloud** (Text to Speech): PicoTTS American voice, call signs said in groups, emoticons by name
-- 2026-12-04 When the pager cannot do something, it says why in a few words
-- 2026-12-04 Message sound list names it **Text to Speech (read aloud)**
-- 2026-12-03 A memory card that is not FAT32 is named at start-up ("Card is exFAT: format it FAT32")
-- 2026-12-03 The crash record names the step that hung, with battery voltage and temperature
-- 2026-12-03 **Predicted position**: your marker a little ahead of the last fix while moving (off by default)
-- 2026-12-03 **Gyro-steadied heading**: smooth turns, and the arrow not pulled off while transmitting (off by default)
-- 2026-12-03 A record of GPS course and the direction shown, for checking drives
-- 2026-12-02 Fix: the beacon format and altitude settings were not saved
-- 2026-12-02 Fix: the Enter key on some keyboards; the frequency window's knob and Space
-- 2026-12-02 **Spreading factor SF5 to SF12, bandwidth 31.25 to 500 kHz, frequency 420 to 450 MHz**, with SF12 and SF7 presets
-- 2026-12-02 A yellow label on the map when the channel is not the standard one; time on the air shown for the channel in use
-- 2026-12-02 **Compressed beacons with course and speed**
-- 2026-12-02 **Altitude** in beacons
-- 2026-11-30 **Smart beaconing**: the interval follows your speed
-- 2026-11-30 **Turn beacons**
-- 2026-11-30 **Comment with every Nth beacon**
-- 2026-11-30 **Status text**, sent as its own packet
+- 2026-12-04 **Messages read aloud** (PicoTTS), in the background while the pager goes on working; spoken reasons when it cannot do something
+- 2026-12-04 **All settings on the pager**, including call sign, symbol and path
+- 2026-12-04 Battery gauge and charger set correctly; battery voltage in the menu
+- 2026-12-03 **Gyro-steadied heading** and **predicted position** (both off by default); better crash records; a message for a card that is not FAT32
+- 2026-12-02 **Radio channel**: SF5 to SF12, bandwidth and frequency
+- 2026-12-02 **Compressed beacons** with course, speed and altitude
+- 2026-11-30 **Smart beaconing** with turn beacons; comment every Nth beacon; status text
 
 ### v0.1.0-alpha.3 (2026-11-30): days of battery, maps for anyone, and ready for the road
 
-From about 1 day of battery to **about 4 to 5 days** with the screen off, still listening: 10.5 mA asleep and about 13 mA average (estimated),
-from about 65 mA before. Final figures from a Nordic PPK2 power analyser on one pager; the [power notes](docs/low-power.md) have the rest.
-
-- 2026-11-30 **[Web page that makes your map](https://radiohound.github.io/lora-aprs-pager/)** and puts it on the card (United States and Europe)
-- 2026-11-30 Heading-up map on by default
-- 2026-11-29 Large maps split into pieces for the card; up to 128 map files
-- 2026-11-29 Taking the pager apart, with photos; a driving video
-- 2026-11-29 **Doubtful GPS positions held back**: weak signals, impossible altitudes, jumps; a stuck receiver is restarted
-- 2026-11-29 Position chevron checked against the gyro after a stop
-- 2026-11-29 Your marker kept sensible through the GPS losses that transmitting causes; the map goes on drawing while sending
-- 2026-11-29 **Large new message box with a choice of sounds**; large readable notices at the bottom of the screen
-- 2026-11-29 A box, with a spoken phrase, that says why the pager cannot do something
-- 2026-11-29 **Speaker volume**, and the message sound chosen on the pager
-- 2026-11-29 **Low battery warnings** with sound, and a clean switch-off
-- 2026-11-29 Terrain Off for a faster map
-- 2026-11-28 **Public vector maps at every zoom** (6 to 17): roads, paths, water, place names, route numbers
-- 2026-11-28 **Close-up vector maps** at zooms 15 to 17, street and trail names, points of interest, map credits
-- 2026-11-28 **Shaded terrain** under the close-up map, contour lines where there is no terrain file
-- 2026-11-28 Position chevron pointing the way you go
-- 2026-11-28 Works without an SD card or maps: positions and a scale bar
-- 2026-11-28 **GPS screen**: sky map of the satellites, signal bars, fix, position, altitude, speed
-- 2026-11-28 Both screen-off power savings on by default (40 MHz, GPS power off), switchable under Troubleshooting
-- 2026-11-27 Haptic driver off between buzzes (0.47 mA)
-- 2026-11-26 **Heading-up map**; a larger GPS receive buffer
-- 2026-11-26 **GPS power switched off between searches** (about 7.6 mA less asleep)
-- 2026-11-26 Beacon "moved" distance 200 m; the pager's own buzz no longer wakes the GPS
-- 2026-11-25 **40 MHz processor** while the screen is off (about 12.5 mA less while the GPS searches)
-- 2026-11-25 Power measurement builds: sleep and speeds, current leaks, line by line
-- 2026-11-25 **Follow another station** on the map; keep the screen on
-- 2026-11-25 **Repeaters that hear you** listed; a message waits for a digipeater's repeat before acknowledging
-- 2026-11-25 Status icons down the side of the map: GPS, transmit, receive, messages
-- 2026-11-25 **Motion wake** for the GPS
-- 2026-11-25 Restart history kept in flash, shown in Help
-- 2026-11-25 Fixes: the radio stopping with the SD card off, missed GPS wake-ups, a radio check that could hang
-- 2026-11-24 GPS wakes more rarely while the pager is still; watchdog and power logs kept across restarts
-- 2026-11-24 Receive in bursts (off by default); battery charging icon; fixed restarts in sleep
+- 2026-11-30 **[Web page that makes your map](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
+- 2026-11-29 **Doubtful GPS positions held back**, and your marker kept sensible while transmitting
+- 2026-11-29 **New message box and sounds**, low battery warnings, speaker volume, larger notices
+- 2026-11-28 **Vector maps**: public maps at every zoom, close-up streets and trails with shaded terrain; works without an SD card
+- 2026-11-28 **Heading-up map** and a **GPS screen** with the satellites
+- 2026-11-27 **Battery life from about 1 day to about 4 to 5 days** with the screen off, still listening (10.5 mA asleep, about 13 mA average, estimated):
+  40 MHz processor, GPS power off between searches, current leaks removed; measured with a power analyser ([power notes](docs/low-power.md))
+- 2026-11-25 **Follow another station**, repeaters that hear you, status icons, motion wake for the GPS
+- 2026-11-25 Restart history and many reliability fixes
 
 ### v0.1.0-alpha.2 (2026-11-23): the first big power saving
 
-- 2026-11-23 **Light sleep with the screen off, still hearing every packet**: about 24 mA instead of about 65 mA
-- 2026-11-23 SD card and display panel powered down; the GPS sleeps and wakes for fixes
-- 2026-11-23 Help screen with a QR code for the map card guide
-- 2026-11-23 The GPS told the last position and time at start-up, for a quicker first fix
-- 2026-11-23 Fix: transmitter noise on the knob could reset the pager on battery
+- 2026-11-23 **Light sleep with the screen off, still hearing every packet** (about 24 mA instead of about 65 mA); a Help screen
 
-### v0.1.0-alpha.1 (2026-11-23): first release, a complete tracker, station map and messenger
+### v0.1.0-alpha.1 (2026-11-23): first release, written from scratch for the pager
 
-Written from scratch for the pager: everything on its own screen, rotary knob and keyboard.
-
-- 2026-11-23 **Offline map** from your own SD card (the T-Deck LoRa APRS layout), knob pan and zoom, GPS position, centre on me
-- 2026-11-23 **Heard stations** with their APRS symbols and overlay letters; crowded icons fanned out
-- 2026-11-23 Plain and compressed positions, objects, and **Mic-E** with position ambiguity
-- 2026-11-23 Four views; a full list with age, packets, path, digipeater, RSSI and SNR, distance and bearing, comment and raw packet
-- 2026-11-23 **Beacon** with your symbol and comment, listening first; automatic by movement and time
-- 2026-11-23 **Messaging**: conversations, unread badges, **acknowledgements and retries**, quick replies on the knob, delete with undo
-- 2026-11-23 **Emoticons drawn as pictures**, typed with Alt and Shift
-- 2026-11-23 **Setup from a phone** through the pager's own WiFi hotspot, QR codes, symbol picker
-- 2026-11-23 Date and time from GPS, battery shape, screen dimming with no lock screen, power off from the menu
-- 2026-11-23 Battery current in the menu, processor slowed when idle, haptic feedback
-- 2026-11-23 Screenshots over USB, demo mode with simulated stations, computer tests
+- 2026-11-23 **Offline map** from your own SD card, and **heard stations** with their symbols, four views and full packet details (Mic-E too)
+- 2026-11-23 **Beacon** with listen-before-talk
+- 2026-11-23 **Messaging** with acknowledgements and retries, quick replies and emoticon pictures
+- 2026-11-23 **Setup from a phone**, GPS clock, screen dimming with no lock screen, haptics
 
 ## What it does
 
