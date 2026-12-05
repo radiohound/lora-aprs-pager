@@ -35,6 +35,7 @@ under [What it does](#what-it-does). Downloads and full notes are on the [Releas
 ### v0.1.0-alpha.4 (2026-12-04): the pager talks, and can be set up without a phone
 
 - 2026-12-04 The path chosen with the knob; "WIDE-1", which nobody repeats, is refused with a hint
+- 2026-12-04 "You've got packet!" in the same voice as the rest
 - 2026-12-04 **Settings menus on the pager**: Beacons, Beacon contents, Map, Screen and sound, GPS, power and clock
 - 2026-12-04 **My station on the pager**: call sign, comment, status text, symbol (picked by name or typed) and path, typed on the keyboard
 - 2026-12-04 **Speech plays in the background**: the map, GPS, radio and keys go on while it talks; a press of the wheel stops it
@@ -228,7 +229,7 @@ Written from scratch for the pager: everything on its own screen, rotary knob an
 - **A new message is hard to miss (new; tried on one pager with a real message).** A large box shows who it is from and what it says, for 30 seconds or
   until a key (M opens the messages), and a sound is played once for each new message, also with the screen off. Choose on
   the phone setup page, or on the pager (Menu, **Settings**, **Screen and sound**, **Mail**): **robot chirps** (the default, made for this project), **Text to Speech (read aloud)**, **"You've got packet!"** (a recording of a synthetic
-  voice, made with espeak-ng), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
+  voice, made with PicoTTS), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
 - **It says when it cannot (new).** Asked by hand for something it cannot do (Power off with USB plugged in, a beacon with no GPS fix or no call
   sign), it shows a box that says why and what to do and buzzes; with the message sound **Text to Speech (read aloud)** it also says in a few
   words why ("USB is plugged in.", "No GPS fix.", "No call sign.").
@@ -609,7 +610,7 @@ Libraries: LovyanGFX (display), RadioLib (radio), SensorLib (motion sensor; the 
 comes with it), and the Arduino-ESP32 core; see each project for its licence. Pin numbers, the board's start-up order, and the charger current
 and battery capacity were checked against LilyGO's LilyGoLib (MIT). The sound chip's register values (`src/app/speaker.h`) follow `es8311.c` in
 LilyGoLib, from Espressif's esp_codec_dev (Apache-2.0, (c) 2023 Espressif Systems). The recorded phrase "You've got packet!"
-(`src/voice_packet.pcm`) was generated with the espeak-ng speech synthesiser. The map tiles belong to whoever made them: credit them where
+(`src/voice_packet.pcm`) was made with PicoTTS, with the pause before its last word shortened by hand. The map tiles belong to whoever made them: credit them where
 they are shown.
 
 ## Prior art (searched 2026-11-22)

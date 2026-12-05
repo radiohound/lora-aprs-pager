@@ -1,5 +1,5 @@
 // The sounds for a received message, made as 16 kHz 16 bit samples. The robot chirps, the sonar ping and the pager beeps are made here; the
-// voice ("You've got packet!") is a recording built into the firmware (src/voice_packet.pcm, spoken by the speech synthesiser espeak-ng).
+// voice ("You've got packet!") is a recording built into the firmware (src/voice_packet.pcm, made with PicoTTS, the pause before "packet" shortened by hand).
 // Plain C++, tested in test/host/test_msgsounds.cpp; tools/make_sound_samples.cpp writes them as .wav files to listen to on a computer.
 #pragma once
 #include <math.h>
