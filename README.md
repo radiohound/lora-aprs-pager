@@ -35,6 +35,10 @@ placed over a demo map.*
 Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
 notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.7 (2026-12-04): speech after sleeping
+
+- 2026-12-04 Fix: after sleeping with the 40 MHz setting on, the pager's memory stayed slow until a restart, and speech came out broken
+
 ### v0.1.0-alpha.6 (2026-12-04): a fix for pagers set up on the pager itself
 
 - 2026-12-04 Fix: settings changed only on the pager's menus, the call sign too, were lost at the next restart if the settings had never been saved
@@ -456,9 +460,9 @@ press RST alone to start the new firmware.
 **Flashing a release file instead of building** (see the Releases page). Put the pager in download mode first, then, with `esptool` installed:
 
     # first install (or to start clean): the complete image. This ERASES the saved settings (call sign and so on)
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.6-tlora-pager-sx1262.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.7-tlora-pager-sx1262.bin
     # update an already installed pager and keep its settings: only the application
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.6-tlora-pager-sx1262-app-only.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.7-tlora-pager-sx1262-app-only.bin
 
 First start: press Enter, join the pager's hotspot from your phone (scan the QR code), open `http://192.168.4.1` and save your call sign.
 Until then the pager listens and shows the map but will not transmit.
