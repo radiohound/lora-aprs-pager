@@ -52,8 +52,9 @@ int main() {
   { M m = good(); m["smart"] = "0"; m["hgyro"] = "0"; m["ppos"] = "0"; PagerSettings u; std::string e; expect(parse(m, u, e) && !u.smartBeacon && !u.gyroHeading && !u.predictPos, "a saved choice of off stays off"); }
   { PagerSettings d; expect(d.smartBeacon, "smart beaconing is on by default"); std::string v; expect(settingsLaterDefault("smart", v) && v == "1", "and on for older saved settings");
     M m = good(); m["smart"] = "1"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.smartBeacon && settingsToJson(u).find("\"smart\":1,") != std::string::npos, "smart beaconing parsed and carried"); m["smart"] = "2"; expect(!parse(m, u, e), "2 refused"); }
-  { PagerSettings d; expect(d.beaconFormat == 0 && !d.sendAltitude, "beacons are plain text, without altitude, by default"); std::string a, b; expect(settingsLaterDefault("bfmt", a) && a == "0" && settingsLaterDefault("balt", b) && b == "0", "and for older saved settings");
+  { PagerSettings d; expect(d.beaconFormat == 1 && d.sendAltitude, "beacons are compressed, with the altitude, by default"); std::string a, b; expect(settingsLaterDefault("bfmt", a) && a == "1" && settingsLaterDefault("balt", b) && b == "1", "and for older saved settings");
     M m = good(); m["bfmt"] = "1"; m["balt"] = "1"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.beaconFormat == 1 && u.sendAltitude && settingsToJson(u).find("\"bfmt\":1,\"balt\":1,") != std::string::npos, "compressed beacon with altitude parsed and carried");
+    { M q = good(); q["bfmt"] = "0"; q["balt"] = "0"; PagerSettings o; expect(parse(q, o, e) && o.beaconFormat == 0 && !o.sendAltitude, "a saved plain, no altitude, stays"); }
     for (const char *bad : {"2", "-1", "", "x"}) { M q = good(); q["bfmt"] = bad; expect(!parse(q, u, e), "other formats refused"); }
     for (const char *bad : {"2", "-1", "", "x"}) { M q = good(); q["balt"] = bad; expect(!parse(q, u, e), "other altitude values refused"); } }
   { PagerSettings d; expect(d.sf == 12, "SF12 by default"); std::string v; expect(settingsLaterDefault("sf", v) && v == "12", "and for older saved settings");

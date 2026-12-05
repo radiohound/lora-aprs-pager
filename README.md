@@ -181,7 +181,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
-- **Compressed beacons with course and speed, and altitude (new; off by default; tried briefly on the air; in release v0.1.0-alpha.4 and later).** On
+- **Compressed beacons with course and speed, and altitude (new; on by default from the release after v0.1.0-alpha.4, off in it; sent over days of testing).** On
   the phone setup page, **Position format**: **Plain text** (what it has always sent) or **Compressed, with course and speed**. The compressed form of the
   position is 13 characters instead of 19 (a typical beacon is 53 bytes instead of 59), and other stations and aprs.fi can see **which way you are
   going and how fast**. The course and speed are sent while a recent reading says the pager moves at 3 km/h or more; otherwise only the position.

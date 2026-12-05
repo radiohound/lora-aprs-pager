@@ -56,7 +56,7 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <div class="row"><div><label for="moving">While moving (s)</label><input type="number" id="moving" min="30" max="3600"></div>
 <div><label for="stationary">Standing still (min)</label><input type="number" id="stationary" min="1" max="120"></div></div>
 <small>While moving it beacons after the pager has moved the distance above and at least the moving time has passed. Standing still, it beacons at the long interval.</small>
-<label for="bfmt">Position format</label><select id="bfmt"><option value="0">Plain text (the usual)</option><option value="1">Compressed, with course and speed</option></select>
+<label for="bfmt">Position format</label><select id="bfmt"><option value="1">Compressed, with course and speed (the usual)</option><option value="0">Plain text</option></select>
 <small>Compressed is shorter, and others can see which way you are going and how fast. The altitude below is optional.</small>
 <div class="chk"><input type="checkbox" id="balt"><label for="balt">Send the altitude</label></div>
 <div class="chk"><input type="checkbox" id="smart"><label for="smart">Smart beaconing</label></div><small>The While moving time above is then used at 90 km/h (56 mph) and faster. Slower, it is longer in proportion, up to 3 times: with 60 seconds, 90 s at 60 km/h and 180 s at 30 km/h or less. An extra beacon goes out just after a turn, at least 45 seconds after the last one. With the screen off the GPS sleeps between fixes, so turns are mostly not noticed.</small>

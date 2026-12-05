@@ -17,8 +17,8 @@ struct PagerSettings {
   int commentEvery = 1;             // the comment goes with the first beacon and then every this many
   char status[63] = "";             // a status report, sent as its own packet after a beacon; empty = none
   int statusMin = 60;               // at least this many minutes between status reports
-  int beaconFormat = 0;             // 0 = the position as plain text, 1 = compressed with course and speed (aprs.h)
-  bool sendAltitude = false;        // the altitude goes in the beacon ("/A=" in feet)
+  int beaconFormat = 1;             // 0 = the position as plain text, 1 = compressed with course and speed (aprs.h)
+  bool sendAltitude = true;         // the altitude goes in the beacon ("/A=" in feet)
   bool smartBeacon = true;          // smart beaconing: the moving interval follows the speed, and turns are beaconed (beacon.h, turnbeacon.h)
   int txDbm = 20;
   int movingSec = 60;              // beacon at most this often while moving
@@ -127,7 +127,7 @@ inline bool settingsValidSymbol(char table, char code) {
 // field is missing the whole load fails and the pager silently falls back to factory settings (the call sign would be lost).
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"vol", "4"}, {"comev", "1"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "0"}, {"balt", "0"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"vol", "4"}, {"comev", "1"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "1"}, {"balt", "1"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }
