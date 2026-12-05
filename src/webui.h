@@ -68,7 +68,7 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <small>Any key or knob turn brings the screen back at once, exactly as it was. There is no lock screen. A new message also wakes it.</small>
 <div class="chk"><input type="checkbox" id="baticon"><label for="baticon">Battery shape in the top right corner</label></div>
 <div class="chk"><input type="checkbox" id="haptic"><label for="haptic">Haptic feedback</label></div>
-<label for="msgsnd">Sound for a received message</label><select id="msgsnd"><option value="1">Robot chirps</option><option value="2">"You've got packet!"</option><option value="3">Sonar ping</option><option value="4">Classic pager</option><option value="5">Text to Speech (read aloud)</option><option value="0">Off</option></select><small>"Text to Speech (read aloud)" also says in a few words why the pager cannot do something.</small>
+<label for="msgsnd">Sound for a received message</label><select id="msgsnd"><option value="1">Robot chirps</option><option value="5">Text to Speech (read aloud)</option><option value="2">"You've got packet!"</option><option value="3">Sonar ping</option><option value="4">Classic pager</option><option value="0">Off</option></select><small>"Text to Speech (read aloud)" also says in a few words why the pager cannot do something.</small>
 <small>When you save a different one, the pager plays it.</small>
 <div class="chk"><input type="checkbox" id="batsnd"><label for="batsnd">Sound when the battery gets low</label></div>
 <label for="bright">Screen brightness</label><input type="range" id="bright" min="10" max="255">

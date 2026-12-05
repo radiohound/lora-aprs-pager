@@ -2095,7 +2095,7 @@ static void groupPress(int row) {
   Preferences p;
   if (o.kind == MO_HEADING) toggleHeadingUp();
   else if (o.kind == MO_VOLUME) { S.volume = S.volume >= VOLUME_MOST ? 1 : S.volume + 1; p.begin("pgr-aprs", false); p.putString("vol", String(S.volume)); p.end(); msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT; }   // each step is heard
-  else if (o.kind == MO_MSGSOUND) { S.msgSound = (S.msgSound + 1) % MSND_COUNT; p.begin("pgr-aprs", false); p.putString("msgsnd", String(S.msgSound)); p.end(); msgSoundDue = S.msgSound; }
+  else if (o.kind == MO_MSGSOUND) { S.msgSound = msgSoundNext(S.msgSound); p.begin("pgr-aprs", false); p.putString("msgsnd", String(S.msgSound)); p.end(); msgSoundDue = S.msgSound; }
   else if (o.kind == MO_BRIGHT) { S.brightness = BRIGHT_LEVEL[(brightStep(S.brightness) + 1) % BRIGHT_STEPS]; p.begin("pgr-aprs", false); p.putString("bright", String(S.brightness)); p.end(); tft.setBrightness(S.brightness); }
   else {
     std::string v = menuOptNext(S, o);
