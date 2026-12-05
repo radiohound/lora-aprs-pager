@@ -624,6 +624,8 @@ These pictures are **not** covered by this project's own licence:
 to it are in [`lib/picotts`](lib/picotts) (from https://github.com/DiUS/esp-picotts, whose ESP32 resource loading is Apache 2.0, (c) 2024 DiUS
 Computing). The voice data files carry no notice of their own and are distributed as part of that engine.
 
+**T-Deck keyboard firmware:** `src/tdeck_keyboard` is based on LilyGO's keyboard example, MIT licence ([notice](docs/LilyGO-keyboard-LICENSE.txt)).
+
 **Fonts:** the smoothed letters on the T-Deck's message screens are DejaVu Sans ([licence](docs/DejaVu-LICENSE.txt)), made into
 `src/smoothfonts_data.h` by `tools/make_smooth_fonts.py`.
 
