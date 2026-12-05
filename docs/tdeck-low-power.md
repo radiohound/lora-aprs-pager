@@ -17,11 +17,34 @@ analyser on the battery connector at 3.95 V, on 2026-12-05. The pager has [its o
 | Full brightness | about 100 to 106 mA | about 16 |
 | Dimmed | about 75 mA | about 23 |
 
-Before this work the T-Deck drew about **53 mA** with the screen off, even with the GPS asleep.
-
 The averages had the GPS awake about a quarter of the time (a window seat, indoors); under open sky its searches should be shorter and the
 average lower. Hours use 85 % of the rated capacity and do not count transmissions or screen use. **The battery has not been run down** to
 check them.
+
+## Before and after
+
+Screen off, asleep (GPS asleep too), each step added to the ones above it:
+
+| | Current | Saved by this step |
+|---|---|---|
+| **Before:** only the screen off | **53 mA** | |
+| Processor at 40 MHz | about 45 mA | 7.5 mA |
+| Light sleep between events | 32.5 mA | about 12 mA |
+| Our keyboard firmware | **19.5 mA** | 13 mA |
+
+With the GPS wake-ups averaged in, the screen-off figure went from about **54 mA to about 25 mA**: from roughly **31 hours to 69 hours** on
+2000 mAh (calculated).
+
+## Where the 19.5 mA goes now
+
+| Part | About | How known |
+|---|---|---|
+| Main processor in light sleep, the screen's logic, the sleeping GPS and touch controller | 10.7 mA | measured, with the switched supply off |
+| Radio listening | 5.5 mA | measured, radio on against radio asleep |
+| Keyboard processor asleep, SD card (about 1 mA), microphone converter, trackball sensors, and the twice-a-second wake-ups' share | about 3 mA | what is left; not measured apart |
+
+On top of that: **GPS awake**, about 22 mA more while it searches (it wakes the main processor as well: 19.5 becomes about 42); **screen
+dimmed**, about 55 mA more; **screen full**, about 80 to 85 mA more. Transmissions were not measured.
 
 ## How to get the most from it (nothing to set up)
 
@@ -42,7 +65,7 @@ check them.
 | **Our keyboard firmware** (optional, see below) | 13 mA asleep, 11 mA while the GPS is awake |
 | **Screen panel and touch controller asleep** | the touch controller alone: 1.5 mA |
 
-## Where the current goes
+## The two supplies, and what was found with LilyGO's keyboard firmware
 
 The T-Deck has two supplies. One is **switched** by the main processor and feeds the radio, the keyboard's own processor, the SD card, the
 microphone converter and the trackball sensors. The other is **always on**: the main processor, the screen's logic, the touch controller and
