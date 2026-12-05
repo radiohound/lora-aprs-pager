@@ -21,10 +21,13 @@ static const char SPEECH_GAP_MARK = '\x1f';
 static const int SPEECH_LETTER_GAP_MS = 100;
 // After who a message is from, before its text: a second mark, a longer pause.
 static const char SPEECH_PAUSE_MARK = '\x1e';
-#ifdef BOARD_TDECK
-static const int SPEECH_SENDER_PAUSE_MS = 1200;          // the T-Deck: a longer one was asked for
-#else
 static const int SPEECH_SENDER_PAUSE_MS = 700;
+// PicoTTS lengthens its own end-of-sentence pause very little for that mark (0 and 2000 ms came out 0.1 s apart). On the T-Deck, where a
+// longer pause was asked for, the two parts are therefore spoken one after the other with this much real silence put between them.
+#ifdef BOARD_TDECK
+static const bool SPEECH_REAL_SILENCE = true;
+#else
+static const bool SPEECH_REAL_SILENCE = false;
 #endif
 static const int SPEECH_SPEED = 100;                    // PicoTTS speed, percent of its normal (the pager and tools use it)
 // Limits. A received message is a stranger's text: digits and symbols take far longer to say than to write, and the pager can do nothing
@@ -147,6 +150,12 @@ inline std::string speakMarked(const char *text, int letterGapMs = SPEECH_LETTER
     else t += (*p == '<' || *p == '>') ? ' ' : *p;
   }
   return "<speed level=\"" + std::to_string(SPEECH_SPEED) + "\">" + t + "</speed>";
+}
+// Cuts a text at the pause after the sender. false (and head = the whole text, tail empty) if there is no mark with something after it.
+inline bool speechSplit(const char *text, std::string &head, std::string &tail) {
+  const char *m = text ? strchr(text, SPEECH_PAUSE_MARK) : nullptr;
+  if (!m || !m[1]) { head = text ? text : ""; tail.clear(); return false; }
+  head.assign(text, m - text); tail = m + 1; return true;
 }
 // While speech is played as it is being made, its highest sample is not known yet, so a fixed gain is used: PicoTTS peaks at up to about
 // SPEECH_ENGINE_PEAK. Anything higher is held at the peak.

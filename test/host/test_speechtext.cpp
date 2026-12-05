@@ -40,6 +40,10 @@ int main() {
   { std::string m = speakMarked(speakMessage("N0A", "hi").c_str(), 0, 700); expect(m == "<speed level=\"100\">Message from N 0, A. <break time=\"700ms\"/> hi</speed>", "a pause after the sender");
     expect(speakMarked(speakMessage("N0A", "").c_str(), 0, 700).find("<break") == std::string::npos, "none when there is no text");
     expect(speakText("a\x1e""b") == "a b", "a message cannot carry that mark either"); }
+  { std::string h, t; expect(speechSplit(speakMessage("N0A", "hi").c_str(), h, t) && h.find("Message from") == 0 && h.back() == '.' && t == " hi", "cut at the pause after the sender");
+    expect(!speechSplit(speakMessage("N0A", "").c_str(), h, t) && t.empty() && !h.empty(), "no text: not cut");
+    expect(!speechSplit("plain words", h, t) && h == "plain words", "no mark: not cut");
+    expect(!speechSplit(nullptr, h, t) && h.empty(), "nothing in, nothing out"); }
   // the fixed gain used while playing as it is made
   { int16_t in[5] = {0, 23000, -11500, 32767, -32768}, o[5]; speechScale(in, 5, 12000, o);
     expect(o[0] == 0 && o[1] == 16800 && o[2] == -8400, "the engine's usual peak is played at the speech peak"); expect(o[3] == 16800 && o[4] == -16800, "anything higher is held there"); }

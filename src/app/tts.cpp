@@ -42,13 +42,13 @@ bool start() {
 }
 
 std::vector<int16_t> raw;                 // room for the longest speech, so it never moves while it is being played
-std::string say; uint32_t startedAt = 0; bool running = false, result = false;
+std::string say, sayAfter; int silenceMs = 0; uint32_t startedAt = 0; bool running = false, result = false;
 std::atomic<size_t> made{0}; std::atomic<bool> done{true}, stopAsked{false};
 
 // Feeds the text in and takes the sound out, until the text is spoken, the sound is as long as allowed, a stop is asked for, or too much
 // time has passed.
-bool synthesize() {
-  const char *p = say.c_str(); int left = (int)say.size() + 1; bool cut = false;
+bool synthesize(const std::string &words) {
+  const char *p = words.c_str(); int left = (int)words.size() + 1; bool cut = false;
   while (left > 0 && !cut) {
     pico_Int16 put = 0; if (pico_putTextUtf8(engine, (const pico_Char *)p, (pico_Int16)left, &put) != PICO_OK) return false;
     p += put; left -= put;
@@ -65,9 +65,17 @@ bool synthesize() {
   if (cut) pico_resetEngine(engine, PICO_RESET_SOFT);              // what was left unsaid is thrown away
   return true;
 }
+// What comes before the pause, the silence, and what comes after it (nothing after: just the first).
+bool synthesizeAll() {
+  if (!synthesize(say)) return false;
+  if (sayAfter.empty() || stopAsked.load()) return true;
+  size_t n = (size_t)silenceMs * (SPEECH_RATE_HZ / 1000), room = SPEECH_MAX_SAMPLES - raw.size(); if (n > room) n = room;
+  if (n) { raw.insert(raw.end(), n, 0); made.store(raw.size(), std::memory_order_release); }
+  return raw.size() >= SPEECH_MAX_SAMPLES || synthesize(sayAfter);
+}
 void work(void *) {
   if (!started && !startFailed) { started = start(); startFailed = !started; }
-  if (started) { result = synthesize(); if (!result) pico_resetEngine(engine, PICO_RESET_SOFT); }
+  if (started) { result = synthesizeAll(); if (!result) pico_resetEngine(engine, PICO_RESET_SOFT); }
   ttsLastMs = millis() - startedAt;
   done.store(true, std::memory_order_release);
   vTaskDelete(nullptr);
@@ -81,7 +89,10 @@ bool ttsStart(const char *text) {
     if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < SPEECH_MAX_SAMPLES * 2 || heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < SPEECH_MAX_SAMPLES * 4 + (started ? 0 : 2700000)) { ttsFails++; return false; }
     raw.reserve(SPEECH_MAX_SAMPLES);
   }
-  raw.clear(); say = speakMarked(text, ttsLetterGap, ttsSenderPause); startedAt = millis(); result = false; made.store(0); stopAsked.store(false); done.store(false);
+  std::string head, tail; sayAfter.clear(); silenceMs = ttsSenderPause;
+  if (SPEECH_REAL_SILENCE && silenceMs > 0 && speechSplit(text, head, tail)) { say = speakMarked(head.c_str(), ttsLetterGap, 0); sayAfter = speakMarked(tail.c_str(), ttsLetterGap, 0); }
+  else say = speakMarked(text, ttsLetterGap, ttsSenderPause);
+  raw.clear(); startedAt = millis(); result = false; made.store(0); stopAsked.store(false); done.store(false);
   if (xTaskCreatePinnedToCore(work, "tts", 16 * 1024, nullptr, 1, nullptr, 0) != pdPASS) { done.store(true); ttsFails++; return false; }
   running = true; return true;
 }
