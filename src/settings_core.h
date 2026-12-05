@@ -29,7 +29,7 @@ struct PagerSettings {
   int msgSound = 1;                // the sound for a received message (msgsounds.h): 0 off, 1 robot chirps, 2 voice, 3 sonar, 4 pager, 5 read aloud
   int volume = 4;                  // speaker volume 1 to 5 (levels.h)
   bool batSound = true;            // the speaker sounds when the battery gets low (off: vibration and the message only)
-  bool startSound = true;          // the T-Deck plays a "ta-da" when it has started
+  bool startSound = true;          // the T-Deck plays a sound (HELLO in Morse) when it has started
   int brightness = 160;
   int utcOffset = -8;              // hours from UTC for the clock on the screen (Pacific standard time)
   bool usDst = true;               // add one hour in US daylight saving time

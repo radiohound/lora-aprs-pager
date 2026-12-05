@@ -21,7 +21,7 @@ static const int SOUND_REFUSAL = 100;       // in msgSoundDue: the spoken refusa
 extern const uint8_t voiceStart[] asm("_binary_src_voice_packet_pcm_start");
 extern const uint8_t voiceEnd[] asm("_binary_src_voice_packet_pcm_end");
 #ifdef BOARD_TDECK
-extern const uint8_t startupStart[] asm("_binary_src_boards_tdeck_startup_pcm_start");     // the start-up "ta-da" (tools/make_startup_sound.py)
+extern const uint8_t startupStart[] asm("_binary_src_boards_tdeck_startup_pcm_start");     // the start-up sound: HELLO in Morse (tools/make_startup_sound.py)
 extern const uint8_t startupEnd[] asm("_binary_src_boards_tdeck_startup_pcm_end");
 extern const uint8_t splashStart[] asm("_binary_src_boards_tdeck_splash_png_start");       // the start-up picture (tools/make_splash.py)
 extern const uint8_t splashEnd[] asm("_binary_src_boards_tdeck_splash_png_end");
@@ -1308,7 +1308,7 @@ void setup() {
   if (noMaps && !haveVector && !rstIsCrash((int)esp_reset_reason())) say(noCard ? "No SD card: positions only, no maps" : "No maps on the card: positions only");
   if (noCard && cardWhy != CARD_NO_ANSWER) { say(cardFormatMessage(cardWhy)); noticeUntil = millis() + 20000; }     // a card is there: say what is wrong, long enough to read
 #ifdef BOARD_TDECK
-  // "ta-da" over the start-up picture, which stays until the sound has finished. Not after a crash or a restart of its own (a fault in a
+  // The start-up sound over the start-up picture, which stays until the sound has finished. Not after a crash or a restart of its own (a fault in a
   // pocket should not announce itself), and with the sound switched off the map comes straight away.
   { const int why = (int)esp_reset_reason();
     if (S.startSound && why != (int)ESP_RST_SW && !rstIsCrash(why)) {

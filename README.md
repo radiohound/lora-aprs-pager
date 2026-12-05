@@ -437,7 +437,7 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   trackball and the other keys do nothing. That first press only unlocks. Another key, or a trackball press, gets a two-note "DUH duh" with the
   screen left as it is, and the third time the T-Deck says "Press space to unlock" (rolling the ball is silent). A new message still lights the screen, and it stays locked.
   With the screen set never to go off, it locks only from the menu.
-- A start-up picture with the version, held while a short, quiet **"ta-da"** plays, at the speaker volume (Menu, Settings, Screen and sound, **Start-up sound** turns it off).
+- A start-up picture with the version, held while a quiet **"HELLO" in Morse** plays (sound only, nothing is transmitted),, at the speaker volume (Menu, Settings, Screen and sound, **Start-up sound** turns it off).
   It stays silent after a crash or a restart of its own.
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
