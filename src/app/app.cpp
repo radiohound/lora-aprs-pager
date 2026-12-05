@@ -2252,7 +2252,13 @@ static void lightSleepOnce() {
   Serial.flush();
   if (!plogSleepOpen) plog('s', pinBits());                                                  // one entry per stretch of sleeping; plain one-second timer wakes are only counted
   pstage(2); plogRtc.pins = pinBits();
+  // Never go to sleep at 40 MHz: after light sleep entered at that speed, the flash and PSRAM stayed at about a third of their speed until the
+  // next restart (measured: reading 8 MB of PSRAM took 1104 ms instead of 315; speech came out broken). The processor itself was not affected.
+  // So the speed is 80 MHz for the sleep itself, and goes back down afterwards.
+  const bool slowClock = getCpuFrequencyMhz() < 80;
+  if (slowClock) cpuSet(80);
   esp_light_sleep_start();
+  if (slowClock) cpuSet(40);
   pstage(3); plogRtc.beats++;
   lightSlept = true;
   { int cause = (int)esp_sleep_get_wakeup_cause(), pb = pinBits();
