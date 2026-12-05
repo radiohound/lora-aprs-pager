@@ -23,6 +23,11 @@ extern const uint8_t voiceEnd[] asm("_binary_src_voice_packet_pcm_end");
 #ifdef BOARD_TDECK
 extern const uint8_t startupStart[] asm("_binary_src_boards_tdeck_startup_pcm_start");     // the start-up "ta-da" (tools/make_startup_sound.py)
 extern const uint8_t startupEnd[] asm("_binary_src_boards_tdeck_startup_pcm_end");
+extern const uint8_t splashStart[] asm("_binary_src_boards_tdeck_splash_png_start");       // the start-up picture (tools/make_splash.py)
+extern const uint8_t splashEnd[] asm("_binary_src_boards_tdeck_splash_png_end");
+#ifndef FW_VERSION
+#define FW_VERSION ""
+#endif
 #endif
 static void loraLabel(char *t, size_t n);
 static int radioSf = 12; static float radioBw = 125.0f; static double radioFreq = 433.775;   // the channel the radio is set to now (the settings give it; loraparams.h)
@@ -1239,7 +1244,11 @@ void setup() {
   tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
 #ifdef BOARD_TDECK
-  tft.setTextSize(3); tft.setCursor(88, 108); tft.print("Starting"); tft.setTextSize(1);   // reading the card takes a moment: not a black screen
+  // the start-up picture, with the version under it: reading the card takes a moment
+  tft.drawPng(splashStart, (uint32_t)(splashEnd - splashStart), 0, 0);
+  tft.setFont(smooth11()); tft.setTextColor(tft.color565(120, 140, 165), tft.color565(6, 14, 28));
+  tft.setCursor((SCREEN_W - (int)tft.textWidth(FW_VERSION)) / 2, 222); tft.print(FW_VERSION);
+  tft.setFont(&lgfx::fonts::Font0); tft.setTextColor(TFT_GREEN, TFT_BLACK);
 #endif
   if (xpOk) { haptic.begin(xp); haptic.enabled = S.haptic; }
   fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr;
