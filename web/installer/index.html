@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install the LoRa APRS firmware on a T-LoRa Pager</title>
-<meta name="description" content="Install LoRa APRS tracker, map and messenger firmware on the LilyGO T-LoRa Pager (433 MHz) from your browser.">
+<title>Install the LoRa APRS firmware: T-LoRa Pager or T-Deck Plus</title>
+<meta name="description" content="Install LoRa APRS tracker, map and messenger firmware on the LilyGO T-LoRa Pager or T-Deck Plus (433 MHz) from your browser.">
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -56,16 +56,35 @@
   .shots figcaption { font-size: 13px; color: var(--soft); margin-top: 6px; }
   details { border-top: 1px solid var(--line); padding: 10px 0; } details:first-of-type { border-top: 0; }
   summary { cursor: pointer; font-weight: 600; }
+  .devices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 6px; }
+  .device { display: block; cursor: pointer; border: 2px solid var(--line); border-radius: 14px; padding: 16px; text-align: center; }
+  .device:hover { border-color: var(--accent); }
+  .device input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .device:focus-within { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .device .pic { height: 150px; display: grid; place-items: center; }
+  .device .pic img { max-height: 150px; max-width: 100%; border-radius: 10px; }
+  .device .pic svg { height: 150px; max-width: 100%; }
+  .device b { display: block; font-size: 18px; margin-top: 8px; }
+  .device span.hint { color: var(--soft); font-size: 14.5px; }
+  body[data-device="pager"] .device.pager, body[data-device="tdeck"] .device.tdeck { border-color: var(--accent); background: var(--code); }
+  .only-pager, .only-tdeck, .chosen { display: none !important; }
+  body[data-device="pager"] .only-pager, body[data-device="tdeck"] .only-tdeck { display: revert !important; }
+  body[data-device="pager"] .chosen, body[data-device="tdeck"] .chosen { display: block !important; }
+  body[data-device="pager"] .unchosen, body[data-device="tdeck"] .unchosen { display: none; }
+  body[data-device="tdeck"] .install.only-tdeck, body[data-device="pager"] .install.only-pager { display: flex !important; }
+  body[data-tdeck="unreleased"] .tdeck-released { display: none !important; }
+  body[data-tdeck="released"] .tdeck-unreleased { display: none !important; }
+  @media (max-width: 620px) { .devices { grid-template-columns: 1fr; } }
   footer { max-width: 1040px; margin: 0 auto; padding: 0 22px 50px; color: var(--soft); font-size: 13.5px; }
   @media (max-width: 760px) { .hero .in { grid-template-columns: 1fr; padding-top: 30px; } .photo { max-width: 250px; } .card { padding: 18px; } }
 </style>
 <script type="module" src="vendor/esp-web-tools/install-button.js"></script>
 </head>
-<body>
+<body data-tdeck="{{TDECK_STATE}}">
 <header class="hero">
   <div class="in">
     <div>
-      <p class="eyebrow">LilyGO T-LoRa Pager &middot; 433 MHz</p>
+      <p class="eyebrow">LilyGO T-LoRa Pager &amp; T-Deck Plus &middot; 433 MHz</p>
       <h1>A LoRa APRS tracker, map and messenger in your pocket</h1>
       <p class="lead">Install the firmware straight from your browser. No programming tools needed.</p>
       <ul class="chips">
@@ -80,71 +99,123 @@
 </header>
 
 <main>
-  <section class="card warn">
+  <section class="card">
+    <h2>Which device do you have?</h2>
+    <p>This page cannot tell them apart: both use the same processor. <b>Choose carefully</b>, each has its own firmware.</p>
+    <div class="devices">
+      <label class="device pager">
+        <input type="radio" name="device" value="pager">
+        <div class="pic"><img src="img/pager-photo.jpg" alt=""></div>
+        <b>T-LoRa Pager</b><span class="hint">Wide screen and a <b style="display:inline;font-size:inherit">rotary knob</b> on the side</span>
+      </label>
+      <label class="device tdeck">
+        <input type="radio" name="device" value="tdeck">
+        <div class="pic">
+          <svg viewBox="0 0 130 170" role="img" aria-label="Drawing of a T-Deck Plus: screen above a keyboard, trackball between them">
+            <rect x="8" y="4" width="114" height="162" rx="12" fill="#313d4c" stroke="#8996a6" stroke-width="2"/><rect x="18" y="14" width="94" height="70" rx="4" fill="#10685b"/>
+            <path d="M24 70 L50 38 L64 52 L82 30 L106 70 Z" fill="#8fe3d3"/><circle cx="65" cy="99" r="10" fill="#e8edf3"/><circle cx="65" cy="99" r="4" fill="#8996a6"/>
+            <g fill="#9aa7b6"><rect x="18" y="116" width="94" height="10" rx="3"/><rect x="18" y="130" width="94" height="10" rx="3"/><rect x="24" y="144" width="82" height="10" rx="3"/></g>
+            <g stroke="#313d4c" stroke-width="2"><path d="M30 116v24M42 116v24M54 116v24M66 116v24M78 116v24M90 116v24M102 116v24M40 144v10M90 144v10"/></g>
+          </svg>
+        </div>
+        <b>T-Deck Plus</b><span class="hint">Keyboard below the screen and a <b style="display:inline;font-size:inherit">trackball</b></span>
+      </label>
+    </div>
+  </section>
+
+  <p class="card unchosen">Choose your device above to see its warnings, steps and install button.</p>
+
+  <section class="card warn chosen">
     <h2>Before you start</h2>
-    <ul>
+    <ul class="only-pager">
       <li>It is for the <b>LilyGO T-LoRa Pager, 433 MHz, SX1262</b> radio. Not for other boards or other bands.</li>
       <li><b>It transmits.</b> You need an amateur radio licence and your own call sign. It sends nothing until you save one.</li>
       <li>It <b>replaces LilyGO's factory firmware</b>. This page does not back it up (<a href="#factory">how to keep or restore it</a>).</li>
       <li>This is an <b>alpha</b>: testing software, tried by its author on their own pagers.</li>
     </ul>
+    <ul class="only-tdeck">
+      <li>It is for the <b>LilyGO T-Deck Plus, 433 MHz, SX1262</b> radio with the u-blox GPS. The plain T-Deck and other bands are untried or unsupported.</li>
+      <li><b>It transmits.</b> You need an amateur radio licence and your own call sign. It sends nothing until you save one.</li>
+      <li>It <b>replaces whatever is on the T-Deck</b>, other firmware and its settings too. This page does not back it up (<a href="#factory">how to keep or restore it</a>).</li>
+      <li>This is <b>new</b>: an alpha, tried by its author on one T-Deck Plus.</li>
+    </ul>
   </section>
 
-  <section class="card">
-    <h2>Install</h2>
+  <section class="card chosen">
+    <h2>Install<span class="only-pager"> on the T-LoRa Pager</span><span class="only-tdeck"> on the T-Deck Plus</span></h2>
+    <div class="only-tdeck tdeck-unreleased nope">The T-Deck Plus firmware is <b>not released yet</b>, so there is nothing to install here. It can be built from the
+      <a href="https://github.com/radiohound/lora-aprs-pager" target="_blank" rel="noopener">source</a>.</div>
     <ol class="steps">
       <li>
         <h3>Use Chrome or Edge on a computer</h3>
-        Safari, Firefox and phones cannot reach the pager.
+        Safari, Firefox and phones cannot reach the device.
       </li>
       <li>
-        <h3>Connect the pager with a USB-C data cable</h3>
-        Some cables only charge. If no port appears, try another cable.
+        <h3>Connect it with a USB-C data cable</h3>
+        Some cables only charge. If no port appears, try another cable. <span class="only-tdeck">Switch the T-Deck on.</span>
       </li>
       <li>
-        <h3>Click Install and choose the pager's port</h3>
-        <div class="install">
+        <h3>Click Install and choose its port</h3>
+        <div class="install only-pager">
           <esp-web-install-button manifest="manifest.json">
-            <button class="btn" slot="activate">Install</button>
+            <button class="btn" slot="activate">Install on T-LoRa Pager</button>
             <span class="nope" slot="unsupported">This browser cannot install firmware. Open this page in <b>Chrome</b> or <b>Edge</b> on a computer.</span>
             <span class="nope" slot="not-allowed">The browser only allows installing from a secure (https) page.</span>
           </esp-web-install-button>
           <span class="version">Release <b>{{VERSION}}</b> ({{DATE}})</span>
         </div>
-        <div class="tip"><b>Updating a pager that already runs this firmware?</b> When asked, leave <b>Erase device</b> <b>unticked</b>: your call sign and
-          settings stay. Tick it for a clean start.</div>
-        <div class="tip"><b>Could not connect?</b> Put the pager in download mode first: hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>, release <kbd>BOOT</kbd>.
+        <div class="install only-tdeck tdeck-released">
+          <esp-web-install-button manifest="manifest-tdeck.json">
+            <button class="btn" slot="activate">Install on T-Deck Plus</button>
+            <span class="nope" slot="unsupported">This browser cannot install firmware. Open this page in <b>Chrome</b> or <b>Edge</b> on a computer.</span>
+            <span class="nope" slot="not-allowed">The browser only allows installing from a secure (https) page.</span>
+          </esp-web-install-button>
+          <span class="version">Release <b>{{TDECK_VERSION}}</b> ({{TDECK_DATE}})</span>
+        </div>
+        <div class="tip"><b>Updating one that already runs this firmware?</b> When asked, leave <b>Erase device</b> <b>unticked</b>: your call sign and
+          settings stay. Tick it for a clean start, and when coming from other firmware.</div>
+        <div class="tip only-pager"><b>Could not connect?</b> Put the pager in download mode first: hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>, release <kbd>BOOT</kbd>.
           Then click Install again. The buttons are on the bottom edge.</div>
+        <div class="tip only-tdeck"><b>Could not connect?</b> Put the T-Deck in download mode first: <b>hold the trackball down</b>, tap <kbd>reset</kbd>, let go of the
+          trackball. Then click Install again.</div>
       </li>
       <li>
-        <h3>When it finishes, tap RST</h3>
-        The new firmware starts. If the screen stays dark, tap <kbd>RST</kbd> once more.
+        <h3>When it finishes, restart it</h3>
+        <span class="only-pager">Tap <kbd>RST</kbd>. If the screen stays dark, tap it once more.</span>
+        <span class="only-tdeck">Tap <kbd>reset</kbd>, or switch it off and on. The start-up picture appears.</span>
       </li>
       <li>
         <h3>Save your call sign</h3>
-        Press the wheel or <kbd>Enter</kbd> for phone setup: scan the code to join the pager's own Wi-Fi, then fill in the page.
-        Or set it on the pager: <kbd>Backspace</kbd> &rarr; <b>Settings</b> &rarr; <b>My station</b>.
+        <span class="only-pager">Press the wheel or <kbd>Enter</kbd> for phone setup: scan the code to join the pager's own Wi-Fi, then fill in the page.
+        Or set it on the pager: <kbd>Backspace</kbd> &rarr; <b>Settings</b> &rarr; <b>My station</b>.</span>
+        <span class="only-tdeck">Press <kbd>Enter</kbd> for phone setup: scan the code to join the T-Deck's own Wi-Fi, then fill in the page.
+        Or set it on the T-Deck: <kbd>Backspace</kbd> &rarr; <b>Settings</b> &rarr; <b>My station</b>.</span>
       </li>
       <li>
         <h3>Add a map</h3>
-        Put a memory card (FAT32) in your computer and use the <a href="../">web map maker</a>. Without a card the pager still works, showing positions only.
-        <div class="tip"><b>About the shaded hills in the pictures:</b> terrain is <b>not included and not offered for download</b>, and the web map maker's maps
+        Put a memory card (FAT32) in your computer and use the <a href="../">web map maker</a>. Without a card it still works, showing positions only.
+        <div class="tip only-pager"><b>About the shaded hills in the pictures:</b> terrain is <b>not included and not offered for download</b>, and the web map maker's maps
           have none. You can <a href="https://github.com/radiohound/lora-aprs-pager/blob/main/docs/map-files.md#making-your-own-terrain" target="_blank" rel="noopener">make terrain yourself</a> from public elevation data, with some command line work.</div>
+      </li>
+      <li class="only-tdeck">
+        <h3>Optional: longer battery life</h3>
+        The T-Deck's keyboard has a processor of its own, and our firmware for it saves about 13 mA. It is <b>not installed from this page</b>: the first
+        time it needs wires inside the case. See <a href="https://github.com/radiohound/lora-aprs-pager/blob/main/docs/tdeck-keyboard.md" target="_blank" rel="noopener">the keyboard page</a>.
       </li>
     </ol>
   </section>
 
-  <section class="card">
+  <section class="card chosen">
     <h2>What you get</h2>
     <div class="grid">
       <div class="feature"><h3>Maps</h3><p>Offline maps from your memory card, heading-up, with the stations you hear drawn on them. The web map maker's maps have no shaded terrain.</p></div>
       <div class="feature"><h3>Messages</h3><p>APRS messages with acknowledgements and retries, and emoticons.</p></div>
       <div class="feature"><h3>It talks</h3><p>Choose Text to Speech and messages are read aloud while the map keeps moving.</p></div>
       <div class="feature"><h3>Beacons</h3><p>Your position, plain or compressed, with smart beaconing if you like.</p></div>
-      <div class="feature"><h3>Battery</h3><p>About 4 to 5 days with the screen off while still listening (estimated from measurements).</p></div>
-      <div class="feature"><h3>No phone needed</h3><p>Every setting is on the pager; the phone page is there too.</p></div>
+      <div class="feature"><h3>Battery</h3><p class="only-pager">About 4 to 5 days with the screen off while still listening (estimated from measurements).</p><p class="only-tdeck">About 2 days with the screen off while still listening, nearly 3 with the optional keyboard firmware (calculated from measurements, 2000 mAh).</p></div>
+      <div class="feature"><h3>No phone needed</h3><p>Every setting is on the device; the phone page is there too.</p></div>
     </div>
-    <div class="shots">
+    <div class="shots only-pager">
       <figure><img src="img/demo-streets.png" alt="Close-up map with street names" loading="lazy"><figcaption>Close-up map, heading-up (demo data)</figcaption></figure>
       <figure><img src="img/demo-terrain.png" alt="Map with shaded terrain and trails" loading="lazy"><figcaption>Shaded terrain: <b>not included</b> (demo data)</figcaption></figure>
       <figure><img src="img/gps-screen.png" alt="GPS screen with satellites" loading="lazy"><figcaption>GPS screen</figcaption></figure>
@@ -152,14 +223,15 @@
     </div>
   </section>
 
-  <section class="card" id="factory">
+  <section class="card chosen" id="factory">
     <h2>Good to know</h2>
     <details>
-      <summary>Keeping or restoring LilyGO's factory firmware</summary>
-      <p>To keep a copy of your own, <b>before installing</b>, with the pager in download mode and <code>esptool</code> installed:</p>
-      <pre>python -m esptool --chip esp32s3 --port &lt;PORT&gt; read_flash 0x0 0x1000000 pager-factory-16MB.bin</pre>
+      <summary>Keeping or restoring the firmware that is on it now</summary>
+      <p>To keep a copy of your own, <b>before installing</b>, with the device in download mode and <code>esptool</code> installed:</p>
+      <pre>python -m esptool --chip esp32s3 --port &lt;PORT&gt; read_flash 0x0 0x1000000 my-backup-16MB.bin</pre>
       <p>Restore it with:</p>
-      <pre>python -m esptool --chip esp32s3 --port &lt;PORT&gt; write_flash 0x0 pager-factory-16MB.bin</pre>
+      <pre>python -m esptool --chip esp32s3 --port &lt;PORT&gt; write_flash 0x0 my-backup-16MB.bin</pre>
+      <p>The copy holds your saved settings, passwords included: keep it to yourself.</p>
       <p>LilyGO also publishes factory images in <a href="https://github.com/Xinyuan-LilyGO/LilyGoLib/tree/master/firmware" target="_blank" rel="noopener">its library</a>.</p>
     </details>
     <details>
@@ -169,11 +241,20 @@
     </details>
     <details>
       <summary>Something went wrong</summary>
-      <p>Nothing here can permanently break the pager: download mode (hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>) always works, and you can install again.
+      <p><span class="only-pager">Download mode (hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>)</span><span class="only-tdeck">Download mode (hold the trackball, tap <kbd>reset</kbd>)</span> still works after
+      an install that went wrong, and you can install again, the right firmware if the wrong one went on.
       Please <a href="https://github.com/radiohound/lora-aprs-pager/issues" target="_blank" rel="noopener">tell us what happened</a>.</p>
     </details>
   </section>
 </main>
+
+<script>
+// Nothing is chosen for you: the install button of a device appears only after you pick it.
+for (const r of document.querySelectorAll('input[name=device]')) {
+  r.checked = false;
+  r.addEventListener('change', () => { if (r.checked) document.body.dataset.device = r.value; });
+}
+</script>
 
 <footer>
   <a href="https://github.com/radiohound/lora-aprs-pager" target="_blank" rel="noopener">Source and documentation</a> (MIT licence) &middot;

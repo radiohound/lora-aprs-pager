@@ -16,4 +16,20 @@ expect(all(not (a < 0xE000 and a + len(d) > 0x9000) for _, a, d in p), "nothing 
 for bad, why in ((image(app, settings=b"\x00"), "settings area not blank"), (image(app, table=b"\x00\x00"), "no partition table"), (image(app + b"x"), "application differs"), (b"\x00" + image(app)[1:], "not an image")):
     try: m.parts_of(bad, app); expect(False, why + " refused")
     except ValueError: expect(True, why)
+import json, tempfile
+expect(m.DEVICES["pager"][0] == "manifest.json" and len({d[0] for d in m.DEVICES.values()}) == 2 and len({d[1] for d in m.DEVICES.values()}) == 2, "each device has its own manifest and folder; the pager keeps its old one")
+rel = json.load(open(os.path.join(root, "web/installer/release.json")))
+page = open(os.path.join(root, "web/installer/index.html")).read()
+done = m.fill(page, rel)
+expect("{{" not in done, "every placeholder is filled")
+expect(('<body data-tdeck="released">' in done) == ("tdeck" in rel), "the T-Deck is offered only when release.json has it")
+expect('manifest="manifest.json"' in done and 'manifest="manifest-tdeck.json"' in done and 'name="device" value="pager"' in done and 'value="tdeck"' in done, "both devices can be chosen, each with its own button")
+expect("<body data-device" not in done and " checked" not in done.split("<script>")[0], "nothing is chosen beforehand")
+with tempfile.TemporaryDirectory() as d:
+    import hashlib
+    full = image(app); open(os.path.join(d, "f.bin"), "wb").write(full); open(os.path.join(d, "a.bin"), "wb").write(app)
+    r = {"tag": "v0", "files": {"full": {"name": "f.bin", "sha256": hashlib.sha256(full).hexdigest()}, "app": {"name": "a.bin", "sha256": hashlib.sha256(app).hexdigest()}}}
+    for key in ("pager", "tdeck"): m.add_device(d, key, r, d, root)
+    a, b = (json.load(open(os.path.join(d, m.DEVICES[k][0]))) for k in ("pager", "tdeck"))
+    expect(a["name"] != b["name"] and all(p["path"].startswith("firmware/") for p in a["builds"][0]["parts"]) and all(p["path"].startswith("firmware-tdeck/") for p in b["builds"][0]["parts"]), "neither manifest points at the other's firmware")
 print(f"all {n} site tests passed")

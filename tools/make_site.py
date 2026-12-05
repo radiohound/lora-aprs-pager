@@ -4,8 +4,10 @@
     python3 tools/make_site.py <out> [--files <folder with the release files>]
 
 The installer's firmware is the release named in web/installer/release.json, downloaded from GitHub and checked against the SHA-256
-there. The full image is cut into the parts the pager needs (bootloader, partition table, boot selector, application) so that an update
-does not write over the saved settings (they live between 0x9000 and 0xe000, which no part covers).
+there. The pager's files are its "files"; the T-Deck Plus's are under "tdeck", with their own tag and date. While there is no "tdeck"
+entry the page says the T-Deck Plus is not released yet and offers no button for it. Each device has its own manifest and firmware folder.
+The full image is cut into the parts a device needs (bootloader, partition table, boot selector, application) so that an update does not
+write over the saved settings (they live between 0x9000 and 0xe000, which no part covers).
 """
 import argparse, hashlib, json, os, shutil, sys, urllib.request
 
@@ -44,36 +46,58 @@ def parts_of(full, app):
     return out
 
 
+# Each device: its manifest's file name, firmware folder and the name the browser shows. Both are ESP32-S3: the browser cannot tell them
+# apart, so each has its own button on the page.
+DEVICES = {"pager": ("manifest.json", "firmware", "LoRa APRS Pager"), "tdeck": ("manifest-tdeck.json", "firmware-tdeck", "LoRa APRS T-Deck Plus")}
+
+
+def add_device(inst, key, rel, folder, root):
+    manifest_name, sub, shown = DEVICES[key]
+    full = fetch(root, rel["tag"], rel["files"]["full"], folder)
+    app = fetch(root, rel["tag"], rel["files"]["app"], folder)
+    os.makedirs(os.path.join(inst, sub), exist_ok=True)
+    listed = []
+    for name, at, data in parts_of(full, app):
+        open(os.path.join(inst, sub, name), "wb").write(data)
+        listed.append({"path": sub + "/" + name, "offset": at})
+    manifest = {"name": shown, "version": rel["tag"], "new_install_prompt_erase": True, "new_install_improv_wait_time": 0,
+                "builds": [{"chipFamily": "ESP32-S3", "parts": listed}]}
+    json.dump(manifest, open(os.path.join(inst, manifest_name), "w"), indent=1)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
     ap.add_argument("--files", help="take the release files from this folder instead of downloading them")
+    ap.add_argument("--release", help="use this file in place of web/installer/release.json (for a preview)")
     a = ap.parse_args()
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    rel = json.load(open(os.path.join(root, "web/installer/release.json")))
-    full = fetch(root, rel["tag"], rel["files"]["full"], a.files)
-    app = fetch(root, rel["tag"], rel["files"]["app"], a.files)
+    rel = json.load(open(a.release or os.path.join(root, "web/installer/release.json")))
+    tdeck = rel.get("tdeck")
     shutil.copytree(os.path.join(root, "web/mapmaker"), a.out, dirs_exist_ok=True)
     os.makedirs(os.path.join(a.out, "video"), exist_ok=True)
     shutil.copy(os.path.join(root, "docs/video/heading-up-drive.mp4"), os.path.join(a.out, "video"))
     inst = os.path.join(a.out, "install")
     shutil.copytree(os.path.join(root, "web/installer"), inst, dirs_exist_ok=True)
     os.remove(os.path.join(inst, "release.json"))
-    os.makedirs(os.path.join(inst, "firmware"), exist_ok=True)
     os.makedirs(os.path.join(inst, "img"), exist_ok=True)
     for s in SHOTS:
         shutil.copy(os.path.join(root, "docs/screenshots", s), os.path.join(inst, "img"))
-    listed = []
-    for name, at, data in parts_of(full, app):
-        open(os.path.join(inst, "firmware", name), "wb").write(data)
-        listed.append({"path": "firmware/" + name, "offset": at})
-    manifest = {"name": "LoRa APRS Pager", "version": rel["tag"], "new_install_prompt_erase": True, "new_install_improv_wait_time": 0,
-                "builds": [{"chipFamily": "ESP32-S3", "parts": listed}]}
-    json.dump(manifest, open(os.path.join(inst, "manifest.json"), "w"), indent=1)
+    add_device(inst, "pager", rel, a.files, root)
+    if tdeck:
+        add_device(inst, "tdeck", tdeck, a.files, root)
     page = os.path.join(inst, "index.html")
-    text = open(page).read().replace("{{VERSION}}", rel["tag"]).replace("{{DATE}}", rel["date"])
+    text = fill(open(page).read(), rel)
     open(page, "w").write(text)
-    print(f"site in {a.out}: installer for {rel['tag']}, {len(listed)} parts")
+    print(f"site in {a.out}: installer for the pager {rel['tag']}" + (f" and the T-Deck Plus {tdeck['tag']}" if tdeck else "; the T-Deck Plus is not released"))
+
+
+def fill(text, rel):
+    t = rel.get("tdeck")
+    for k, v in (("VERSION", rel["tag"]), ("DATE", rel["date"]), ("TDECK_VERSION", t["tag"] if t else ""), ("TDECK_DATE", t["date"] if t else ""),
+                 ("TDECK_STATE", "released" if t else "unreleased")):
+        text = text.replace("{{" + k + "}}", v)
+    return text
 
 
 if __name__ == "__main__":
