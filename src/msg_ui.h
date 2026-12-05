@@ -47,6 +47,35 @@ static void drawRich(lgfx::LovyanGFX &D, int x, int y, const std::string &t, int
   }
   flush();
 }
+#if SCREEN_NARROW
+// The narrow screen reads messages in a font drawn at its own size, with letters of different widths: widths are measured, not counted.
+static const int BIG_LINE = 21, EMOTE_W = 18;
+static void bigFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(&lgfx::fonts::DejaVu18); }
+static void tinyFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(&lgfx::fonts::DejaVu9); }
+static void plainFont(lgfx::LovyanGFX &D) { D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); }
+// How wide t is in the big font (set by the caller), counting an emoticon as at least its picture.
+static int richWidth(lgfx::LovyanGFX &D, const std::string &t) {
+  int w = 0; std::string run;
+  for (size_t i = 0; i < t.size();) {
+    size_t len = 0; if (emoticonMatch(t.c_str(), t.size(), i, &len) >= 0) { w += D.textWidth(run.c_str()) + std::max(EMOTE_W, (int)D.textWidth(t.substr(i, len).c_str())); run.clear(); i += len; }
+    else run += t[i++];
+  }
+  return w + D.textWidth(run.c_str());
+}
+static void drawRichBig(lgfx::LovyanGFX &D, int x, int y, const std::string &t, uint16_t fg, uint16_t bg) {
+  bigFont(D); D.setTextColor(fg, bg); std::string run;
+  auto flush = [&]() { if (!run.empty()) { D.setCursor(x, y); D.print(run.c_str()); x += D.textWidth(run.c_str()); run.clear(); } };
+  for (size_t i = 0; i < t.size();) {
+    size_t len = 0; int k = emoticonMatch(t.c_str(), t.size(), i, &len);
+    if (k >= 0) {
+      flush(); const std::string a = t.substr(i, len); const int wide = std::max(EMOTE_W, (int)D.textWidth(a.c_str()));
+      if (!drawEmoticon(D, x + (wide - EMOTE_W) / 2, y + 1, emoticonIconIndex(k))) { D.setCursor(x, y); D.print(a.c_str()); }
+      x += wide; i += len;
+    } else run += t[i++];
+  }
+  flush(); plainFont(D);
+}
+#endif
 static void wrapInto(std::vector<std::string> &out, const std::string &t, size_t width) {
   size_t i = 0;
   if (t.empty()) { out.push_back(""); return; }
@@ -227,19 +256,34 @@ struct MsgUi {
     auto cv = M.conversations(); const int rowH = 30, top = 18, rows = (SCREEN_H - 12 - top) / rowH;
     header(D, "Messages", M.unreadTotal());
     convSel = constrain(convSel, 0, std::max(0, (int)cv.size() - 1));
+#if SCREEN_NARROW
+    if (cv.empty()) { bigFont(D); D.setTextColor(C_GRAY, C_BG); D.setCursor(20, 80); D.print("No messages yet."); D.setCursor(20, 106); D.print("Press N to write one."); plainFont(D); }
+#else
     if (cv.empty()) { D.setTextSize(2); D.setTextColor(C_GRAY, C_BG); D.setCursor(20, 80); D.print("No messages yet."); D.setCursor(20, 104); D.print("Press N to write one."); }
+#endif
     int first = constrain(convSel - rows / 2, 0, std::max(0, (int)cv.size() - rows));
     for (int r = 0; r < rows && first + r < (int)cv.size(); r++) {
       const msg::Conv &c = cv[first + r]; const msg::Msg &last = M.m[c.lastIdx]; bool sel = first + r == convSel;
       int y = top + r * rowH; uint16_t bg = sel ? C_SEL : C_BG;
       D.fillRect(0, y, SCREEN_W, rowH, bg);
       drawPeerIcon(D, 16, y + 15, c.peer.c_str());
+#if SCREEN_NARROW
+      bigFont(D); D.setTextColor(c.unread ? TFT_YELLOW : TFT_CYAN, bg); D.setCursor(36, y + 1); D.print(c.peer.c_str()); plainFont(D);
+#else
       D.setTextSize(2); D.setTextColor(c.unread ? TFT_YELLOW : TFT_CYAN, bg); D.setCursor(36, y + 1); D.print(c.peer.c_str());
+#endif
       D.setTextSize(1);
       if (c.unread) { D.fillCircle(176, y + 9, 8, TFT_YELLOW); D.setTextColor(TFT_BLACK, TFT_YELLOW); D.setCursor(c.unread > 9 ? 170 : 173, y + 6); D.print(c.unread); }
       std::string age = ageText(last.epoch); D.setTextColor(C_GRAY, bg); D.setCursor(SCREEN_W - 6 * (int)age.size() - 6, y + 4); D.print(age.c_str());
+#if SCREEN_NARROW
+      std::string pv = (last.out ? "> " : "") + std::string(last.text);
+      D.setFont(&lgfx::fonts::DejaVu12);
+      if (D.textWidth(pv.c_str()) > SCREEN_W - 42) { while (!pv.empty() && D.textWidth((pv + "...").c_str()) > SCREEN_W - 42) pv.pop_back(); pv += "..."; }
+      D.setTextColor(last.out ? stateColor(last.state) : TFT_WHITE, bg); D.setCursor(36, y + 18); D.print(pv.c_str()); plainFont(D);
+#else
       std::string pv = (last.out ? "> " : "") + std::string(last.text); if (pv.size() > (SCREEN_W - 48) / 6) pv = pv.substr(0, (SCREEN_W - 48) / 6 - 1) + "~";
       D.setTextColor(last.out ? stateColor(last.state) : TFT_WHITE, bg); D.setCursor(36, y + 19); D.print(pv.c_str());
+#endif
     }
     footer(D, SCREEN_NARROW ? "roll: pick  press: open  hold: menu  N: new  M: map" : "turn: select  press: open  hold: menu   N: new  M: map");
   }
@@ -249,8 +293,12 @@ struct MsgUi {
     if ((int)th.size() > thrCount && thrSel == thrCount - 1) thrSel = (int)th.size() - 1;     // follow new messages when at the bottom
     thrCount = (int)th.size();
     D.fillRect(0, 0, SCREEN_W, 24, C_BAR); drawPeerIcon(D, 16, 12, peer.c_str());
+#if SCREEN_NARROW
+    bigFont(D); D.setTextColor(TFT_CYAN, C_BAR); D.setCursor(34, 3); D.print(peer.c_str()); plainFont(D);
+#else
     D.setTextSize(2); D.setTextColor(TFT_CYAN, C_BAR); D.setCursor(34, 4); D.print(peer.c_str());
     D.setTextSize(1);
+#endif
     if (const Station *st = stationFor(peer.c_str())) if (gps.fix.valid) {
       double b = geoBearing(gps.fix.lat, gps.fix.lon, st->lat, st->lon); char ds[10]; geoFmtDist(ds, sizeof ds, geoDistKm(gps.fix.lat, gps.fix.lon, st->lat, st->lon));
       D.setTextColor(C_GRAY, C_BAR); D.setCursor(SCREEN_NARROW ? 200 : 300, 9); D.printf("%s  %.0f %s", ds, b, geoCompass(b));
@@ -259,9 +307,17 @@ struct MsgUi {
     struct Ln { std::string t; uint16_t col; bool right; int msgPos; bool meta; int h; };
     std::vector<Ln> ln; std::vector<int> firstLine(th.size()), lastLine(th.size());
     for (size_t i = 0; i < th.size(); i++) {
-      const msg::Msg &x = M.m[th[i]]; std::vector<std::string> w; wrapInto(w, x.text, SCREEN_NARROW ? 25 : 36);
+      const msg::Msg &x = M.m[th[i]];
+#if SCREEN_NARROW
+      bigFont(D); std::vector<std::string> w = pixWrap(x.text, SCREEN_W - 16, [&D](const std::string &s) { return richWidth(D, s); }); plainFont(D);
+      if (w.empty()) w.push_back("");
+      const int lineH = BIG_LINE;
+#else
+      std::vector<std::string> w; wrapInto(w, x.text, 36);
+      const int lineH = 18;
+#endif
       firstLine[i] = (int)ln.size();
-      for (auto &s : w) ln.push_back({s, x.out ? (uint16_t)TFT_GREEN : (uint16_t)TFT_WHITE, x.out, (int)i, false, 18});
+      for (auto &s : w) ln.push_back({s, x.out ? (uint16_t)TFT_GREEN : (uint16_t)TFT_WHITE, x.out, (int)i, false, lineH});
       std::string meta;
       if (x.out) { meta = stampText(x.epoch) + stateText(x, now); if (x.state == msg::S_QUEUED && heldBehind(th, i)) meta = "waiting for the earlier message"; }
       else { std::string a = stampText(x.epoch) + ageText(x.epoch), sig; if (x.rssi) { char b[40]; if (x.snr4) snprintf(b, sizeof b, "%d dBm  SNR %+.1f", x.rssi, x.snr4 / 4.0); else snprintf(b, sizeof b, "%d dBm", x.rssi); sig = b; } meta = a + (!a.empty() && !sig.empty() ? "  " : "") + sig; }
@@ -279,9 +335,15 @@ struct MsgUi {
     for (int k = thrTop; k < (int)ln.size() && y + ln[k].h <= SCREEN_H - 14; k++) {
       const Ln &l = ln[k]; bool sel = l.msgPos == thrSel;
       if (sel) D.fillRect(0, y, SCREEN_W, l.h, C_SEL);
+#if SCREEN_NARROW
+      uint16_t bg = sel ? C_SEL : C_BG;
+      if (l.meta) { tinyFont(D); D.setTextColor(l.col, bg); D.setCursor(l.right ? SCREEN_W - D.textWidth(l.t.c_str()) - 8 : 8, y + 2); D.print(l.t.c_str()); plainFont(D); }
+      else { bigFont(D); const int x = l.right ? SCREEN_W - richWidth(D, l.t) - 8 : 8; drawRichBig(D, x, y, l.t, l.col, bg); }
+#else
       uint16_t bg = sel ? C_SEL : C_BG; D.setTextColor(l.col, bg); D.setTextSize(l.meta ? 1 : 2);
       int cw = l.meta ? 6 : 12, x = l.right ? SCREEN_W - cw * (int)l.t.size() - 8 : 8;
       if (l.meta) { D.setCursor(x, y + 3); D.print(l.t.c_str()); } else drawRich(D, x, y, l.t, 2, l.col, bg);
+#endif
       y += l.h;
     }
     D.setTextSize(1);
