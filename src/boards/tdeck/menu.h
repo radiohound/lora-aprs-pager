@@ -4,6 +4,6 @@
 #pragma once
 #include <string.h>
 
-static const char *const TDECK_HIDDEN_OPTS[] = {"auto", "hgyro", "dim", "off", "haptic", "batsnd", "gpssl", "gpsmv", "gpsst", "gpsmo", "gpsoff", "rxd", "slow40"};
+static const char *const TDECK_HIDDEN_OPTS[] = {"hgyro", "dim", "off", "haptic", "batsnd", "gpssl", "gpsmv", "gpsst", "gpsmo", "gpsoff", "rxd", "slow40"};
 static const int TDECK_HIDDEN_COUNT = sizeof TDECK_HIDDEN_OPTS / sizeof TDECK_HIDDEN_OPTS[0];
 inline bool tdeckHasOpt(const char *key) { for (int i = 0; i < TDECK_HIDDEN_COUNT; i++) if (!strcmp(key, TDECK_HIDDEN_OPTS[i])) return false; return true; }

@@ -501,7 +501,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 | `src/messaging.h`, `src/msg_ui.h`, `src/emoticons.h` | messaging engine, its screens, emoticon matching |
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
 | `src/boards/tpager/` | the pager's hardware: pins, screen, I/O expander, knob and keyboard chip, haptics, speaker, motion sensor; battery, charger and clock chips (`board_chips.h`); start-up power, the shared SD / radio bus, switching the SD card, GPS and backlight (`board.h`) |
-| `src/boards/tdeck/`, `src/tdeck_test/`, `src/spkplay.h` | **in progress:** the T-Deck's pins and hardware; the application built for it (transmits only a beacon asked for by hand; battery percentage estimated from the voltage) (`pio run -e tdeck_app`); a bring-up test (`pio run -e tdeck_test`); playing sound, shared by both boards |
+| `src/boards/tdeck/`, `src/tdeck_test/`, `src/spkplay.h` | **in progress:** the T-Deck's pins and hardware; the application built for it (transmits only beacons and status reports; battery percentage estimated from the voltage) (`pio run -e tdeck_app`); a bring-up test (`pio run -e tdeck_test`); playing sound, shared by both boards |
 | `src/beacon.h`, `src/keymap.h` | beacon timing, the keyboard layout |
 | `src/turnbeacon.h` | when a turn is worth a beacon (plain C++) |
 | `src/loraparams.h` | the radio channel: limits, presets, preamble, time on the air (plain C++) |

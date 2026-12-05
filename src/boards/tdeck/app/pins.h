@@ -4,7 +4,7 @@
 #include "../pins.h"
 
 #define BOARD_TDECK 1
-#define BOARD_TX_BY_HAND 1              // the application transmits only a beacon asked for by hand (../handtx.h; see radioSend in app.cpp)
+#define BOARD_TX_BEACONS_ONLY 1         // the application transmits only beacons and status reports (../beacontx.h; see radioSend in app.cpp)
 
 #undef PIN_GPS_TX
 #define PIN_GPS_TX (-1)                 // listen only. The GPS serial port gets no transmit pin, so nothing the application writes reaches it
