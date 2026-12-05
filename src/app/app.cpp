@@ -1978,6 +1978,11 @@ static void batteryWatchTick() {
 static void openMainMenu() {
   stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Menu");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;                // battery current from the fuel gauge, with words: negative = the battery is giving power
+#ifdef BOARD_TDECK
+  if (tdBat.usb) strcpy(mainMenu.info1, "Battery: on USB power");
+  else if (tdBat.mv) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery: %d.%02d V, about %d %%", tdBat.mv / 1000, (tdBat.mv % 1000) / 10, tdBat.pct);
+  else strcpy(mainMenu.info1, "Battery: no reading");
+#else
   { int ma; if (boardBatteryMilliamps(ma)) {
       char vt[24] = ""; if (batMv > 2500) snprintf(vt, sizeof vt, ", %d.%02d V", batMv / 1000, (batMv % 1000) / 10);            // the voltage, from the fuel gauge (read every 5 s)
       if (ma < 0) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   using %d mA%s", -ma, vt); else snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   charging %d mA%s", ma, vt);
@@ -1985,6 +1990,7 @@ static void openMainMenu() {
       else if (asleepAvg < 0) snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  using %d mA (average)", -asleepAvg);
       else snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  USB was plugged in");
     } else { strcpy(mainMenu.info1, "Battery current: no reading from the gauge"); } }
+#endif
 #ifdef BOARD_RX_ONLY
   mmAdd("Messages", MA_MESSAGES);                          // receive only: nothing that sends, and no phone setup yet
 #else
