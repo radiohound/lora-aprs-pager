@@ -51,9 +51,10 @@ static void drawRich(lgfx::LovyanGFX &D, int x, int y, const std::string &t, int
 #include "smoothfonts.h"
 // The narrow screen reads messages in a font drawn at its own size, with letters of different widths: widths are measured, not counted.
 static const int BIG_LINE = 21, EMOTE_W = 18;
-// A conversation: ours are white on blue at the right, theirs white on black at the left, and a yellow bar marks the chosen message.
+// A conversation: rounded bubbles, ours white on blue at the right, theirs white on dark grey at the left; a yellow bar marks the chosen one.
 static const uint16_t C_MINE = 0x0234, C_META = 0xC618, C_PICK = TFT_YELLOW;
-static const int MINE_MOST = SCREEN_W - 44, BUBBLE_PAD = 6, BUBBLE_EDGE = 8;
+static const uint16_t C_THEIRS = 0x3186;
+static const int BUBBLE_MOST = SCREEN_W - 44, BUBBLE_PAD = 8, BUBBLE_EDGE = 8, BUBBLE_TOP = 4, BUBBLE_ROUND = 8, BUBBLE_GAP = 4;
 // The word for how far our message got, in a colour that reads on the blue.
 static uint16_t bubbleStateColor(uint8_t st) {
   switch (st) { case msg::S_ACKED: return TFT_GREEN; case msg::S_FAILED: case msg::S_REJECTED: return 0xFC10; case msg::S_WAIT: return TFT_YELLOW; default: return C_META; }
@@ -337,7 +338,7 @@ struct MsgUi {
     for (size_t i = 0; i < th.size(); i++) {
       const msg::Msg &x = M.m[th[i]];
 #if SCREEN_NARROW
-      bigFont(D); std::vector<std::string> w = pixWrap(x.text, x.out ? MINE_MOST : SCREEN_W - 16, [&D](const std::string &s) { return richWidth(D, s); }); plainFont(D);
+      bigFont(D); std::vector<std::string> w = pixWrap(x.text, BUBBLE_MOST, [&D](const std::string &s) { return richWidth(D, s); }); plainFont(D);
       if (w.empty()) w.push_back("");
       const int lineH = BIG_LINE;
 #else
@@ -346,6 +347,7 @@ struct MsgUi {
 #endif
       firstLine[i] = (int)ln.size();
       #if SCREEN_NARROW
+      ln.push_back({"", 0, x.out, (int)i, false, BUBBLE_TOP, "", 0, 0});          // room inside the bubble above the first line
       for (auto &s : w) ln.push_back({s, TFT_WHITE, x.out, (int)i, false, lineH, "", 0, 0});
 #else
       for (auto &s : w) ln.push_back({s, x.out ? (uint16_t)TFT_GREEN : (uint16_t)TFT_WHITE, x.out, (int)i, false, lineH, "", 0, 0});
@@ -354,17 +356,19 @@ struct MsgUi {
       if (x.out) { meta = stampText(x.epoch) + stateText(x, now); if (x.state == msg::S_QUEUED && heldBehind(th, i)) meta = "waiting for the earlier message"; }
       else { std::string a = stampText(x.epoch) + ageText(x.epoch), sig; if (x.rssi) { char b[40]; if (x.snr4) snprintf(b, sizeof b, "%d dBm  SNR %+.1f", x.rssi, x.snr4 / 4.0); else snprintf(b, sizeof b, "%d dBm", x.rssi); sig = b; } meta = a + (!a.empty() && !sig.empty() ? "  " : "") + sig; }
       #if SCREEN_NARROW
-      if (x.out) {                                            // the time, then how far it got in its own colour; the bubble as wide as its widest line
+      if (x.out) {                                            // the time, then how far it got in its own colour
         const bool held = x.state == msg::S_QUEUED && heldBehind(th, i);
         std::string when = held ? "" : stampText(x.epoch), how = held ? "waiting for the earlier message" : stateText(x, now);
-        ln.push_back({when, C_META, true, (int)i, true, 17, how, bubbleStateColor(x.state), 0});
+        ln.push_back({when, C_META, true, (int)i, true, 14 + BUBBLE_GAP, how, bubbleStateColor(x.state), 0});
+      } else ln.push_back({meta, C_META, false, (int)i, true, 14 + BUBBLE_GAP, "", 0, 0});
+      {                                                       // the bubble is as wide as its widest line
         int wide = 0; for (int k = firstLine[i]; k < (int)ln.size(); k++) {
           if (ln[k].meta) { tinyFont(D); wide = std::max(wide, (int)(D.textWidth(ln[k].t.c_str()) + D.textWidth(ln[k].tail.c_str()))); }
           else { bigFont(D); wide = std::max(wide, richWidth(D, ln[k].t)); }
         }
         plainFont(D);
         for (int k = firstLine[i]; k < (int)ln.size(); k++) ln[k].wide = wide + 2 * BUBBLE_PAD;
-      } else ln.push_back({meta, C_META, false, (int)i, true, 17, "", 0, 0});
+      }
 #else
       ln.push_back({meta, x.out ? stateColor(x.state) : (uint16_t)0xC618, x.out, (int)i, true, 13, "", 0, 0});
 #endif
@@ -381,12 +385,14 @@ struct MsgUi {
     for (int k = thrTop; k < (int)ln.size() && y + ln[k].h <= SCREEN_H - 14; k++) {
       const Ln &l = ln[k]; bool sel = l.msgPos == thrSel;
 #if SCREEN_NARROW
-      const int tall = l.meta ? l.h - 3 : l.h;                     // a gap below each message
-      const int left = l.right ? SCREEN_W - BUBBLE_EDGE - l.wide : 0;
-      const uint16_t bg = l.right ? C_MINE : C_BG;
-      if (l.right) D.fillRect(left, y, l.wide, tall, C_MINE);
-      if (sel) D.fillRect(l.right ? left - 5 : 0, y, 3, tall, C_PICK);
-      const int x = l.right ? left + BUBBLE_PAD : 8;
+      const int left = l.right ? SCREEN_W - BUBBLE_EDGE - l.wide : BUBBLE_EDGE;
+      const uint16_t bg = l.right ? C_MINE : C_THEIRS;
+      if (k == thrTop || ln[k - 1].msgPos != l.msgPos) {          // the first line shown of a message: its whole bubble, under all its lines
+        int tall = 0; for (int n = k; n < (int)ln.size() && ln[n].msgPos == l.msgPos && y + tall + ln[n].h <= SCREEN_H - 14; n++) tall += ln[n].h - (ln[n].meta ? BUBBLE_GAP : 0);
+        D.fillRoundRect(left, y, l.wide, tall, BUBBLE_ROUND, bg);
+        if (sel) D.fillRect(l.right ? left - 5 : 2, y + 3, 3, tall - 6, C_PICK);
+      }
+      const int x = left + BUBBLE_PAD;
       if (l.meta) {
         tinyFont(D); D.setTextColor(l.col, bg); D.setCursor(x, y + 1); D.print(l.t.c_str());
         if (!l.tail.empty()) { D.setTextColor(l.tailCol, bg); D.setCursor(x + D.textWidth(l.t.c_str()), y + 1); D.print(l.tail.c_str()); }
