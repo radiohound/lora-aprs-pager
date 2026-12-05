@@ -1,0 +1,102 @@
+# Low power on the LilyGO T-Deck
+
+Where a T-Deck spends its battery, what we changed, and what did not help. Measured on **one T-Deck** (433 MHz, SX1262, u-blox GPS) with a power
+analyser on the battery connector at 3.95 V, on 2026-12-05. The pager has [its own page](low-power.md).
+
+## What we ended up with
+
+| Screen off, still listening | With our keyboard firmware | With LilyGO's keyboard firmware |
+|---|---|---|
+| **Asleep** (between wake-ups) | **19.5 mA** | 32.5 mA |
+| **GPS awake**, looking for a position | about 42 mA | about 53 mA |
+| **Average**, GPS wake-ups included | **about 25 mA** | about 37 mA |
+| **On the 2000 mAh battery** (calculated) | **about 69 hours, nearly 3 days** | about 46 hours |
+
+| Screen on | Current | Hours on 2000 mAh (calculated) |
+|---|---|---|
+| Full brightness | about 100 to 106 mA | about 16 |
+| Dimmed | about 75 mA | about 23 |
+
+Before this work the T-Deck drew about **53 mA** with the screen off, even with the GPS asleep.
+
+The averages had the GPS awake about a quarter of the time (a window seat, indoors); under open sky its searches should be shorter and the
+average lower. Hours use 85 % of the rated capacity and do not count transmissions or screen use. **The battery has not been run down** to
+check them.
+
+## How to get the most from it (nothing to set up)
+
+* **Let the screen go off.** It dims after 30 seconds and goes off after a minute by default. A dimmed screen costs about 50 mA more than a
+  dark one. **Menu, Lock screen** switches it off at once.
+* **Leave GPS sleep on** (Menu, Settings, GPS, power and clock).
+* **Unplug USB** when you care about the current: on USB the T-Deck does not light-sleep.
+* **Give the GPS some sky.** Every second it searches costs about as much as two seconds asleep.
+
+## What saves the power
+
+| Change | Effect measured |
+|---|---|
+| **GPS sleeps** while the screen is off, waking every minute while moving and every few minutes when still | awake it costs about 7 to 9 mA more |
+| **Time and position told to the GPS after every wake** (this board gives it no clock of its own) | by a window: wakes of 13 to 180 s, some with no fix, became 6 s in a short test |
+| **40 MHz** processor with the screen dark | 7.5 mA |
+| **Light sleep** between events: wakes for a packet, the trackball press, and twice a second for the keyboard | from about 44 mA to 32.5 mA |
+| **Our keyboard firmware** (optional, see below) | 13 mA asleep, 11 mA while the GPS is awake |
+| **Screen panel and touch controller asleep** | the touch controller alone: 1.5 mA |
+
+## Where the current goes
+
+The T-Deck has two supplies. One is **switched** by the main processor and feeds the radio, the keyboard's own processor, the SD card, the
+microphone converter and the trackball sensors. The other is **always on**: the main processor, the screen's logic, the touch controller and
+the GPS.
+
+With the main processor in light sleep (LilyGO's keyboard firmware):
+
+| Part | Current |
+|---|---|
+| Main processor asleep, screen logic, sleeping GPS and touch controller (switched supply off) | 10.7 mA |
+| Radio listening | about 5.5 mA |
+| Keyboard processor, SD card, microphone, trackball sensors | about 15.5 mA |
+| of which the SD card | only about 1 mA |
+
+The radio shares the switched supply with the keyboard, so the keyboard cannot simply be powered off while listening. Its own firmware has to
+sleep.
+
+## The keyboard firmware
+
+The keys are read by a **second processor**, an ESP32-C3. LilyGO's example firmware for it scans the keys without ever sleeping. Ours
+(`src/tdeck_keyboard`, based on theirs) sleeps until a key is pressed.
+
+* **First install: wires, once.** The keyboard has a six-hole header beside the reset button: **TX, RX, BOOT, RST, GND, VCC**. You need a
+  **3.3 V USB-serial adapter**: adapter RXD to TX, TXD to RX, GND to ground; leave both power holes alone. Hold **BOOT to ground while
+  switching the T-Deck on** and the chip waits for a new program. The holes are bare: a soldered header is much easier than wires held in place.
+* **Save the original first**, so you can always go back:
+  `esptool.py --chip esp32c3 --port <adapter> --before no_reset --after no_reset read_flash 0 0x400000 keyboard-backup.bin`
+* **Build and write:** `pio run -e tdeck_keyboard`, then `esptool.py ... write_flash 0x0 bootloader.bin 0x8000 partitions.bin 0xe000
+  boot_app0.bin 0x10000 firmware.bin` (from `.pio/build/tdeck_keyboard/`; `boot_app0.bin` comes with the Arduino core).
+* **Later updates need no wires:** `python tools/kb_update.py <T-Deck's USB port>` sends the new keyboard firmware through the T-Deck.
+
+It is **new**: installed on one T-Deck and updated that way once; keys worked afterwards. It has not had long daily use. The main firmware works
+with either keyboard firmware.
+
+## What did not help
+
+* Switching the **radio's boosted receive gain** off: no measurable change, so it stays on.
+* **Powering down the microphone converter** by command: no change.
+* Driving the lines into unpowered parts **low rather than leaving them as inputs**: no difference.
+
+## Traps we met
+
+* **Sleep from 80 MHz, not 40.** On the pager, entering light sleep at 40 MHz left its memory slow until a restart.
+* **A change on the GPS's receive line wakes it.** One test "found" 9 mA of mystery current that was only the GPS woken up.
+* **Switching the switched supply back on abruptly can brown the processor out.** The firmware now cycles it only when the SD card does not
+  answer.
+* **The keyboard chip needs DIO flash mode**; two of its key lines are on pins a quad flash would use.
+
+## Not tried yet
+
+Running the battery down; current while driving; the radio listening in bursts; a lower screen brightness; letting the keyboard signal the main
+processor instead of being asked twice a second.
+
+## Measuring it yourself
+
+`pio run -e tdeck_power` is a test build: on battery, after the screen goes off, it steps through the power states by itself (30 s each, marked
+by short spikes) and then restarts. The steps are listed at the top of `src/app/tdeckmeasure.h`.

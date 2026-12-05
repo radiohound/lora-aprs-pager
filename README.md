@@ -442,18 +442,11 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   It stays silent after a crash or a restart of its own.
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
-- **Power saving so far:** the screen dims (after 30 s) and turns off (after 1 minute), the processor then runs at 40 MHz on battery and light-sleeps
-  while the GPS is asleep (waking for a packet, the trackball press and twice a second for the keyboard), its panel then sleeps (the unused touch
-  controller sleeps all the time), and while the screen is off the **GPS sleeps**, waking for a fix every minute while you move and every few minutes
-  once you stand still (the pager's schedule, without its motion sensor, so after standing still it can take that long to notice you have set off).
-  The radio keeps listening. Measured at the battery connector (3.95 V), dark with LilyGO's keyboard firmware: 53 mA with only the screen off, 32.5 mA
-  light-sleeping, 37 mA averaged over the GPS wake-ups. With our **keyboard firmware** (next paragraph) as well: 19.5 mA asleep and about 25 mA
-  averaged. The screen lit draws about 100 mA, dimmed 75. Switch it off with its power switch.
-- **Optional keyboard firmware.** The T-Deck's keyboard has its own processor (an ESP32-C3), and LilyGO's example firmware for it never sleeps. Ours
-  (`pio run -e tdeck_keyboard`) light-sleeps until a key is pressed. The first install needs wires on the keyboard's six-hole header and a 3.3 V
-  USB-serial adapter, with the BOOT hole held to ground at power-on; **save the keyboard's flash first** (`esptool.py --chip esp32c3 --before no_reset
-  read_flash 0 0x400000 keyboard-backup.bin`). Later updates go through the T-Deck's own USB: `python tools/kb_update.py <port>`. It has been tried on
-  the author's one T-Deck.
+- **Power saving:** with the screen off it draws about **19.5 mA asleep and 25 mA on average** with our optional keyboard firmware (32.5 and 37 mA
+  with LilyGO's), roughly 2 to 3 days on a 2000 mAh battery, calculated, not run down. The screen dims after 30 s and goes off after a minute; the GPS
+  sleeps between fixes (after standing still it can take a few minutes to notice you have set off: there is no motion sensor); the radio keeps
+  listening. Switch it off with its power switch. What was measured, how it was done and the keyboard firmware are in **[T-Deck low
+  power](docs/tdeck-low-power.md)**.
 - **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's other savings. The GPS's power cannot be switched
   off on its own. The touchscreen is not used.
 
@@ -589,6 +582,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 | `docs/disassembly.md`, `docs/disassembly/`, `docs/video/` | taking the pager apart, with photos; the video of the heading-up map |
 | `docs/benchmarks.md` | tile and vector measurements |
 | `docs/low-power.md` | where the power goes on this board, what was measured, how to save energy |
+| `docs/tdeck-low-power.md` | the same for the T-Deck, and its keyboard firmware |
 | `docs/power-tests.md` | what each power test ran and switched, and the long battery runs |
 
 ## Not done yet
