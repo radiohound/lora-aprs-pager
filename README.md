@@ -113,7 +113,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
   start-up picture and does not wait for GPS: 5 s, longer only to finish scrolling); the credits are also in Help,
   page 4.
 - **It talks (new; in release v0.1.0-alpha.4 and later).** Choose the message sound **Text to Speech (read aloud)** and a message for you is read
-  out: who it is from (the call sign in groups, "K 6, A T V, 7") and the text, with emoticons said by name. The voice is **PicoTTS** (American
+  out: who it is from (the call sign in groups, "K 6, A T V, dash 7") and the text, with emoticons said by name. The voice is **PicoTTS** (American
   English), made on the pager. A message is cut at 100 characters and the speech at 20 seconds; **a press of the wheel stops it**; it is read
   about 6 seconds after the message arrives, so that the acknowledgement goes first. Speech starts after about 1 to 2 seconds and **plays in the
   background**, so the map, GPS, radio and keys go on. When the pager cannot do what you ask, it also says why in a few words. **Tried** on two pagers: sample messages, long digit strings (cut at the limit), a received message read aloud, stopping it with

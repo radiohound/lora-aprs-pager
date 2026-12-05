@@ -9,12 +9,12 @@ static void same(const std::string &raw, const char *want, const char *what) {
   std::string got; for (char c : raw) if (c != SPEECH_GAP_MARK && c != SPEECH_PAUSE_MARK) got += c;                    // the letter pause marks are checked on their own
  if (got != want) { fails++; printf("FAIL: %s: got \"%s\", wanted \"%s\"\n", what, got.c_str(), want); } }
 int main() {
-  same(speakCall("K6ATV-7"), "K 6, A T V, 7", "a call sign is spelled, with its SSID");
+  same(speakCall("K6ATV-7"), "K 6, A T V, dash 7", "a call sign is spelled, with its SSID and the dash");
   same(speakCall("k6atv"), "K 6, A T V", "lower case is said as capitals");
   same(speakCall("N0CALL-"), "N 0, C A L L", "a dash at the end is not said");
-  same(speakCall("N0DEMO-11"), "N 0, D E M O, 11", "the number after the dash as a number");
+  same(speakCall("N0DEMO-11"), "N 0, D E M O, dash 11", "the number after the dash as a number");
   same(speakCall("W6MRA"), "W 6, M R A", "groups");
-  same(speakCall("N6AZ-B"), "N 6, A Z, B", "a letter after the dash");
+  same(speakCall("N6AZ-B"), "N 6, A Z, dash B", "a letter after the dash");
   same(speakCall("2E0AB"), "2 E 0, A B", "split after the last digit");
   same(speakCall("WIDE"), "W I D E", "no digit: one group");
   same(speakCall(""), "", "nothing for no call sign");
@@ -24,7 +24,7 @@ int main() {
   same(speakText("tab\there\x01\x7f"), "tab here", "control characters become spaces");
   same(speakText("caf\xc3\xa9"), "caf", "non-ASCII is dropped");
   same(speakText("<3"), "heart", "an emoticon alone");
-  same(speakMessage("K6ATV-7", "QSL 73"), "Message from K 6, A T V, 7. QSL 73", "who from, then the message");
+  same(speakMessage("K6ATV-7", "QSL 73"), "Message from K 6, A T V, dash 7. QSL 73", "who from, then the message");
   same(speakMessage("K6ATV", ""), "Message from K 6, A T V.", "an empty message: only who from");
 
   same(speakLimit("aaaaaaaaaa !!!!!!"), "aaa !!!", "a long run of one character is said three times");

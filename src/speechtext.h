@@ -1,6 +1,6 @@
 // Reading a message aloud (the message sound "Read it aloud", msgsounds.h): what the pager says, and making it ready for the speaker. The
 // speech itself is made on the pager by PicoTTS (src/app/tts.cpp); this part is plain C++, tested in test/host/test_speechtext.cpp.
-//  - Call signs are spelled letter by letter in groups ("K 6, A T V, 7"), as a synthesiser would otherwise try to say them as words.
+//  - Call signs are spelled letter by letter in groups ("K 6, A T V, dash 7"), as a synthesiser would otherwise try to say them as words.
 //  - Emoticons are said by name (":)" is "smile"), using the same list as the screen (emoticons.h).
 //  - Only printable ASCII is passed on, without angle brackets (the engine would take them as commands).
 //  - The sound is brought to the same loudness as the other sounds.
@@ -21,15 +21,19 @@ static const char SPEECH_GAP_MARK = '\x1f';
 static const int SPEECH_LETTER_GAP_MS = 100;
 // After who a message is from, before its text: a second mark, a longer pause.
 static const char SPEECH_PAUSE_MARK = '\x1e';
+#ifdef BOARD_TDECK
+static const int SPEECH_SENDER_PAUSE_MS = 1200;          // the T-Deck: a longer one was asked for
+#else
 static const int SPEECH_SENDER_PAUSE_MS = 700;
+#endif
 static const int SPEECH_SPEED = 100;                    // PicoTTS speed, percent of its normal (the pager and tools use it)
 // Limits. A received message is a stranger's text: digits and symbols take far longer to say than to write, and the pager can do nothing
 // else while it speaks. The message text is cut at SPEECH_MAX_CHARS (after emoticon names), and the sound never exceeds SPEECH_MAX_S.
 static const size_t SPEECH_MAX_CHARS = 100;
 static const int SPEECH_MAX_S = 20;
 static const size_t SPEECH_MAX_SAMPLES = (size_t)SPEECH_RATE_HZ * SPEECH_MAX_S;
-// "K6ATV-7" -> "K 6, A T V, 7": the call sign in two groups (up to its last digit, then the letters after it), then the number after the
-// dash. Lower case letters are said as capitals; anything that is not a letter or digit is left out.
+// "K6ATV-7" -> "K 6, A T V, dash 7": the call sign in two groups (up to its last digit, then the letters after it), then "dash" and what
+// follows it. Lower case letters are said as capitals; anything that is not a letter or digit is left out.
 inline std::string speakCall(const char *call) {
   std::string base, ssid; bool dashed = false;
   for (const char *p = call; p && *p; p++) {
@@ -45,7 +49,7 @@ inline std::string speakCall(const char *call) {
   if (split < base.size()) out += ", " + group(base.substr(split));
   if (!ssid.empty()) {                                        // a number is said as a number ("11" eleven); letters one by one
     std::string t = ssid.find_first_not_of("0123456789") == std::string::npos ? ssid : group(ssid);
-    out += out.empty() ? t : ", " + t; }
+    out += out.empty() ? t : ", dash " + t; }
   return out;
 }
 // The message text made ready to be spoken: emoticons by name, printable ASCII only, runs of spaces made one.
