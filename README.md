@@ -446,9 +446,14 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   while the GPS is asleep (waking for a packet, the trackball press and twice a second for the keyboard), its panel then sleeps (the unused touch
   controller sleeps all the time), and while the screen is off the **GPS sleeps**, waking for a fix every minute while you move and every few minutes
   once you stand still (the pager's schedule, without its motion sensor, so after standing still it can take that long to notice you have set off).
-  The radio keeps listening. Measured at the battery connector (3.95 V): about 106 mA with the screen full, 75 mA dimmed; dark with the GPS asleep, 53
-  mA at 80 MHz, 44 mA at 40 MHz, and 32.5 mA in light sleep (37 mA averaged over the GPS wake-ups, with the GPS seeing only part of the sky). Space
-  unlocking and a message received while asleep have been tried once. Switch it off with its power switch.
+  The radio keeps listening. Measured at the battery connector (3.95 V), dark with LilyGO's keyboard firmware: 53 mA with only the screen off, 32.5 mA
+  light-sleeping, 37 mA averaged over the GPS wake-ups. With our **keyboard firmware** (next paragraph) as well: 19.5 mA asleep and about 25 mA
+  averaged. The screen lit draws about 100 mA, dimmed 75. Switch it off with its power switch.
+- **Optional keyboard firmware.** The T-Deck's keyboard has its own processor (an ESP32-C3), and LilyGO's example firmware for it never sleeps. Ours
+  (`pio run -e tdeck_keyboard`) light-sleeps until a key is pressed. The first install needs wires on the keyboard's six-hole header and a 3.3 V
+  USB-serial adapter, with the BOOT hole held to ground at power-on; **save the keyboard's flash first** (`esptool.py --chip esp32c3 --before no_reset
+  read_flash 0 0x400000 keyboard-backup.bin`). Later updates go through the T-Deck's own USB: `python tools/kb_update.py <port>`. It has been tried on
+  the author's one T-Deck.
 - **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's other savings. The GPS's power cannot be switched
   off on its own. The touchscreen is not used.
 
