@@ -417,16 +417,16 @@ background playing of it and the charger and gauge changes; speech's effect on b
 *How each figure was obtained, and the power use of the parts we measured, are in the [power notes](docs/low-power.md#what-we-ended-up-with); what
 each test ran is in [power tests](docs/power-tests.md).*
 
-## LilyGO T-Deck (in progress, not released)
+## LilyGO T-Deck Plus (in progress, not released)
 
-The same application also builds for a **LilyGO T-Deck (433 MHz, SX1262, with GPS)**. There is **no release or web installer for it yet**, and
-it has had little use: it has been tried on the author's one T-Deck.
+The same application also builds for a **LilyGO T-Deck Plus (433 MHz, SX1262, u-blox GPS)**. There is **no release or web installer for it yet**, and
+it has had little use: it has been tried on the author's one T-Deck Plus.
 
 **Tried on it:** the vector map, GPS position, hearing stations and showing their symbols, a beacon heard by another station, messages and their
 acknowledgements, setting up from a phone, the screen dimming and going off, and the message sounds and read-aloud, also from a dark screen.
 
 **Not tried yet, or not known:** automatic beacons on the road, the low battery warnings, how close the battery percentage is, how long the
-battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been used with a vector map card; raster tiles have not been tried on it.
+battery lasts, and the plain T-Deck or other variants (the GPS is expected to talk at 38400 baud, as the Plus's u-blox one does). It has been used with a vector map card; raster tiles have not been tried on it.
 
 **Different from the pager:**
 

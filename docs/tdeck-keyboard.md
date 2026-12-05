@@ -1,10 +1,10 @@
-# The T-Deck's keyboard processor: a low-power firmware
+# The T-Deck Plus's keyboard processor: a low-power firmware
 
 The T-Deck's keys are not read by the main processor. They have a **processor of their own, an ESP32-C3** (4 MB of flash, with WiFi and
 Bluetooth it never uses), which scans the key matrix and hands typed characters to the main processor over I2C. This page is about replacing its
 firmware with one that sleeps: what it saves, how to install it, how to go back, and how it works.
 
-It has been done on **one T-Deck**, once, on 2026-12-05. It worked, and the keys worked afterwards. It has not had long daily use.
+It has been done on **one T-Deck Plus**, once, on 2026-12-05. It worked, and the keys worked afterwards. It has not had long daily use.
 
 ## What it saves
 

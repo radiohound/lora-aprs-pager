@@ -1,6 +1,6 @@
-# Low power on the LilyGO T-Deck
+# Low power on the LilyGO T-Deck Plus
 
-Where a T-Deck spends its battery, what we changed, and what did not help. Measured on **one T-Deck** (433 MHz, SX1262, u-blox GPS) with a power
+Where a T-Deck spends its battery, what we changed, and what did not help. Measured on **one T-Deck Plus** (433 MHz, SX1262, u-blox GPS, 2000 mAh) with a power
 analyser on the battery connector at 3.95 V, on 2026-12-05. The pager has [its own page](low-power.md).
 
 ## What we ended up with
