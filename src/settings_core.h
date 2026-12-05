@@ -13,7 +13,11 @@ struct PagerSettings {
   char call[10] = "N0CALL";        // N0CALL = not set yet: the pager will not transmit until you set a real call sign
   char path[21] = "WIDE1-1";
   char table = '/', sym = '[';     // APRS symbol: person
+#ifdef BOARD_TDECK
+  char comment[44] = "LilyGO T-Deck Plus";
+#else
   char comment[44] = "T-LoRa Pager";
+#endif
   int commentEvery = 10;            // the comment goes with the first beacon and then every this many
   char status[63] = "";             // a status report, sent as its own packet after a beacon; empty = none
   int statusMin = 60;               // at least this many minutes between status reports
