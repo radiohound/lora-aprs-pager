@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <SD.h>
+#include <Wire.h>
 #include <RadioLib.h>
 #include "pins.h"
 #include "xl9555.h"
@@ -42,6 +43,17 @@ static bool boardPowerOn(XL9555 &) {
     boardPartsOn();
   }
   return true;
+}
+// The touch controller (Goodix GT911, on the keyboard's I2C bus, which the caller has started) scans on its own although the application does
+// not use touch: it is put to sleep. It sleeps on command 5 in register 0x8040 with its interrupt line held low; to use touch later, that line
+// is driven high for a few milliseconds to wake it. It answers at one of two addresses.
+static uint8_t boardTouchAt = 0; static bool boardTouchSlept = false;      // where it answered (0: nowhere), and whether it took the command
+static void boardTouchSleep() {
+  for (uint8_t a : {0x5D, 0x14}) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { boardTouchAt = a; break; } }
+  if (!boardTouchAt) return;
+  pinMode(PIN_TOUCH_INT, OUTPUT); digitalWrite(PIN_TOUCH_INT, LOW);
+  Wire.beginTransmission(boardTouchAt); Wire.write(0x80); Wire.write(0x40); Wire.write(0x05);
+  boardTouchSlept = Wire.endTransmission() == 0;
 }
 static bool boardSdMount() { return SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8); }
 static void boardSdSelectIdle() { pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); }

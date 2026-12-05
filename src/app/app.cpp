@@ -1233,6 +1233,9 @@ void setup() {
   rtcRead();                                // the time the RTC chip kept, until GPS gives a better one
   rstHistBoot();                            // after the clock, so the record has the time
   bool xpOk = boardPowerOn(xp);
+#ifdef BOARD_TDECK
+  boardTouchSleep();                                         // the touch screen is not used yet
+#endif
   tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
 #ifdef BOARD_TDECK
@@ -1391,7 +1394,7 @@ static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool as
 // Power items, switched while the screen is off. The P serial command turns each off or on to measure what it saves.
 static bool setupMode = false;
 #ifdef BOARD_TDECK
-static bool pwrPanel = false, pwrSd = false;                 // the T-Deck only turns the backlight off: the panel, the card and the processor stay awake
+static bool pwrPanel = true, pwrSd = false;                  // the T-Deck sleeps the panel with the screen off; the card and the processor stay awake
 static bool pwrGps = true, pwrSleep = false;
 #else
 static bool pwrPanel = true, pwrSd = true;                  // true = this saving is active
@@ -2810,6 +2813,9 @@ void loop() {
           else if (cmd[1] == 'X') { if (radioOk) pxRun(); else Serial.println("PX: no radio"); }
           else if (cmd[1] == 'T') { cadForceTimeout = true; Serial.println("the next channel check will act stuck"); }
           else if (cmd[1] == 'L') { pwrSleep = cmd[2] == '1'; }
+#ifdef BOARD_TDECK
+            Serial.printf("touch controller: %s (address 0x%02x)\n", boardTouchSlept ? "put to sleep" : (boardTouchAt ? "did NOT take the sleep command" : "not found"), boardTouchAt);
+#endif
           Serial.printf("power: panel sleep %s, SD rail %s, GPS sleep %s, light sleep %s, screen %d, cpu %d MHz\n", pwrPanel ? "on" : "off", pwrSd ? "on" : "off", pwrGps ? "on" : "off", pwrSleep ? "on" : "off", screenState, getCpuFrequencyMhz());
         }
         else if (cmd[0] == 'R') { Serial.println("restarting"); delay(100); esp_restart(); }

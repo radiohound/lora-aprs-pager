@@ -30,6 +30,7 @@
 
 #define PIN_GPS_RX 44      // ESP32 receives on 44, sends on 43, as the CA2RXU firmware opens the port (its names "GPS_RX 43" are the GPS's side). Receiving on 44 confirmed on a T-Deck.
 #define PIN_GPS_TX 43
+#define PIN_TOUCH_INT 16   // the touch controller's interrupt line (schematic: ESP_TP_INT)
 #define GPS_BAUD 38400
 
 #define PIN_BATTERY 4      // battery voltage through a divider by 2

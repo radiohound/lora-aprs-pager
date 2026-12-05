@@ -441,7 +441,8 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   It stays silent after a crash or a restart of its own.
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
-- **Power saving so far:** the screen dims and turns off, and while it is off the **GPS sleeps**, waking for a fix every minute while you move
+- **Power saving so far:** the screen dims and turns off, its panel then sleeps (the unused touch controller sleeps all the time), and while the
+  screen is off the **GPS sleeps**, waking for a fix every minute while you move
   and every few minutes once you stand still (the pager's schedule, without its motion sensor, so after standing still it can take that long to
   notice you have set off). The processor and radio keep running. What it saves has not been measured. Switch it off with its power switch.
 - **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's light sleep and other savings. The GPS's power cannot be switched
