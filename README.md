@@ -447,8 +447,8 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   controller sleeps all the time), and while the screen is off the **GPS sleeps**, waking for a fix every minute while you move and every few minutes
   once you stand still (the pager's schedule, without its motion sensor, so after standing still it can take that long to notice you have set off).
   The radio keeps listening. Measured at the battery connector (3.95 V): about 106 mA with the screen full, 75 mA dimmed; dark with the GPS asleep, 53
-  mA at 80 MHz, 44 mA at 40 MHz, and 32 mA in light sleep in a test run (the light sleep in the application itself is not yet measured). Switch it off
-  with its power switch.
+  mA at 80 MHz, 44 mA at 40 MHz, and 32.5 mA in light sleep (37 mA averaged over the GPS wake-ups, with the GPS seeing only part of the sky). Space
+  unlocking and a message received while asleep have been tried once. Switch it off with its power switch.
 - **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's other savings. The GPS's power cannot be switched
   off on its own. The touchscreen is not used.
 
