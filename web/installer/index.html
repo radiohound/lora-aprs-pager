@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install the LoRa APRS firmware on a T-LoRa Pager</title>
+<meta name="description" content="Install LoRa APRS tracker, map and messenger firmware on the LilyGO T-LoRa Pager (433 MHz) from your browser.">
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f4f6f9; --card: #ffffff; --ink: #17202b; --soft: #5b6675; --line: #dfe4ea; --accent: #0f7b6c; --accent-ink: #ffffff;
+    --warn-bg: #fff6da; --warn-line: #e5b84b; --code: #eef1f5; --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px rgba(16, 24, 40, .07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f141a; --card: #171e26; --ink: #e8edf3; --soft: #9aa7b6; --line: #2a3441; --accent: #2bb7a2; --accent-ink: #06201c;
+            --warn-bg: #2b2411; --warn-line: #7d6424; --code: #222c37; --shadow: none; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); }
+  .hero { background: linear-gradient(135deg, #0b1f2a 0%, #0e3b3f 55%, #10685b 100%); color: #f2fbf9; }
+  .hero .in { max-width: 1040px; margin: 0 auto; padding: 44px 22px 40px; display: grid; grid-template-columns: 1.25fr .75fr; gap: 36px; align-items: center; }
+  .eyebrow { text-transform: uppercase; letter-spacing: .14em; font-size: 12px; font-weight: 700; color: #8fe3d3; margin: 0 0 10px; }
+  h1 { font-size: clamp(28px, 4.4vw, 42px); line-height: 1.12; margin: 0 0 14px; }
+  .lead { font-size: 18px; color: #cfe9e4; margin: 0 0 22px; max-width: 34em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .chips li { border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.08); border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+  .photo { justify-self: center; max-width: 320px; width: 100%; }
+  .photo img { width: 100%; border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,.45); display: block; }
+  .photo figcaption { font-size: 12px; color: #a9d5cd; text-align: center; margin-top: 8px; }
+  main { max-width: 1040px; margin: 0 auto; padding: 26px 22px 60px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px 24px; box-shadow: var(--shadow); margin-bottom: 20px; }
+  h2 { font-size: 21px; margin: 0 0 12px; }
+  h3 { font-size: 16px; margin: 0 0 6px; }
+  .warn { background: var(--warn-bg); border-color: var(--warn-line); box-shadow: none; }
+  .warn ul { margin: 6px 0 0; padding-left: 20px; }
+  .steps { counter-reset: s; list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+  .steps > li { counter-increment: s; position: relative; padding-left: 50px; min-height: 34px; }
+  .steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 700; display: grid; place-items: center; }
+  .install { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+  .btn { font: inherit; font-size: 18px; font-weight: 700; border: 0; border-radius: 10px; padding: 14px 28px; background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  .version { color: var(--soft); font-size: 14px; }
+  .nope { background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 12px 14px; display: block; }
+  .tip { background: var(--code); border-radius: 10px; padding: 10px 14px; margin-top: 10px; font-size: 15px; }
+  code, pre { background: var(--code); border-radius: 6px; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { padding: 1px 5px; }
+  pre { padding: 12px 14px; overflow-x: auto; margin: 8px 0; }
+  kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 6px; font: 13px ui-monospace, Menlo, monospace; background: var(--card); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+  .feature { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .feature p { margin: 0; color: var(--soft); font-size: 14.5px; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; } @media (max-width: 620px) { .shots { grid-template-columns: 1fr; } }
+  .shots figure { margin: 0; } .shots img { width: 100%; border-radius: 10px; border: 1px solid var(--line); display: block; image-rendering: auto; }
+  .shots figcaption { font-size: 13px; color: var(--soft); margin-top: 6px; }
+  details { border-top: 1px solid var(--line); padding: 10px 0; } details:first-of-type { border-top: 0; }
+  summary { cursor: pointer; font-weight: 600; }
+  footer { max-width: 1040px; margin: 0 auto; padding: 0 22px 50px; color: var(--soft); font-size: 13.5px; }
+  @media (max-width: 760px) { .hero .in { grid-template-columns: 1fr; padding-top: 30px; } .photo { max-width: 250px; } .card { padding: 18px; } }
+</style>
+<script type="module" src="vendor/esp-web-tools/install-button.js"></script>
+</head>
+<body>
+<header class="hero">
+  <div class="in">
+    <div>
+      <p class="eyebrow">LilyGO T-LoRa Pager &middot; 433 MHz</p>
+      <h1>A LoRa APRS tracker, map and messenger in your pocket</h1>
+      <p class="lead">Install the firmware straight from your browser. No programming tools needed.</p>
+      <ul class="chips">
+        <li>Offline maps</li><li>Messaging</li><li>Reads messages aloud</li><li>GPS beacons</li><li>Days of battery</li>
+      </ul>
+    </div>
+    <figure class="photo" style="margin:0">
+      <img src="img/pager-photo.jpg" alt="The T-LoRa Pager showing a map with trails and a station list">
+      <figcaption>Illustration with demo stations. Terrain shading is not included, but <a href="https://github.com/radiohound/lora-aprs-pager/blob/main/docs/map-files.md#making-your-own-terrain" target="_blank" rel="noopener" style="color:#8fe3d3">instructions on how to make it and add it to your SD card</a> are.</figcaption>
+    </figure>
+  </div>
+</header>
+
+<main>
+  <section class="card warn">
+    <h2>Before you start</h2>
+    <ul>
+      <li>It is for the <b>LilyGO T-LoRa Pager, 433 MHz, SX1262</b> radio. Not for other boards or other bands.</li>
+      <li><b>It transmits.</b> You need an amateur radio licence and your own call sign. It sends nothing until you save one.</li>
+      <li>It <b>replaces LilyGO's factory firmware</b>. This page does not back it up (<a href="#factory">how to keep or restore it</a>).</li>
+      <li>This is an <b>alpha</b>: testing software, tried by its author on their own pagers.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Install</h2>
+    <ol class="steps">
+      <li>
+        <h3>Use Chrome or Edge on a computer</h3>
+        Safari, Firefox and phones cannot reach the pager.
+      </li>
+      <li>
+        <h3>Connect the pager with a USB-C data cable</h3>
+        Some cables only charge. If no port appears, try another cable.
+      </li>
+      <li>
+        <h3>Click Install and choose the pager's port</h3>
+        <div class="install">
+          <esp-web-install-button manifest="manifest.json">
+            <button class="btn" slot="activate">Install</button>
+            <span class="nope" slot="unsupported">This browser cannot install firmware. Open this page in <b>Chrome</b> or <b>Edge</b> on a computer.</span>
+            <span class="nope" slot="not-allowed">The browser only allows installing from a secure (https) page.</span>
+          </esp-web-install-button>
+          <span class="version">Release <b>{{VERSION}}</b> ({{DATE}})</span>
+        </div>
+        <div class="tip"><b>Updating a pager that already runs this firmware?</b> When asked, leave <b>Erase device</b> <b>unticked</b>: your call sign and
+          settings stay. Tick it for a clean start.</div>
+        <div class="tip"><b>Could not connect?</b> Put the pager in download mode first: hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>, release <kbd>BOOT</kbd>.
+          Then click Install again. The buttons are on the bottom edge.</div>
+      </li>
+      <li>
+        <h3>When it finishes, tap RST</h3>
+        The new firmware starts. If the screen stays dark, tap <kbd>RST</kbd> once more.
+      </li>
+      <li>
+        <h3>Save your call sign</h3>
+        Press the wheel or <kbd>Enter</kbd> for phone setup: scan the code to join the pager's own Wi-Fi, then fill in the page.
+        Or set it on the pager: <kbd>Backspace</kbd> &rarr; <b>Settings</b> &rarr; <b>My station</b>.
+      </li>
+      <li>
+        <h3>Add a map</h3>
+        Put a memory card (FAT32) in your computer and use the <a href="../">web map maker</a>. Without a card the pager still works, showing positions only.
+        <div class="tip"><b>About the shaded hills in the pictures:</b> terrain is <b>not included and not offered for download</b>, and the web map maker's maps
+          have none. You can <a href="https://github.com/radiohound/lora-aprs-pager/blob/main/docs/map-files.md#making-your-own-terrain" target="_blank" rel="noopener">make terrain yourself</a> from public elevation data, with some command line work.</div>
+      </li>
+    </ol>
+  </section>
+
+  <section class="card">
+    <h2>What you get</h2>
+    <div class="grid">
+      <div class="feature"><h3>Maps</h3><p>Offline maps from your memory card, heading-up, with the stations you hear drawn on them. The web map maker's maps have no shaded terrain.</p></div>
+      <div class="feature"><h3>Messages</h3><p>APRS messages with acknowledgements and retries, and emoticons.</p></div>
+      <div class="feature"><h3>It talks</h3><p>Choose Text to Speech and messages are read aloud while the map keeps moving.</p></div>
+      <div class="feature"><h3>Beacons</h3><p>Your position, plain or compressed, with smart beaconing if you like.</p></div>
+      <div class="feature"><h3>Battery</h3><p>About 4 to 5 days with the screen off while still listening (estimated from measurements).</p></div>
+      <div class="feature"><h3>No phone needed</h3><p>Every setting is on the pager; the phone page is there too.</p></div>
+    </div>
+    <div class="shots">
+      <figure><img src="img/demo-streets.png" alt="Close-up map with street names" loading="lazy"><figcaption>Close-up map, heading-up (demo data)</figcaption></figure>
+      <figure><img src="img/demo-terrain.png" alt="Map with shaded terrain and trails" loading="lazy"><figcaption>Shaded terrain: <b>not included</b> (demo data)</figcaption></figure>
+      <figure><img src="img/gps-screen.png" alt="GPS screen with satellites" loading="lazy"><figcaption>GPS screen</figcaption></figure>
+      <figure><img src="img/compose.png" alt="Writing a message" loading="lazy"><figcaption>Writing a message</figcaption></figure>
+    </div>
+  </section>
+
+  <section class="card" id="factory">
+    <h2>Good to know</h2>
+    <details>
+      <summary>Keeping or restoring LilyGO's factory firmware</summary>
+      <p>To keep a copy of your own, <b>before installing</b>, with the pager in download mode and <code>esptool</code> installed:</p>
+      <pre>python -m esptool --chip esp32s3 --port &lt;PORT&gt; read_flash 0x0 0x1000000 pager-factory-16MB.bin</pre>
+      <p>Restore it with:</p>
+      <pre>python -m esptool --chip esp32s3 --port &lt;PORT&gt; write_flash 0x0 pager-factory-16MB.bin</pre>
+      <p>LilyGO also publishes factory images in <a href="https://github.com/Xinyuan-LilyGO/LilyGoLib/tree/master/firmware" target="_blank" rel="noopener">its library</a>.</p>
+    </details>
+    <details>
+      <summary>Installing by hand instead</summary>
+      <p>Download the files from the <a href="https://github.com/radiohound/lora-aprs-pager/releases" target="_blank" rel="noopener">Releases page</a> and follow the
+      <a href="https://github.com/radiohound/lora-aprs-pager#build-and-flash" target="_blank" rel="noopener">instructions</a>.</p>
+    </details>
+    <details>
+      <summary>Something went wrong</summary>
+      <p>Nothing here can permanently break the pager: download mode (hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>) always works, and you can install again.
+      Please <a href="https://github.com/radiohound/lora-aprs-pager/issues" target="_blank" rel="noopener">tell us what happened</a>.</p>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <a href="https://github.com/radiohound/lora-aprs-pager" target="_blank" rel="noopener">Source and documentation</a> (MIT licence) &middot;
+  <a href="../">Web map maker</a> &middot; Installing uses <a href="https://esphome.github.io/esp-web-tools/" target="_blank" rel="noopener">ESP Web Tools</a>
+  (<a href="vendor/esp-web-tools/LICENSE">Apache 2.0</a>) &middot; Speech: PicoTTS by SVOX (Apache 2.0)
+</footer>
+</body>
+</html>

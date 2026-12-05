@@ -1,0 +1,1 @@
+{ "name": "picotts", "version": "1.0.0", "license": "Apache-2.0", "build": { "srcDir": "src", "includeDir": "src", "flags": ["-w", "-O2"] } }

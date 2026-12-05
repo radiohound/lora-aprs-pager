@@ -3,9 +3,12 @@
 A LoRa APRS tracker, station map and messenger for the **LilyGO T-LoRa Pager (433 MHz)**, written from scratch.
 It listens on 433.775 MHz, draws the stations it hears on a map from your own SD card, beacons your position, and sends and receives
 APRS messages with acknowledgements, all on the pager's own screen, rotary knob and keyboard. The map can turn so the way you are moving is at
-the top (heading-up), and a GPS screen shows the satellites in the sky and their signals. Setup is done from a phone.
+the top (heading-up), a GPS screen shows the satellites in the sky and their signals, and it can **read messages aloud**. Settings are changed
+on the pager itself or from a phone.
 
-> **[Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it: [Build and flash](#build-and-flash))
+> **[Install it from your browser](https://radiohound.github.io/lora-aprs-pager/install/)** (Chrome or Edge on a computer)
+> **· [Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it by hand: [Build and flash](#build-and-flash))
+> **· [What is new in each version](#timeline-versions)**
 > **· [Make your map in the browser](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
 > **· [Watch it driving](https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4)** (43 seconds)
 
@@ -18,24 +21,77 @@ the top (heading-up), and a GPS screen shows the satellites in the sky and their
 
 ![The T-LoRa Pager showing a close-up map with shaded terrain, named trails and a station list](docs/screenshots/pager-photo.jpg)
 
-*A photo of the pager showing a close-up vector map with shaded terrain at Henry Coe State Park, in demo mode: the stations are simulated.*
+*A photo of the pager showing a close-up vector map with shaded terrain at Henry Coe State Park, in demo mode: the stations are simulated.
+**The shaded terrain comes from the author's own files and is not included or offered for download**; maps from the web map maker have no terrain
+(you can [make your own](docs/map-files.md#making-your-own-terrain)).*
 
 *Screenshots showing `DEMO MODE` or `N0DEMO` call signs use **demo data**: simulated stations (`N0DEMO-1` to `-8`) in South San Francisco and at Henry Coe State Park, produced by the
 firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
 were replaced with sample values (the summit of Mount Diablo); the rest of it is a real reading. In the map credits picture the credits window was
 placed over a demo map.*
 
+## Timeline (versions)
+
+Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
+notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
+
+### v0.1.0-alpha.6 (2026-12-04): a fix for pagers set up on the pager itself
+
+- 2026-12-04 Fix: settings changed only on the pager's menus, the call sign too, were lost at the next restart if the settings had never been saved
+  from the phone page
+
+### v0.1.0-alpha.5 (2026-12-04): better defaults, and install from your browser
+
+- 2026-12-04 **[Web installer](https://radiohound.github.io/lora-aprs-pager/install/)**: install or update from Chrome or Edge; terrain instructions
+- 2026-12-04 **On by default** now: gyro-steadied heading, predicted position, smart beaconing, compressed beacons with course and speed, altitude, and
+  the comment with every 10th beacon (saved choices are kept)
+
+### v0.1.0-alpha.4 (2026-12-04): the pager talks, and can be set up without a phone
+
+- 2026-12-04 **Messages read aloud** (PicoTTS), in the background while the pager goes on working; spoken reasons when it cannot do something
+- 2026-12-04 **All settings on the pager**, including call sign, symbol and path
+- 2026-12-04 Battery gauge and charger set correctly; battery voltage in the menu
+- 2026-12-03 **Gyro-steadied heading** and **predicted position** (both off by default); better crash records; a message for a card that is not FAT32
+- 2026-12-02 **Radio channel**: SF5 to SF12, bandwidth and frequency
+- 2026-12-02 **Compressed beacons** with course, speed and altitude
+- 2026-11-30 **Smart beaconing** with turn beacons; comment every Nth beacon; status text
+
+### v0.1.0-alpha.3 (2026-11-30): days of battery, maps for anyone, and ready for the road
+
+- 2026-11-30 **[Web map maker](https://radiohound.github.io/lora-aprs-pager/)**: draw your area (United States or Europe) and it puts a public map on the card
+- 2026-11-29 **Doubtful GPS positions held back**, and your marker kept sensible while transmitting
+- 2026-11-29 **New message box and sounds**, low battery warnings, speaker volume, larger notices
+- 2026-11-28 **Vector maps**: public maps at every zoom, close-up streets and trails with shaded terrain; works without an SD card
+- 2026-11-28 **Heading-up map** and a **GPS screen** with the satellites
+- 2026-11-27 **Battery life from about 1 day to about 4 to 5 days** with the screen off, still listening (10.5 mA asleep, about 13 mA average, estimated):
+  40 MHz processor, GPS power off between searches, current leaks removed; measured with a power analyser ([power notes](docs/low-power.md))
+- 2026-11-25 **Follow another station**, repeaters that hear you, status icons, motion wake for the GPS
+- 2026-11-25 Restart history and many reliability fixes
+
+### v0.1.0-alpha.2 (2026-11-23): the first big power saving
+
+- 2026-11-23 **Light sleep with the screen off, still hearing every packet** (about 24 mA instead of about 65 mA); a Help screen
+
+### v0.1.0-alpha.1 (2026-11-23): first release, written from scratch for the pager
+
+- 2026-11-23 **Offline map** from your own SD card, and **heard stations** with their symbols, four views and full packet details (Mic-E too)
+- 2026-11-23 **Beacon** with listen-before-talk
+- 2026-11-23 **Messaging** with acknowledgements and retries, quick replies and emoticon pictures
+- 2026-11-23 **Setup from a phone**, GPS clock, screen dimming with no lock screen, haptics
+
 ## What it does
 
-- **Map.** Reads the standard `<z>/<x>/<y>.png|jpg` raster tile layout from the SD card (the same layout the T-Deck LoRa APRS
-  firmware uses, so one card works in both). Knob to pan and zoom, GPS position, centre on me. Decoded tiles are cached in PSRAM.
+- **Map.** Offline maps from your SD card, two kinds. The easiest: the **[web map maker](https://radiohound.github.io/lora-aprs-pager/)**, where you
+  draw your area (United States or Europe) and it puts a free **public vector map** (OpenStreetMap, by Protomaps) on the card, drawn at every zoom
+  (Chrome or Edge on a computer). It has **no shaded terrain** (that takes [files you make yourself](docs/map-files.md#making-your-own-terrain)). Or **raster tiles** in the standard `<z>/<x>/<y>.png|jpg` layout (the same layout the T-Deck LoRa APRS firmware
+  uses, so one card works in both). Knob to pan and zoom, GPS position, centre on me. Decoded tiles are cached in PSRAM.
 - **Works without an SD card (new).** With no card, or no maps on it, the pager starts as usual and shows **positions only**: you, the heard
   stations in their places relative to you, and a **scale bar** (metres and kilometres). Zoom, pan, heading-up, the station list, messages and
   beacons are used as with a map. The card is looked for **at start-up only**: after putting one in, restart the pager.
 - **Close-up vector maps, zooms 15 to 17 (new).** With vector files on the card, zooming past 14 shows roads, trails, points of interest,
   streams and water drawn by the pager itself, with street and trail names written along their lines (and kept upright as the map turns),
   abbreviated the way maps write them. Under it, **shaded terrain** where you have a terrain file (the author's is 1 m lidar), either **Full**,
-  **Light** or **Off**, and an optional **trail outline** (Menu, **Options**, or the phone page). Where there is no terrain file, contour lines
+  **Light** or **Off**, and an optional **trail outline** (Menu, **Settings**, **Map**, or the phone page). Where there is no terrain file, contour lines
   are drawn. **Off** (Full is the default) draws neither shading nor contour lines, for a **faster map**; it makes no difference to raster maps, whose
   shading is part of the picture.
   With raster maps only, the map stops at 14. Close-up maps from the author's files, measured on one pager: a new view takes about 0.7 to
@@ -51,6 +107,27 @@ placed over a demo map.*
 - **Map credits.** At start-up a small window over the map scrolls through the `credits.txt` files that come with the maps. It closes once all of
   it has been in view (5 s at least) and there is a GPS position, after 60 s at most, or at any key or the knob; the credits are also in Help,
   page 4.
+- **It talks (new; in release v0.1.0-alpha.4 and later).** Choose the message sound **Text to Speech (read aloud)** and a message for you is read
+  out: who it is from (the call sign in groups, "K 6, A T V, 7") and the text, with emoticons said by name. The voice is **PicoTTS** (American
+  English), made on the pager. A message is cut at 100 characters and the speech at 20 seconds; **a press of the wheel stops it**; it is read
+  about 6 seconds after the message arrives, so that the acknowledgement goes first. Speech starts after about 1 to 2 seconds and **plays in the
+  background**, so the map, GPS, radio and keys go on. When the pager cannot do what you ask, it also says why in a few words. **Tried** on two pagers: sample messages, long digit strings (cut at the limit), a received message read aloud, stopping it with
+  the wheel, zooming the map while it talked, and a spoken refusal. **Not yet tried:** speech during a long drive, and its effect on battery life.
+  It uses about 1.6 MB of flash and about 2.5 MB of the extra memory.
+- **All settings on the pager (new).** Menu, **Settings**: **My station** (call sign, comment, status text, symbol, path, typed on the keyboard;
+  the symbol also chosen by name with the knob, the path from the usual ones), **Beacons** and **Beacon contents**, **Radio**, **Map**, **Screen and sound**, and **GPS, power
+  and clock**. A press moves a setting to its next usual value; an unusual value can still be set from the phone page. The rules are the phone
+  page's. **Checked by tests on a computer and partly used on a pager** (path, sound, volume); not every setting has been walked through.
+- **Predicted position (new; on by default from release v0.1.0-alpha.5).** A GPS fix is always a moment old, so while moving, your marker can be drawn ahead of the last fix
+  by the time since it arrived plus a quarter second, **never more than 1.25 s of travel**. Only the picture changes: beacons and distances use the
+  real fix. Needs about 8 km/h. Tested on a computer and switched on for a day with a drive;
+  **how much it helps has not been judged by itself.**
+- **Battery gauge and charger (new).** The gauge chip forgets the battery's capacity when the battery is disconnected and then assumes 3000 mAh
+  instead of **1500 mAh**: the pager now writes it back at start-up. The charger was left at its own default, a 2048 mA limit: the pager now sets
+  **704 mA** (LilyGO's figure) and leaves the charge voltage at 4.208 V. Seen working on one pager. A charge from low takes about 3 hours
+  (estimated). The menu's first battery line also shows the **voltage**.
+- **A card that is not FAT32 (new)** is named at start-up ("Card is exFAT: format it FAT32") instead of looking like no card. Tested on a
+  computer, not yet with such a card in a pager.
 - **Heard stations.** Decodes LoRa APRS position packets (plain and compressed positions, objects), draws each station with its
   APRS symbol (24 px, including overlay letters), and keeps a list. Icons that would overlap are fanned out with a line to the true
   position, and the labels are stacked so none covers another. Your own symbol and call sign are drawn too.
@@ -70,7 +147,7 @@ placed over a demo map.*
   quick replies on the knob, acks and retries (30 s, then doubling, six tries), one open message per addressee, delete with undo,
   ASCII emoticons drawn as pictures on the screen (the text on the air stays plain ASCII), RSSI and SNR on received messages.
   Messages are kept in the pager's flash.
-- **Setup from a phone.** Press Enter: the pager opens its own WiFi hotspot (random password, QR code on the screen) and serves a
+- **Setup from a phone** (or on the pager, above). Press Enter: the pager opens its own WiFi hotspot (random password, QR code on the screen) and serves a
   setup page at `http://192.168.4.1`: call sign, symbol (with a picker), comment, path, power, beacon intervals, haptics, brightness, screen timeout, time zone, the battery shape and how the GPS sleeps while the screen is off.
   The page also has the sounds and speaker volume, heading-up, terrain and trail outline, radio bursts and a Troubleshooting section.
   The hotspot is off again when you leave the screen. **While this screen is open the pager still receives, but sends nothing** (no beacons,
@@ -106,17 +183,59 @@ placed over a demo map.*
   so the top of a heading-up map, the way ahead, stays in view.
 - **A new message is hard to miss (new; tried on one pager with a real message).** A large box shows who it is from and what it says, for 30 seconds or
   until a key (M opens the messages), and a sound is played once for each new message, also with the screen off. Choose on
-  the phone setup page, or on the pager (Menu, **Options**, **Mail**): **robot chirps** (the default, made for this project), **"You've got packet!"** (a synthetic voice, spoken by
-  espeak-ng), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
-- **It says when it cannot (new; the Power off case tried on one pager, the other two not yet).** Asked by hand for something it cannot do (Power off with USB plugged in, a
-  beacon with no GPS fix or no call sign), it shows a box that says why and what to do, and a synthetic voice (espeak-ng) says "I'm afraid I
-  can't do that". The voice can be switched off on the phone setup page.
+  the phone setup page, or on the pager (Menu, **Settings**, **Screen and sound**, **Mail**): **robot chirps** (the default, made for this project), **Text to Speech (read aloud)**, **"You've got packet!"** (a recording of a synthetic
+  voice, made with PicoTTS), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
+- **It says when it cannot (new).** Asked by hand for something it cannot do (Power off with USB plugged in, a beacon with no GPS fix or no call
+  sign), it shows a box that says why and what to do and buzzes; with the message sound **Text to Speech (read aloud)** it also says in a few
+  words why ("USB is plugged in.", "No GPS fix.", "No call sign.").
 - **Video:** the heading-up map on a drive (43 seconds, no sound). Click the picture.
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
-- **Comment and status (new; tried briefly on the air with one pager; not in the v0.1.0-alpha.3 release).** On the phone setup page: **send the comment every N
-  beacons** (the first beacon has it, then every Nth; 1, the default, is every beacon), which makes the others shorter; and an optional **status
+- **Compressed beacons with course and speed, and altitude (new; on by default from release v0.1.0-alpha.5, off in it; sent over days of testing).** On
+  the phone setup page, **Position format**: **Plain text** (what it has always sent) or **Compressed, with course and speed**. The compressed form of the
+  position is 13 characters instead of 19 (a typical beacon is 53 bytes instead of 59), and other stations and aprs.fi can see **which way you are
+  going and how fast**. The course and speed are sent while a recent reading says the pager moves at 3 km/h or more; otherwise only the position.
+  The course is in steps of 4 degrees and the speed to about 4 per cent. **Send the altitude** adds it in feet (`/A=`) in front of the comment, with
+  either format. Tested on a computer against the specification's own example, our own decoder at several places on earth, and an independent decoder
+  (aprslib). **On the air:** one pager, about 17 minutes in all, including one short drive in town (speeds of about 9 to 45 km/h): all 8 compressed
+  beacons were received through two iGates, the course and speed decoded to the turns the pager had logged, parked beacons carried no course or speed,
+  and aprs.fi showed the symbol and altitude correctly. Not yet tried: highway speeds, other receiving software, the pager with the screen off.
+- **Gyro-steadied heading (new; on by default from release v0.1.0-alpha.5, off in it; tried on drives).** On the phone setup page, **Steady the
+  heading with the gyro** (needs heading-up). The gyro carries the direction of the map and the arrow between the GPS readings, and each GPS course corrects it
+  gently, so the map turns smoothly through a corner instead of in the GPS's steps of a second, and the arrow is **not pulled off while the pager transmits**:
+  during a transmission and 3 seconds after it the GPS course is not used at all. The gyro moves the direction only while moving (not at a red light), a GPS course
+  that disagrees by more than 35 degrees three readings in a row wins at once (the pager moved on its mount, or the gyro drifted), and the GPS course is not
+  used to correct while the gyro says it is turning (it lags a turn). Without the gyro it is the GPS alone, as before. **Tried:** the pager's own code was replayed on
+  a recording of one 12 minute drive (screen on, GPS awake), with a transmission simulated every minute that pulled the GPS course off by 35 to 80 degrees:
+  the error inside the transmissions fell from a median of 59 degrees to 0.7, and jumps of 20 degrees or more between redraws from 23 to 3 (of 1,661). **Driven** (setting on): the author found the direction steadier and the map rotation smooth. In the record of one hour of a later day, with 499
+  readings at 15 km/h or more, the shown direction was typically within 1 degree of a good GPS course, and at worst 15 degrees from it while transmitting. The USB command `Y` prints that record. The gyro runs
+  only with the screen on, as before.
+- **Smart beaconing (new; on by default from release v0.1.0-alpha.5, off in it; turns tried on drives, speed timing less so).** Switch it on on the phone setup
+  page. The **While moving** time (60 s by default) is then used at 90 km/h (56 mph) and faster; slower, it is longer in proportion, up to 3
+  times (with 60 s: 90 s at 60 km/h, 120 s at 45 km/h, 180 s at 30 km/h or less, walking included). As before, a timed beacon while moving also
+  needs the **Moved** distance, and standing still the long interval is used. **Turns:** an extra beacon just after the GPS direction has changed
+  enough and is steady again (60 degrees at 8 km/h, about 32 at highway speed), at least 45 s and 50 m after the last beacon; below 8 km/h turns
+  are ignored. Doubtful positions give neither speed nor turns. **With the screen off** the GPS sleeps between fixes, so turns are mostly not
+  noticed, and the speed used is the last one read. **Tried:** one drive of about 8 minutes with this version (one pager, screen on): its log shows seven turn beacons, for turns of 74 to
+  107 degrees, each at least 47 s after the beacon before, none failed or finding the channel busy, and no restarts. Whether they were
+  received has not been checked. A second short drive gave five more turn beacons (turns of 50 to 156 degrees, about 48 s apart), all received. In both drives a turn came
+  before any timed beacon was due, so **the speed timing has not been tried on the road**; it is tested on a computer.
+- **Radio channel: spreading factor, bandwidth and frequency (new; tried briefly on the air; in release v0.1.0-alpha.4 and later).** On the phone
+  setup page (**Radio**) or in the pager's menu (Backspace, **Settings**, **Radio**): spreading factor **SF5 to SF12**, bandwidth **31.25, 62.5, 125, 250
+  or 500 kHz**, and a frequency from **420 to 450 MHz** in 2.5 kHz steps. Two presets, **SF12 standard** (the default) and **SF7 standard**, are both
+  433.775 MHz and 125 kHz. A change takes effect at once and is kept. On the pager the frequency has its own window: turn the knob to change it,
+  press Space to change the step (2.5 kHz, 12.5 kHz, 100 kHz, 1 MHz), press the knob or Enter to keep it, Back cancels. The pager hears **only** stations on the same
+  settings, and only they hear it. It always sends with coding rate 4/5; packets say their own coding rate, so a station sending 4/6 is still
+  received. **SF5 and SF6** are sent with a 12-symbol preamble (Semtech's advice for them) and only work with radios that support them: the pager's
+  SX1262 does, the older SX127x does not (its SF6 is different and it has no SF5). The channel check at those speeds has not been tuned.
+  Check that you may use the frequency you choose. Time on the air of a 70-byte packet at 125 kHz: SF12 3.0 s, SF11 1.6 s, SF10 0.8 s, SF9 0.4 s,
+  SF8 0.2 s, SF7 0.13 s. A **yellow label** is on the map whenever the channel is not the SF12 standard (SF12 with a star: the bandwidth or frequency
+  is not the usual). Receive in bursts only does anything at SF11 and SF12 at 125 kHz. The retry and acknowledgement waits are tuned for the usual
+  channel and are not adjusted for the slowest ones. **On the air so far:** SF7 both ways with a Pi; an SF5 beacon heard by an all-SF Pi; a beacon on
+  433.575 MHz heard, repeated and passed on by a Pi. Not yet tried: SF6, the other bandwidths, receiving at SF5, messages at the other speeds.
+- **Comment and status (new; tried briefly on the air with one pager; in release v0.1.0-alpha.4 and later).** On the phone setup page: **send the comment every N
+  beacons** (the first beacon has it, then every Nth; the default is 10 from release v0.1.0-alpha.5, before that 1, every beacon), which makes the others shorter; and an optional **status
   text** (up to 62 characters), sent as an APRS status report. A status report is a packet of its own, so each is **one more transmission**. It
   goes 20 seconds after a beacon, the first once the pager has been on for 10 minutes, then after the first beacon once your chosen time has passed
   (60 minutes by default, 10 at least). No beacons, no status. Seen so far: the comment left off beacons as set, and a first status received 22 seconds after its beacon; **a repeat status has not been
@@ -175,7 +294,8 @@ placed over a demo map.*
   (`S` screenshot, `M` open Messages, `G<lat>,<lon>,<zoom>` map position, `V<0-3>` station view, `C<call>` select a station, `X` close menus and the GPS screen, `O<terrain><outline>` terrain look for tests (not saved), `K0` / `K1` screen off / wake and `K2` / `K3` close-up map test aids, `Q1` / `Q0` GPS screen on / off, `U<degrees>` test the heading-up map (`U-1` off),
   `H<0-3>` help page, `E1`-`E3` show a refusal box, `J` test the message box and sound, `N0`-`N4` message sound status or play one,
   `W0`-`W3` battery watch status or show a warning, `I` print the motion record and `I9` restart the GPS receiver,
-  `D<lat>,<lon>[,zoom]` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart; a command with a value
+  `N5` read a sample message aloud, `T<text>` say a text, `A<ms>` the pause between call sign letters (not saved), `F<text>` send the speech samples over USB,
+  `Y` print the heading record, `L` check the battery gauge, `D<lat>,<lon>[,zoom]` demo mode with simulated stations (never transmits), `B` read the battery gauge, `R` restart; a command with a value
   ends with a new line), and `P...` commands for power
   testing (see [docs/low-power.md](docs/low-power.md)). Send them only from your own computer.
 
@@ -232,10 +352,12 @@ button and a power-on the same way.
 **Keep screen on** (Backspace menu; the confirmation starts on "No"): the screen does not dim or switch off, which uses much more battery, and a
 padlock shows on the map. It is a separate choice from what the map follows, and is always off after a restart.
 
-**Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close. Its top lines show the battery current with
-the screen on, and the average with the screen off. **Options** in it holds heading-up, terrain
-(Full / Light / Off), the trail outline, the **message sound** ("Mail": each press takes the next of the four sounds or Off, and plays it), the **speaker volume** (5 steps; each press goes one up and plays your message sound) and the **screen
-brightness** (5 steps). Volume and brightness are on the phone setup page too. Battery warnings are never quieter than volume 3.
+**Main menu** (Backspace on the map): turn = move, press = choose, long press or Backspace = close. Its top lines show the battery current (and
+voltage) with the screen on, and the average current with the screen off. **Settings** in it leads to **My station**, **Beacons** (and
+**Beacon contents**), **Radio**, **Map** (heading-up, gyro heading, predicted position, terrain Full / Light / Off, trail outline), **Screen and
+sound** (brightness, dim and off times, battery shape, **Mail** sound, **speaker volume**, buzz, low battery sound) and **GPS, power and clock**.
+Each press of a setting takes its next value and keeps it. In **My station**, choose a line and type; press the knob or Enter to keep it, hold
+the knob to cancel. Battery warnings are never quieter than volume 3.
 
 **Full list view:** turn = select a station, press = write a message to it, long press = show it on the map.
 **Messages:** `N` new message, turn = move, press = open / reply / send, long press = menu (reply, cancel retries, delete message,
@@ -259,7 +381,7 @@ This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) at up to 22
 
 - **Turn off:** Backspace, choose **Power off**, then **Yes, power off** (the menu starts on No). The pager stops the beacon, saves your
   messages, puts the radio to sleep and tells the battery charger chip (BQ25896) to disconnect the battery. It **refuses while USB is
-  connected**, with a box (**CAN'T POWER OFF**, "USB is plugged in.") and the spoken refusal: that is the chip's own rule. The pager also
+  connected**, with a box (**CAN'T POWER OFF**, "USB is plugged in."; also spoken with Text to Speech): that is the chip's own rule. The pager also
   switches itself off when the battery is empty (see **Low battery warnings**). Tested on the author's pager: it switched off.
 - **Turn on:** hold the **POWER** button for about a second (bottom edge: RST, BOOT, **POWER**, SD socket, USB-C), or plug in USB.
   It starts like any power-on: your settings and messages are kept, auto-beacon is off unless you set it to start on.
@@ -284,7 +406,8 @@ it too.
 Nothing needs setting up. Two of the savings, **GPS power off between searches** and the **40 MHz processor while the screen is off**, can be
 switched off under **Troubleshooting** on the phone setup page. They have run for 13 hours on battery with the pager still, and have been road tested with the screen off, but **not on long drives**.
 
-These were measured before the GPS position checks added on 2026-11-29, which may make GPS searches take longer.
+These were measured before the GPS position checks added on 2026-11-29, which may make GPS searches take longer, and before speech, the
+background playing of it and the charger and gauge changes; speech's effect on battery life has not been measured.
 
 *How each figure was obtained, and the power use of the parts we measured, are in the [power notes](docs/low-power.md#what-we-ended-up-with); what
 each test ran is in [power tests](docs/power-tests.md).*
@@ -307,6 +430,9 @@ Things worth knowing (all found on the real hardware):
 
 ## Build and flash
 
+**The easy way:** the **[web installer](https://radiohound.github.io/lora-aprs-pager/install/)** puts the latest release on a pager from Chrome
+or Edge, and keeps the saved settings when updating. The rest of this section is for building it yourself or flashing by hand.
+
 You need [PlatformIO](https://platformio.org/install) (the CLI or the VS Code extension), a LilyGO [T-LoRa Pager](https://lilygo.cc/) (433 MHz, SX1262) and a USB-C cable.
 Defaults you may want to change: the clock shows **US Pacific time** (set your own offset on the phone setup page) and the map starts centred on the San Francisco Bay Area until it has a GPS fix.
 
@@ -315,8 +441,9 @@ Defaults you may want to change: the clock shows **US Pacific time** (set your o
 
 PlatformIO environments: `app` is the application, `pager` is the milestone-1 bring-up test,
 `bench` / `bench_tdeck` are the read-only tile benchmarks (see [docs/benchmarks.md](docs/benchmarks.md)); `battest`, `powertest`, `leaktest` and
-`gyropower` are test and measurement builds (`battest` **really switches the pager off**; see [docs/power-tests.md](docs/power-tests.md)). All but
-`app`, and `src/bench/`, are development builds you do not need to use the pager.
+`gyropower` are test and measurement builds (`battest` **really switches the pager off**; see [docs/power-tests.md](docs/power-tests.md)), and `notx` is
+the application with **transmitting compiled out**, for a pager with no LoRa antenna. All but `app`, and `src/bench/`, are development builds you do not
+need to use the pager.
 
 **Before the first flash, back up the factory firmware** (the LilyGO menu is replaced by this application):
 
@@ -329,14 +456,17 @@ press RST alone to start the new firmware.
 **Flashing a release file instead of building** (see the Releases page). Put the pager in download mode first, then, with `esptool` installed:
 
     # first install (or to start clean): the complete image. This ERASES the saved settings (call sign and so on)
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.3-tlora-pager-sx1262.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.6-tlora-pager-sx1262.bin
     # update an already installed pager and keep its settings: only the application
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.3-tlora-pager-sx1262-app-only.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.6-tlora-pager-sx1262-app-only.bin
 
 First start: press Enter, join the pager's hotspot from your phone (scan the QR code), open `http://192.168.4.1` and save your call sign.
 Until then the pager listens and shows the map but will not transmit.
 
 ## SD card
+
+**The card must be FAT32.** Cards over 32 GB usually come formatted exFAT, which the pager cannot read; the pager says so at start-up
+("Card is exFAT: format it FAT32"). Formatting erases the card. Windows' own format tool does not offer FAT32 above 32 GB.
 
 `/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.png` or `.jpg`, 256 px tiles on a FAT32 card (the T-Deck's 128 GB FAT32 card mounts
 as SDHC and works; `/maps/<REGION>` is accepted too). The first region folder found is used; zoom levels 6, 7, 8, 10, 12 and 14. A card is not
@@ -351,13 +481,16 @@ Any set of 256 px tiles in the standard `<z>/<x>/<y>` layout works: the tile pac
 
 The parsers and engines are plain C++ and are tested on a PC:
 
-    for t in aprs geo settings messaging emoticons textedit clock ubx gpsduty rxduty headingup gsv vtiles vrender vfiles vbase vterrain credits \
-             buzzquiet chase hapticpower repeater rsthist txbackoff fixhold batterywarn msgsounds refusal levels fixgate motionrec; do
+    for t in aprs batterywarn beacontext buzzquiet cardcheck chargercfg chase clock compress credits emoticons \
+             fixgate fixhold gaugecap geo gpsduty gsv hapticpower headingfilter headingup levels loraparams menuopts \
+             messaging motionrec msgsounds predict refusal repeater rsthist rxduty savekeys settings smartbeacon \
+             speechtext stationedit textedit turnbeacon txbackoff ubx vbase vfiles vrender vterrain vtiles; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
-Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, which beacons carry the comment and when the status goes, the satellite sentences for the GPS screen, the settings validation, the messaging engine
+Among other things they cover the APRS frame parser and beacon builder, GPS sentences, the u-blox messages sent to the GPS, distance and bearing, the heading-up direction and turning, the gyro-steadied direction, which beacons carry the comment and when the status goes, the compressed beacon, the radio channel limits and time on the air, the smart beaconing times and turns, the satellite sentences for the GPS screen, the settings validation, the messaging engine
 (including a message and its ack going through two engines), the emoticon matcher, the keyboard map and text entry (key sequences with the real key numbers), the GPS position checks, battery warnings,
-sounds and the vector map code.
+sounds, what is spoken and how call signs and road names are said, the settings menus and My station, the predicted position, the card format
+check, the battery gauge and charger settings, and the vector map code. The map page has its own test (`node test/web/test_mapcore.mjs`).
 
 ## Layout
 
@@ -368,13 +501,20 @@ sounds and the vector map code.
 | `src/messaging.h`, `src/msg_ui.h`, `src/emoticons.h` | messaging engine, its screens, emoticon matching |
 | `src/settings_core.h`, `src/webui.h` | settings and their validation, the phone setup page |
 | `src/boards/tpager/` | the pager's hardware: pins, screen, I/O expander, knob and keyboard chip, haptics, speaker, motion sensor; battery, charger and clock chips (`board_chips.h`); start-up power, the shared SD / radio bus, switching the SD card, GPS and backlight (`board.h`) |
-| `src/boards/tdeck/`, `src/tdeck_test/` | **in progress, no T-Deck application yet:** the T-Deck's pins and hardware, and a bring-up test (`pio run -e tdeck_test`: screen, SD card, keyboard, trackball, battery voltage, the vector map, the GPS (listen only), LoRa APRS receive only (433.775 MHz SF12)) |
+| `src/boards/tdeck/`, `src/tdeck_test/`, `src/spkplay.h` | **in progress:** the T-Deck's pins and hardware; the application built for it, receive only, not yet tried on one (`pio run -e tdeck_app`); a bring-up test (`pio run -e tdeck_test`); playing sound, shared by both boards |
 | `src/beacon.h`, `src/keymap.h` | beacon timing, the keyboard layout |
+| `src/turnbeacon.h` | when a turn is worth a beacon (plain C++) |
+| `src/loraparams.h` | the radio channel: limits, presets, preamble, time on the air (plain C++) |
+| `src/headingfilter.h` | the gyro-steadied direction: the gyro between GPS courses, held through transmissions (plain C++) |
 | `src/headingup.h` | which way is up on the heading-up map (plain C++) |
 | `src/fixgate.h`, `src/fixhold.h` | which GPS positions are believed; my marker through a short dropout while sending (plain C++) |
 | `src/gyroturn.h`, `src/app/gyro.h` | how far the pager has turned (plain C++); running the gyro while the screen is on |
 | `src/motionrec.h`, `src/buzzquiet.h` | the record of motion beside the GPS; ignoring the pager's own buzz |
 | `src/batterywarn.h`, `src/tones.h`, `src/msgsounds.h`, `src/refusal.h`, `src/levels.h` | battery warnings, warning tones, message sounds, spoken refusals, volume and brightness steps (plain C++) |
+| `src/speechtext.h`, `src/app/tts.cpp`, `src/app/speechplay.h`, `lib/picotts/` | what is said (plain C++); making speech on the pager; playing it in the background; the PicoTTS engine and voice |
+| `src/menuopts.h`, `src/stationedit.h` | the settings the pager's menus change; My station typed on the pager (plain C++) |
+| `src/predict.h`, `src/cardcheck.h` | my marker drawn a little ahead; why a card did not open (plain C++) |
+| `src/gaugecap.h`, `src/chargercfg.h`, `src/app/gaugefix.cpp` | the battery gauge's capacity and the charger's settings |
 | `src/repeater.h`, `src/txbackoff.h`, `src/rsthist.h`, `src/hapticpower.h` | which repeater sent a copy, waiting after failed sends, the restart history, powering the haptic driver (plain C++) |
 | `src/clock.h`, `src/textedit.h` | local time; typing on the keyboard (plain C++) |
 | `src/app/symbols.h` | drawing the APRS symbol icons (also used by the T-Deck test) |
@@ -386,6 +526,8 @@ sounds and the vector map code.
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
 | `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `shard_map.py` (splits large maps), `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp`; `analyze_powertest.py`, `analyze_leaktest.py`, `analyze_gyropower.py` (power recordings), `make_sound_samples.cpp`; `src/main.cpp` is the `pager` bring-up test |
+| `tools/make_terrain.py` | shaded terrain from elevation files you download |
+| `web/installer/`, `tools/make_site.py` | the web installer (ESP Web Tools) and what puts the web site together; `web/installer/release.json` names the release it installs |
 | `web/mapmaker/` | the map page (published with GitHub Pages by `.github/workflows/pages.yml`); its test is `node test/web/test_mapcore.mjs`; Leaflet is included under its own licence |
 | `docs/map-files.md` | the map files on the SD card: layout, format, credits |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |
@@ -397,22 +539,21 @@ sounds and the vector map code.
 ## Not done yet
 
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
-designed but not built; the LilyGO menu cannot be kept alongside this application (it needs a
+designed but not built; speech does not yet announce stations (with road names: tried only as samples on a computer); the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-there is no easy map downloader yet, and no terrain for the public base map.
+the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); there is no easy map downloader yet, and no terrain for the public base map.
 
 
 ## Releases
 
-The latest release is **v0.1.0-alpha.3**: close-up and public maps, the heading-up map, the GPS screen and position checks, alerts and sounds, and
-further power savings (earlier ones: alpha.2 and alpha.1). All are testing releases, meant for people who are comfortable flashing firmware and
-who hold an amateur radio licence. The source here may be newer than the release.
+What each version added is in the [timeline](#timeline-versions). All releases are meant for people who are comfortable flashing firmware and who
+hold an amateur radio licence. The source here may be newer than the latest release.
 Bug reports are welcome. Not done yet is listed above; changing to the registered tocall once it is listed (the pager currently transmits as the
 experimental `APZPGR`, see `docs/tocall-request.md`) is one of the first things to do.
 
 ## Licence
 
-The code is under the MIT licence (see `LICENSE`). The pictures and libraries below keep their own terms.
+The code is under the MIT licence (see `LICENSE`). The pictures, libraries and the voice below keep their own terms.
 
 ## Credits and licences of things in the firmware
 
@@ -424,12 +565,16 @@ These pictures are **not** covered by this project's own licence:
 - **Emoticon pictures:** Twemoji graphics, (c) Twitter, Inc and other contributors, CC-BY 4.0 (https://github.com/jdecked/twemoji,
   LICENSE-GRAPHICS), built into `src/emoji18.bin` by `tools/make_emoji.py`.
 
+**Speech:** PicoTTS by SVOX AG, with its American English voice, Apache License 2.0; the engine, voice data, licence text and the changes made
+to it are in [`lib/picotts`](lib/picotts) (from https://github.com/DiUS/esp-picotts, whose ESP32 resource loading is Apache 2.0, (c) 2024 DiUS
+Computing). The voice data files carry no notice of their own and are distributed as part of that engine.
+
 Libraries: LovyanGFX (display), RadioLib (radio), SensorLib (motion sensor; the firmware also contains the Bosch BHI260AP firmware image that
-comes with it), and the Arduino-ESP32 core; see each project for its licence. Pin numbers and the board's
-start-up order were checked against LilyGO's LilyGoLib (MIT). The sound chip's register values (`src/boards/tpager/speaker.h`) follow `es8311.c` in
-LilyGoLib, from Espressif's esp_codec_dev (Apache-2.0, (c) 2023 Espressif Systems). The two spoken sounds (`src/voice_packet.pcm`,
-`src/voice_refuse.pcm`) were generated with the espeak-ng speech synthesiser, with pauses and lengths adjusted for one of them. The map tiles
-belong to whoever made them: credit them where they are shown.
+comes with it), and the Arduino-ESP32 core; see each project for its licence. Pin numbers, the board's start-up order, and the charger current
+and battery capacity were checked against LilyGO's LilyGoLib (MIT). The sound chip's register values (`src/boards/tpager/speaker.h`) follow `es8311.c` in
+LilyGoLib, from Espressif's esp_codec_dev (Apache-2.0, (c) 2023 Espressif Systems). The recorded phrase "You've got packet!"
+(`src/voice_packet.pcm`) was made with PicoTTS, with the pause before its last word shortened by hand. The map tiles belong to whoever made them: credit them where
+they are shown.
 
 ## Prior art (searched 2026-11-22)
 

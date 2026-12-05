@@ -1,5 +1,5 @@
 // The sounds for a received message, made as 16 kHz 16 bit samples. The robot chirps, the sonar ping and the pager beeps are made here; the
-// voice ("You've got packet!") is a recording built into the firmware (src/voice_packet.pcm, spoken by the speech synthesiser espeak-ng).
+// voice ("You've got packet!") is a recording built into the firmware (src/voice_packet.pcm, made with PicoTTS, the pause before "packet" shortened by hand).
 // Plain C++, tested in test/host/test_msgsounds.cpp; tools/make_sound_samples.cpp writes them as .wav files to listen to on a computer.
 #pragma once
 #include <math.h>
@@ -7,8 +7,14 @@
 #include <vector>
 
 // The values of the "message sound" setting.
-enum MsgSound : uint8_t { MSND_OFF = 0, MSND_ROBOT = 1, MSND_VOICE = 2, MSND_SONAR = 3, MSND_PAGER = 4, MSND_COUNT = 5 };
-inline const char *msgSoundName(int k) { static const char *N[MSND_COUNT] = {"Off", "Robot chirps", "\"You've got packet!\"", "Sonar ping", "Classic pager"}; return (k >= 0 && k < MSND_COUNT) ? N[k] : "?"; }
+enum MsgSound : uint8_t { MSND_OFF = 0, MSND_ROBOT = 1, MSND_VOICE = 2, MSND_SONAR = 3, MSND_PAGER = 4, MSND_READ = 5, MSND_COUNT = 6 };   // MSND_READ: the message read aloud (speechtext.h, src/app/tts.cpp)
+// The order they are offered in (the saved numbers do not change): the chirps, the speech, the other sounds, then off.
+inline int msgSoundNext(int k) {
+  static const int ORDER[MSND_COUNT] = {MSND_ROBOT, MSND_READ, MSND_VOICE, MSND_SONAR, MSND_PAGER, MSND_OFF};
+  for (int i = 0; i < MSND_COUNT; i++) if (ORDER[i] == k) return ORDER[(i + 1) % MSND_COUNT];
+  return MSND_ROBOT;
+}
+inline const char *msgSoundName(int k) { static const char *N[MSND_COUNT] = {"Off", "Robot chirps", "\"You've got packet!\"", "Sonar ping", "Classic pager", "Text to Speech (read aloud)"}; return (k >= 0 && k < MSND_COUNT) ? N[k] : "?"; }
 
 static const uint32_t MSND_RATE = 16000;
 

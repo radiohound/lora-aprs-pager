@@ -11,7 +11,7 @@ There are two ways to get close-up maps:
 
 * **The public base map** (new): a free map of OpenStreetMap, in Protomaps' layout. For the United States and Europe the
   **[map page](https://radiohound.github.io/lora-aprs-pager/)** puts your area on the card; for anywhere in the world you can cut it with typed
-  commands. See the next section. It has **no terrain and no contour lines**.
+  commands. See the next section. It has **no terrain and no contour lines** (to make terrain yourself, see [below](#making-your-own-terrain)).
 * **Files of your own making**, in the layers described under "Format". The author's come from their own map-making pipeline, which is not
   published, and are not offered for download.
 
@@ -200,6 +200,37 @@ enlarges one from up to three zooms out (new; tried with the pager sitting still
 overlap, a tile of the right zoom wins over an enlarged one, and of two the file that goes closest. Shading from 1 m lidar (the author's) stays
 sharp close in; from 10 m data a zoom 14 picture holds about all there is, looks good enlarged to 15, soft at 16 and blurred at 17. Pictures
 at zooms 10 to 14 are drawn under the public map when it is used zoomed out.
+
+## Making your own terrain
+
+**No terrain files are offered for download,** and the web map maker's maps have none: the shaded hills in this project's pictures come from the
+author's own files. You can make your own from public elevation data on a computer. It takes some comfort with the command line.
+
+**You need**
+* [GDAL](https://gdal.org/en/stable/download.html) and the [pmtiles program](https://github.com/protomaps/go-pmtiles/releases)
+  (on a Mac: `brew install gdal pmtiles`), and Python 3.
+* **Elevation data** for your area as GeoTIFF files. In the United States: the **USGS 3DEP 1/3 arc-second** (about 10 m) "DEM" tiles from the
+  [National Map downloader](https://apps.nationalmap.gov/downloader/), free and in the public domain (each covers one degree, about 500 MB).
+  Elsewhere use your national mapping agency's or another public elevation model, and read its terms.
+
+**Make the file.** Give the area as west, south, east and north in degrees (this example is around Mount Diablo, California):
+
+    python3 tools/make_terrain.py --area -121.98 37.84 -121.86 37.92 --out hills.pmtiles USGS_13_n38w122.tif
+
+Give several elevation files if your area crosses from one into the next. The script turns the heights into grey shaded relief, in the tiles and
+zooms the pager reads, and widens the area to whole map tiles. The example took under 20 seconds and made a 1.8 MB file for about 500 square
+kilometres (roughly **4 MB per 1,000 square kilometres**).
+
+**Put it on the card.** Write a short credit for your data in a text file (for the USGS: `Terrain: U.S. Geological Survey, 3D Elevation Program`)
+and add it with the card tool:
+
+    python3 tools/make_vector_card.py /Volumes/CARD --terrain hills=hills.pmtiles --credits my-credits.txt
+
+`--credits` replaces the card's `Vector/credits.txt`: put the map's own credit (see [credits-basemap.txt](credits-basemap.txt)) in your file too.
+Then restart the pager, zoom in on your area, and choose the terrain look in the menu (Settings, Map, Terrain).
+
+**How far this has been tried:** the script has been run on USGS data and its file opened with the pager's own reading code on a computer. **A
+file made this way has not yet been tried on a pager.** The author's terrain, made differently, has been used on one.
 
 ## Credits and licences
 

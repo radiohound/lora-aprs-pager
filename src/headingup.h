@@ -44,6 +44,7 @@ struct HeadingUp {
   bool anchored = false; double stopLat = 0, stopLon = 0;     // where I stopped
   bool heldLogged = false, agreeLogged = false; double loggedDeg = -1;
   bool ref = false; double refDeg = 0, refGyro = 0; uint32_t refRun = 0;     // a direction believed while moving, and the gyro then
+  bool acceptedNow = false, released = false; double acceptedCourse = 0;     // set by the last headingUpFeed: it believed this course (and the stop just ended)
   int steady = 0; double lastCourse = 0;                                     // moving readings in a row with much the same course
   double expected(const HuGyro &g) const {                                   // the direction the gyro says I have now; -1 = it cannot say
     if (!ref || !g.ok || g.run != refRun) return -1;
@@ -76,6 +77,7 @@ inline double huMetres(double lat1, double lon1, double lat2, double lon2) {    
   return sqrt(x * x + y * y) * 6371000.0;
 }
 inline bool headingUpFeed(HeadingUp &h, double speedKmh, double course, double lat, double lon, uint32_t utc = 0, HuGyro gyro = {false, 0, 0}) {
+  h.acceptedNow = h.released = false;
   if (!h.anchored) { h.anchored = true; h.stopLat = lat; h.stopLon = lon; }
   if (speedKmh < HU_MIN_KMH) {
     h.moving = h.sure = h.steady = 0;
@@ -106,6 +108,7 @@ inline bool headingUpFeed(HeadingUp &h, double speedKmh, double course, double l
     if (!release && !h.agreeLogged && huDiff(course, h.deg) >= HU_LOG_DEG) { h.agreeLogged = true; h.note(HU_LOG_AGREE, utc, speedKmh, course, gyro); h.loggedDeg = huWrap(course); }
     if (release) { h.stopped = false; h.note(why, utc, speedKmh, course, gyro); h.loggedDeg = huWrap(course); }
   }
+  h.acceptedNow = true; h.acceptedCourse = huWrap(course); h.released = release;
   // only a direction believed while properly moving is kept to compare the gyro with: while stopped it stays the one from before the stop
   if (!h.stopped) { h.ref = gyro.ok; h.refDeg = huWrap(course); h.refGyro = gyro.deg; h.refRun = gyro.run; }
   if (h.have && huDiff(course, h.deg) < HU_STEP_DEG) return false;

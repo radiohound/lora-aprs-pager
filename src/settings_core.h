@@ -7,23 +7,26 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include "loraparams.h"
 
 struct PagerSettings {
   char call[10] = "N0CALL";        // N0CALL = not set yet: the pager will not transmit until you set a real call sign
   char path[21] = "WIDE1-1";
   char table = '/', sym = '[';     // APRS symbol: person
   char comment[44] = "T-LoRa Pager";
-  int commentEvery = 1;             // the comment goes with the first beacon and then every this many
+  int commentEvery = 10;            // the comment goes with the first beacon and then every this many
   char status[63] = "";             // a status report, sent as its own packet after a beacon; empty = none
   int statusMin = 60;               // at least this many minutes between status reports
+  int beaconFormat = 1;             // 0 = the position as plain text, 1 = compressed with course and speed (aprs.h)
+  bool sendAltitude = true;         // the altitude goes in the beacon ("/A=" in feet)
+  bool smartBeacon = true;          // smart beaconing: the moving interval follows the speed, and turns are beaconed (beacon.h, turnbeacon.h)
   int txDbm = 20;
   int movingSec = 60;              // beacon at most this often while moving
   int stationaryMin = 10;          // beacon this often while standing still
   int moveMetres = 200;            // how far counts as "moved" (GPS drift on a still pager has reached about 170 m)
   bool autoAtBoot = false;         // start auto-beaconing at power-on
   bool haptic = true;
-  int msgSound = 1;                // the sound for a received message (msgsounds.h): 0 off, 1 robot chirps, 2 voice, 3 sonar, 4 pager
-  bool refuseVoice = true;         // the spoken "I'm afraid I can't do that" with the box that says why (refusal.h)
+  int msgSound = 1;                // the sound for a received message (msgsounds.h): 0 off, 1 robot chirps, 2 voice, 3 sonar, 4 pager, 5 read aloud
   int volume = 4;                  // speaker volume 1 to 5 (levels.h)
   bool batSound = true;            // the speaker sounds when the battery gets low (off: vibration and the message only)
   int brightness = 160;
@@ -36,9 +39,14 @@ struct PagerSettings {
   int gpsMoveSec = 60;             // GPS wake interval while the pager is moving, seconds
   int gpsStillMin = 5;             // GPS wake interval once the pager has stayed put, minutes (without the motion sensor)
   bool gpsMotion = false;          // the motion sensor (Bosch BHI260AP) wakes the GPS when the pager moves; off until the sensor wake is proven on the pager
+  int sf = 12;                      // LoRa spreading factor, 5 to 12; the stations to be heard must use the same one (loraparams.h)
+  float bwKHz = 125.0f;             // LoRa bandwidth: 31.25, 62.5, 125, 250 or 500 kHz
+  double freqMHz = 433.775;         // LoRa frequency, 420 to 450 MHz in 2.5 kHz steps
   bool rxDuty = false;             // while the screen is off the radio sleeps and wakes in short bursts to catch a packet's preamble (only at SF11/SF12; off until tested against real traffic)
   bool slow40 = true;              // processor at 40 MHz instead of 80 while the screen is off and no USB is connected (saves about 9 mA while awake)
   bool gpsPowerOff = true;          // switch the GPS supply off between searches (screen off) instead of its backup mode: saved 7.7 mA in the leak test
+  bool gyroHeading = true;          // the gyro carries the heading-up direction between GPS readings and holds it while transmitting (headingfilter.h)
+  bool predictPos = true;           // my marker is drawn a little ahead of the last GPS fix while moving (predict.h); the real position is unchanged
   bool headingUp = true;            // turn the map so the way I am moving is at the top (only while it follows me); H key, menu, phone page
   int terrain = 0;                  // shaded terrain under the vector map: 0 full, 1 lightened, 2 off, which draws faster (menu, phone page)
   bool trailEdge = false;           // a light edge round trails on the close-up map (menu, phone page)
@@ -51,6 +59,12 @@ inline bool toInt(const std::string &s, int lo, int hi, int &out) {
   char *e = nullptr; long v = strtol(s.c_str(), &e, 10);
   if (*e || v < lo || v > hi) return false;
   out = (int)v; return true;
+}
+inline bool toDouble(const std::string &s, double &out) {
+  if (s.empty()) return false;
+  char *e = nullptr; double v = strtod(s.c_str(), &e);
+  if (*e || !std::isfinite(v)) return false;
+  out = v; return true;
 }
 inline std::string trim(const std::string &s) {
   size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
@@ -83,6 +97,17 @@ inline bool settingsValidPath(const std::string &p) {
   }
   return run > 0 && hops <= 3;
 }
+// "WIDE-1" (or plain "WIDE") looks like an address, so the rules above allow it, but no digipeater repeats it: the hop number is missing
+// ("WIDE1-1"). Refused where a path is typed (the phone page, the pager). Not part of settingsParse, which also reads SAVED settings: a pager
+// that already holds such a path must keep all its settings.
+inline bool settingsPathTrap(const std::string &p) {
+  size_t i = 0;
+  while (i <= p.size()) { size_t e = p.find(',', i); if (e == std::string::npos) e = p.size(); std::string h = p.substr(i, e - i);
+    if (h == "WIDE" || h.compare(0, 5, "WIDE-") == 0) return true;
+    i = e + 1; }
+  return false;
+}
+static const char *const SETTINGS_PATH_TRAP_MSG = "No digipeater repeats WIDE-1. Did you mean WIDE1-1?";
 inline bool settingsValidComment(const std::string &c) {
   if (c.size() > 43) return false;
   for (unsigned char ch : c) if (ch < 32 || ch > 126 || ch == '|' || ch == '~') return false;   // | and ~ are reserved in APRS comments
@@ -102,7 +127,7 @@ inline bool settingsValidSymbol(char table, char code) {
 // field is missing the whole load fails and the pager silently falls back to factory settings (the call sign would be lost).
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"refv", "1"}, {"vol", "4"}, {"comev", "1"}, {"status", ""}, {"stmin", "60"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"vol", "4"}, {"comev", "10"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "1"}, {"balt", "1"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }
@@ -117,7 +142,7 @@ inline void settingsUpgradeMove(PagerSettings &s, bool savedSince200) { if (!sav
 inline void settingsUpgradePower(PagerSettings &s, bool savedSincePowerOn) { if (!savedSincePowerOn) { s.slow40 = true; s.gpsPowerOff = true; } }
 
 // Read all fields through get(name, value). Returns true and fills `out` only if EVERY field is valid; otherwise `err` says
-// which one is wrong and `out` is left untouched. Fields: call path table sym comment txdbm moving stationary movem auto haptic batsnd msgsnd refv vol bright tz dst baticon dim off gpssl gpsmv gpsst gpsmo gpsbk rxd slow40 gpsoff headup mapterr tedge comev status stmin
+// which one is wrong and `out` is left untouched. Fields: call path table sym comment txdbm moving stationary movem auto haptic batsnd msgsnd vol bright tz dst baticon dim off gpssl gpsmv gpsst gpsmo gpsbk rxd slow40 gpsoff headup mapterr tedge comev status stmin smart bfmt balt sf bw freq hgyro ppos
 using SettingsGet = std::function<bool(const char *, std::string &)>;
 inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::string &err) {
   using namespace settings_detail;
@@ -146,6 +171,14 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
   if (!need("status")) return false;
   { std::string c = trim(v); if (!settingsValidStatus(c)) { err = "Status: up to 62 plain characters, no | or ~"; return false; } strcpy(n.status, c.c_str()); }
   if (!num("stmin", 10, 1440, n.statusMin, "Status at most every: 10 to 1440 minutes")) return false;
+  if (!num("bfmt", 0, 1, n.beaconFormat, "Beacon format: 0 (plain) or 1 (compressed)")) return false;
+  if (!num("balt", 0, 1, b, "Send altitude: 0 or 1")) return false;
+  n.sendAltitude = b;
+  if (!num("smart", 0, 1, b, "Smart beaconing: 0 or 1")) return false;
+  n.smartBeacon = b;
+  if (!num("sf", LORA_SF_MIN, LORA_SF_MAX, n.sf, "Spreading factor: 5 to 12")) return false;
+  { if (!need("bw")) return false; double bw = 0; if (!toDouble(trim(v), bw) || loraBwIndex(bw) < 0) { err = "Bandwidth: 31.25, 62.5, 125, 250 or 500 kHz"; return false; } n.bwKHz = LORA_BW_LIST[loraBwIndex(bw)]; }
+  { if (!need("freq")) return false; double f = 0; if (!toDouble(trim(v), f) || !loraFreqOk(f)) { err = "Frequency: 420 to 450 MHz, in steps of 0.0025 MHz"; return false; } n.freqMHz = loraFreqSnap(f); }
   if (!num("txdbm", 2, 22, n.txDbm, "TX power: 2 to 22 dBm")) return false;
   if (!num("moving", 30, 3600, n.movingSec, "Moving interval: 30 to 3600 seconds")) return false;
   if (!num("stationary", 1, 120, n.stationaryMin, "Standing-still interval: 1 to 120 minutes")) return false;
@@ -154,9 +187,7 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
   n.autoAtBoot = b;
   if (!num("haptic", 0, 1, b, "Haptics: 0 or 1")) return false;
   n.haptic = b;
-  if (!num("msgsnd", 0, 4, n.msgSound, "Message sound: 0 to 4")) return false;
-  if (!num("refv", 0, 1, b, "Spoken refusal: 0 or 1")) return false;
-  n.refuseVoice = b;
+  if (!num("msgsnd", 0, 5, n.msgSound, "Message sound: 0 to 5")) return false;
   if (!num("vol", 1, 5, n.volume, "Speaker volume: 1 to 5")) return false;
   if (!num("batsnd", 0, 1, b, "Low battery sound: 0 or 1")) return false;
   n.batSound = b;
@@ -185,6 +216,10 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
   n.headingUp = b;
   if (!num("mapterr", 0, 2, b, "Map terrain: 0 (full), 1 (light) or 2 (off)")) return false;
   n.terrain = b;
+  if (!num("hgyro", 0, 1, b, "Gyro-steadied heading: 0 or 1")) return false;
+  n.gyroHeading = b;
+  if (!num("ppos", 0, 1, b, "Predicted position: 0 or 1")) return false;
+  n.predictPos = b;
   if (!num("tedge", 0, 1, b, "Trail outline: 0 or 1")) return false;
   n.trailEdge = b;
   out = n; return true;
@@ -200,8 +235,24 @@ inline std::string settingsToJson(const PagerSettings &s) {
   std::string cm = settingsJsonEscape(s.comment), pa = settingsJsonEscape(s.path), st = settingsJsonEscape(s.status);
   char t[3] = {s.table, 0, 0}; std::string tb = settingsJsonEscape(t); char y[2] = {s.sym, 0}; std::string sy = settingsJsonEscape(y);
   snprintf(b, sizeof b, "{\"call\":\"%s\",\"path\":\"%s\",\"table\":\"%s\",\"sym\":\"%s\",\"comment\":\"%s\",\"txdbm\":%d,\"moving\":%d,"
-           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"msgsnd\":%d,\"refv\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d,\"comev\":%d,\"status\":\"%s\",\"stmin\":%d}",
+           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"msgsnd\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d,\"comev\":%d,\"status\":\"%s\",\"stmin\":%d,\"smart\":%d,\"bfmt\":%d,\"balt\":%d,\"sf\":%d,\"bw\":%g,\"freq\":%.4f,\"hgyro\":%d,\"ppos\":%d}",
            s.call, pa.c_str(), tb.c_str(), sy.c_str(), cm.c_str(), s.txDbm, s.movingSec, s.stationaryMin, s.moveMetres,
-           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.msgSound, s.refuseVoice ? 1 : 0, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.commentEvery, st.c_str(), s.statusMin);
+           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.msgSound, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.commentEvery, st.c_str(), s.statusMin, s.smartBeacon ? 1 : 0, s.beaconFormat, s.sendAltitude ? 1 : 0, s.sf, (double)s.bwKHz, s.freqMHz, s.gyroHeading ? 1 : 0, s.predictPos ? 1 : 0);
   return b;
+}
+
+// The text of field `k` of settings left at their defaults, as the page sends and the pager saves it (read out of settingsToJson).
+inline bool settingsDefaultText(const char *k, std::string &v) {
+  const std::string j = settingsToJson(PagerSettings()), find = std::string("\"") + k + "\":";
+  size_t i = j.find(find); if (i == std::string::npos) return false;
+  i += find.size(); v.clear();
+  if (j[i] == '"') { for (i++; i < j.size() && j[i] != '"'; i++) { if (j[i] == '\\' && i + 1 < j.size()) i++; v += j[i]; } return true; }
+  while (i < j.size() && j[i] != ',' && j[i] != '}') v += j[i++];
+  return true;
+}
+// Loading what the pager has saved. `saved(k, v)` gives a saved field. The pager's own menus save only what was changed, so ANY field may be
+// missing: one added since the settings were saved has its "later default", every other the ordinary default. (Before this, a pager that had
+// never had its settings saved as a whole, from the phone page, lost everything set on its menus at the next start, the call sign too.)
+inline bool settingsLoad(const SettingsGet &saved, PagerSettings &out, std::string &err) {
+  return settingsParse([&](const char *k, std::string &v) { return saved(k, v) || settingsLaterDefault(k, v) || settingsDefaultText(k, v); }, out, err);
 }

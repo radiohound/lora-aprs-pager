@@ -3,6 +3,7 @@
 #pragma once
 #include <Arduino.h>
 #include "pins.h"
+#include "../../../app/gaugefix.h"
 static bool boardRtcRead(uint32_t &) { return false; }
 static void boardRtcWrite(uint32_t) {}
 static bool boardBatteryPercent(int &) { return false; }
@@ -14,3 +15,8 @@ static bool usbPresent() { return true; }
 static bool boardMayLightSleep() { return false; }
 static int boardBatteryDisconnect() { return -1; }
 static void boardBatteryReconnect(int) {}
+static bool boardChargerApply(int &writes) { writes = 0; return false; }
+static void boardBatteryTempC10(int &) {}
+// The pager's fuel gauge shares its I2C address (0x55) with the T-Deck's keyboard, so the code that writes to the gauge (app/gaugefix.cpp) is
+// not part of the T-Deck build at all.
+GaugeFix gaugeCapacityCheck() { return GaugeFix(); }

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include "../../clock.h"
+#include "../../chargercfg.h"
 #include "pins.h"
 
 static int i2cRead(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n) {
@@ -32,9 +33,11 @@ static bool gaugeRead16(uint8_t reg, int &v) { uint8_t b[2]; if (i2cRead(ADDR_BQ
 static bool boardBatteryPercent(int &pct) { int v; if (!gaugeRead16(0x2C, v)) return false; pct = v > 100 ? 100 : v; return true; }
 static int boardBatteryMillivolts() { int v; return gaugeRead16(0x08, v) ? v : 0; }                     // 0 = no answer
 static bool boardBatteryMilliamps(int &ma) { int v; if (!gaugeRead16(0x0C, v)) return false; ma = (int16_t)v; return true; }   // negative = the battery is giving power
+static void boardBatteryTempC10(int &tenths) { int v; if (gaugeRead16(0x06, v)) tenths = v - 2731; }   // the gauge reports tenths of a kelvin
 static void boardGaugeDump() {                           // serial command B
+  for (uint8_t reg : {0x04, 0x06, 0x0B, 0x0C}) { uint8_t v; if (i2cRead(ADDR_BQ25896, reg, &v, 1) == 0) Serial.printf("charger reg 0x%02X = 0x%02X\n", reg, v); }
   auto w = [](uint8_t r, const char *n, bool sgn) { int v; if (gaugeRead16(r, v)) Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); else Serial.printf("gauge %s = no answer\n", n); };
-  w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false);
+  w(0x3C, "design capacity mAh", false); w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false);
 }
 
 // ---- Charger
@@ -43,6 +46,10 @@ static int bqRead(uint8_t reg) {
   Wire.requestFrom((uint8_t)ADDR_BQ25896, (uint8_t)1); return Wire.available() ? Wire.read() : -1;
 }
 static bool bqWrite(uint8_t reg, uint8_t v) { Wire.beginTransmission(ADDR_BQ25896); Wire.write(reg); Wire.write(v); return Wire.endTransmission() == 0; }
+// Sets the charger as wanted (chargercfg.h) and puts it back if anything has changed it; writes = registers written now.
+static bool boardChargerApply(int &writes) {
+  return chargerApply([](uint8_t reg, uint8_t &v) { return i2cRead(ADDR_BQ25896, reg, &v, 1) == 0; }, [](uint8_t reg, uint8_t v) { return bqWrite(reg, v); }, &writes);
+}
 // 1 = pre-charge, 2 = fast charge, 3 = charge done (still on USB: the bolt stays, as on a phone). false: the charger did not answer.
 static bool boardCharging(bool &charging) { uint8_t st; if (i2cRead(ADDR_BQ25896, 0x0B, &st, 1) != 0) return false; charging = ((st >> 3) & 3) >= 1; return true; }
 static bool usbPresent() {                              // register 0B bits 7..5: 0 = no input, 1..6 = a USB or adapter input, 7 = on-the-go (we supply)

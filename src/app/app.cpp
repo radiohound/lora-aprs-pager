@@ -11,15 +11,17 @@
 #include "../batterywarn.h"
 #include "speaker.h"
 #include "../msgsounds.h"
+#include "../speechtext.h"
+#include "tts.h"
+#include "speechplay.h"
 #include "../refusal.h"
 #include "../levels.h"
-extern const uint8_t refuseStart[] asm("_binary_src_voice_refuse_pcm_start");
-extern const uint8_t refuseEnd[] asm("_binary_src_voice_refuse_pcm_end");
 static const int SOUND_REFUSAL = 100;       // in msgSoundDue: the spoken refusal
 // "You've got packet!": 16 kHz 16 bit samples built into the firmware
 extern const uint8_t voiceStart[] asm("_binary_src_voice_packet_pcm_start");
 extern const uint8_t voiceEnd[] asm("_binary_src_voice_packet_pcm_end");
-static const int LORA_SF = 12; static const float LORA_BW_KHZ = 125.0f;   // the channel: LoRa APRS 433.775 MHz, SF12, 125 kHz, 8-symbol preamble
+static void loraLabel(char *t, size_t n);
+static int radioSf = 12; static float radioBw = 125.0f; static double radioFreq = 433.775;   // the channel the radio is set to now (the settings give it; loraparams.h)
 static void rxApply();
 #include <SPI.h>
 #include <SD.h>
@@ -42,7 +44,9 @@ static void rxApply();
 #include "geo.h"
 #include "beacon.h"
 #include "beacontext.h"
+#include "turnbeacon.h"
 #include "settings_core.h"
+#include "loraparams.h"
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WebServer.h>
@@ -55,6 +59,18 @@ static void rxApply();
 #include "ui_icons.h"
 #include "chase.h"
 #include "headingup.h"
+#include "headingfilter.h"
+#include "predict.h"
+#include "cardcheck.h"
+#include "gaugefix.h"
+#include "stationedit.h"
+#include "menuopts.h"
+#ifdef BOARD_TDECK
+#include "../menu.h"
+#endif
+#include "textedit.h"
+#include "chargercfg.h"
+#include <sd_diskio.h>
 #include "fixgate.h"
 #include "txbackoff.h"
 #include "repeater.h"
@@ -72,7 +88,7 @@ static Keys keys;
 static lgfx::LGFX_Sprite fb(&tft);   // off-screen frame buffer (PSRAM) so redraws never show half-drawn
 static bool fbOk = false;
 
-// ---- LoRa APRS receive (433.775 MHz, SF12, BW125, CR4/5, private sync 0x12). It also transmits beacons and messages once a call sign is saved. ----
+// ---- LoRa APRS receive (433.775 MHz, SF12 unless set otherwise, BW125, CR4/5, private sync 0x12). It also transmits beacons and messages once a call sign is saved. ----
 static SX1262 *radio = nullptr;
 static TxBackoff txBack;                             // radio failures in a row: automatic sends wait longer, one buzz
 static volatile bool rxFlag = false;
@@ -89,6 +105,8 @@ static bool demoMode = false;     // test hook D: simulated stations and positio
 static BeaconScheduler beacon;
 static CommentTurn commentTurn; static StatusSchedule statusPlan;   // which beacons carry the comment; when the status report goes
 static unsigned long txCount = 0;
+static TurnWatch turnW; static unsigned turnBeacons = 0;       // smart beaconing: turns (turnbeacon.h)
+static double smartKmh = -1, smartCourse = -1; static uint32_t smartKmhAt = 0;   // the latest speed from a trusted fix, and when it came
 
 // ---- Stations heard (positions only for now) ----
 struct Station { char call[10]; double lat, lon; char table, sym; uint32_t heard, first, heardUtc, firstUtc; float rssi, snr; bool used;      // heard/first: millis(); heardUtc/firstUtc: real time (0 = clock not set)
@@ -169,6 +187,9 @@ static bool txOnAir = false;                // we are transmitting now (the ante
 static int batBoxLevel = 0; static uint32_t batBoxUntil = 0;   // the low battery box over the screen
 static BatteryOff batOff;                   // the countdown to the switch-off
 static int msgSoundDue = 0;                 // a message sound waiting to be played (msgsounds.h)
+static uint32_t speakNotBefore = 0;         // a received message is read aloud only after its acknowledgement has had time to go out
+static std::string speakDue;                // with MSND_READ: what is to be said (speechtext.h); empty = a sample sentence
+static const int SOUND_SAY = 101;           // in msgSoundDue: say speakDue whatever the setting (serial command Y)
 static int refusalOn = 0; static uint32_t refusalAt = 0;   // the box that says why something asked for cannot be done (refusal.h)
 static void refuse(int why);
 // The box that announces a new message: who it is from and what it says. It stays 30 s, or until a key.
@@ -217,8 +238,15 @@ static void mailBox(const char *from, const std::string &text) { strncpy(mailFro
 // ---- Clock and battery. Time: from GPS (UTC), kept running with millis(), and saved to the RTC chip (PCF85063) so it is right at power-on
 // even with no fix. Shown in local time using the offset from the setup page. Battery: the BQ27220 fuel gauge (percent), BQ25896 charger (charging).
 static uint32_t clkEpoch = 0, clkAt = 0, clkGpsSeen = 0, rtcWrittenAt = 0; static bool rtcWritten = false;
+static int batLastMv = 0, batLastTc10 = 0;   // the last gauge voltage and temperature (tenths of a degree C), kept for the restart record
 static int batPct = -1, batMv = 0; static bool batCharging = false;
 static uint32_t batReads = 0;                              // counts the battery readings, for the low battery watch
+static bool chargerOk = false; static unsigned chargerWrites = 0;      // the charger is set as wanted (chargercfg.h); registers written since the start
+static void chargerTick() {
+  int w = 0;
+  chargerOk = boardChargerApply(w);
+  if (w) { chargerWrites += w; Serial.printf("charger: set to %d mA with its watchdog off (%s)\n", CHARGE_MA, chargerOk ? "ok" : "NOT held"); }
+}
 static void rtcRead() { uint32_t e; if (boardRtcRead(e)) { clkEpoch = e; clkAt = millis(); } }
 static uint32_t lastBeaconUtc = 0;                         // when we last transmitted a beacon (0 = none since power-on, or clock not set)
 static uint32_t utcNow() { return clkEpoch ? clkEpoch + (millis() - clkAt) / 1000 : 0; }
@@ -230,8 +258,10 @@ static void clockTick() {                                // once a second: take 
   static uint32_t batAt = 0;
   if (!batAt || millis() - batAt > 5000) {
     batAt = millis();
+    chargerTick();                                          // set at start-up, and put back if anything has changed it
     boardBatteryPercent(batPct);
     batMv = boardBatteryMillivolts(); batReads++;
+    batLastMv = batMv; boardBatteryTempC10(batLastTc10);    // kept for the restart record
     boardCharging(batCharging);
   }
 }
@@ -291,6 +321,8 @@ static int drawClockBat(lgfx::LovyanGFX &D, int x, int y, uint16_t bg, bool with
 
 static String root;
 static bool appReady = false;               // setup finished: the main loop may run
+static GaugeFix gaugeFix;                       // what was found and done about the battery gauge's capacity at this start (gaugefix.h)
+static CardFormat cardWhy = CARD_NO_ANSWER;   // why a card that is there did not open (cardcheck.h)
 static bool noCard = false, noMaps = false; // no SD card answered at start-up; no raster maps (no card, or no map folder on it)
 static bool haveVector = false;             // the card has a Vector folder: with no raster maps it can still show a map
 static uint8_t *buf = nullptr;
@@ -307,9 +339,15 @@ static int stView = 0;
 static bool sortByDistance = true;          // S key: nearest first, or most recently heard first
 static char selCall[10] = "";               // selected station (kept by call sign so it survives re-sorting)
 static Chase chase;                          // what the map follows (me unless a station is chosen) and "keep screen on" (chase.h)
+// The heading record: one line for each speed and course reading of the GPS, kept for the last hour or so, read with the USB command Y.
+struct HdgRec { uint32_t utc; int16_t kmh10, gps10, shown10, old10; uint8_t flags; };   // flags: 1 gyro-steadied heading on, 2 GPS course not used (transmitting), 4 snapped to GPS, 8 no correction (turning), 16 stopped, 32 filter has a direction, 64 no fix
+static const int HDG_REC_N = 3600; static HdgRec hdgRec[HDG_REC_N]; static uint32_t hdgRecN = 0; static unsigned hdgSkipped = 0, hdgSnaps = 0;
+static Predict pred;      // the last fix, to draw my marker a little ahead of it (predict.h)
+static HeadingFilter hdgFilter; static double hdgDrawn = 0; static uint32_t txGuardUntil = 0;   // the gyro-steadied direction (headingfilter.h), what was last drawn, and when the GPS course is believed again after a transmission
 static HeadingUp heading;                    // the direction of travel, for the heading-up map (headingup.h)
 static FixGate fixGate;                      // which GPS positions are believed (fixgate.h)
 static void gateFix();
+static FixShow myShownPos(double &la, double &lo);
 static int gpsStrongSats();
 static const int LIST_W = 130;
 // The four views of the L key, named: shown as a pop-up when you switch.
@@ -372,6 +410,7 @@ static bool rotMapReady() {                          // made the first time it i
   return rotOk;
 }
 // Turned only while the map follows me: after panning or scrolling the list it is north-up, so the pan directions stay true.
+static double headingShown() { return (S.gyroHeading && hdgFilter.have) ? hdgFilter.deg : heading.deg; }      // the direction to draw: steadied by the gyro when that is on
 static bool headingUpActive() { return S.headingUp && heading.have && chase.followingMe() && !chase.paused && fbOk; }
 
 static lgfx::LGFX_Sprite *loadTile(int z, int x, int y) {
@@ -508,7 +547,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   D.fillScreen(TFT_BLACK);
   const int LW = 196, rowH = 26, top = 14, rows = (H - top - 12) / rowH;
   D.fillRect(0, 0, W, 13, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(4, 3);
-  D.printf("FULL LIST   %d heard   %s first", nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "most recent");
+  { char rl[8]; loraLabel(rl, sizeof rl); D.printf("FULL LIST  %s   %d heard   %s first", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "most recent"); }
   bool follow = lastKnobAt == 0 || millis() - lastKnobAt > FOLLOW_PAUSE_MS;
   const char *ft = follow ? "Auto-showing each new packet" : "Paused: you turned the knob";   // the list jumps to each newly heard station until the knob is used, then waits 20 s
   D.setTextColor(follow ? TFT_GREEN : TFT_YELLOW); D.setCursor(W - 6 * (int)strlen(ft) - 4 - (S.batIcon ? 36 : 0), 3); D.print(ft);
@@ -560,9 +599,11 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND };
-struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][32]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK };
+struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][40]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
+static int stEdit = -1; static TextEdit stText; static char stError[56] = "";   // "My station": the field being typed (stationedit.h), -1 none
+static bool freqAdj = false; static double freqTry = 433.775; static int freqStepIdx = 1;      // the radio menu's frequency window (see openRadioMenu)
 static RstHist rstHist;                                          // restart history, kept in flash (rsthist.h)
 static void drawRestarts(lgfx::LovyanGFX &D) {
   D.setTextColor(TFT_WHITE); D.setCursor(8, 28); D.printf("Starts: %u    crashes: %u    (newest first)", (unsigned)rstHist.starts, (unsigned)rstHist.crashes);
@@ -670,7 +711,7 @@ static void drawHelp(lgfx::LovyanGFX &D) {
     D.setCursor(230, 196); D.print("lora-aprs-pager");
   }
 }
-static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 11) { strncpy(mainMenu.label[mainMenu.n], t, 31); mainMenu.label[mainMenu.n][31] = 0; mainMenu.act[mainMenu.n++] = a; } }
+static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 11) { strncpy(mainMenu.label[mainMenu.n], t, 39); mainMenu.label[mainMenu.n][39] = 0; mainMenu.act[mainMenu.n++] = a; } }
 static void drawMainMenu(lgfx::LovyanGFX &D) {
   bool info = mainMenu.info1[0] != 0; int top = info ? (mainMenu.info3[0] ? 58 : 48) : 22;
   int rowH = mainMenu.n > 10 ? 14 : mainMenu.n > 9 ? 16 : 17;   // eleven rows under the battery lines just fit the 222 px
@@ -768,6 +809,7 @@ static void render() {
   if (stView == 3) { drawFullList(D, W, H); if (mainMenu.on) drawMainMenu(D); if (helpOn) drawHelp(D); drawBatBox(D); if (fbOk) fb.pushSprite(0, 0); return; }    // full list: no map at all
   double cx, cy; toPx(clat, clon, z, cx, cy);
   double ox = cx - xc, oy = cy - H / 2.0;
+  hdgDrawn = headingShown();
   bool turned = headingUpActive() && (noMaps || vec || rotMapReady());   // positions and the vector map are drawn turned; raster tiles go through rotMap
   // the part of the north-up world to draw: the map area itself, or, turned, a square around the centre as wide as the area's diagonal
   lgfx::LovyanGFX &T = turned ? (lgfx::LovyanGFX &)rotMap : D;
@@ -787,14 +829,14 @@ static void render() {
     uint32_t r0 = millis();
     D.setClipRect(x0, 0, W - x0, H);
     rotMap.setPivot(ROT_SZ / 2.0f, ROT_SZ / 2.0f);
-    rotMap.pushRotateZoom(&fb, (float)xc, H / 2.0f, (float)-heading.deg, 1.0f, 1.0f);
+    rotMap.pushRotateZoom(&fb, (float)xc, H / 2.0f, (float)-headingShown(), 1.0f, 1.0f);
     D.clearClipRect();
     rotMs = millis() - r0;
   }
   // where a point of the north-up map is on the screen
   auto toScreen = [&](double sx, double sy, int &px, int &py) {
     double a = sx - ox, b = sy - oy;
-    if (turned) headingUpRotate(heading.deg, xc, H / 2.0, a, b);
+    if (turned) headingUpRotate(headingShown(), xc, H / 2.0, a, b);
     px = (int)a; py = (int)b;
   };
   // neither a raster tile nor a vector map for the middle of the screen at this zoom: say so, instead of leaving it dark
@@ -806,7 +848,7 @@ static void render() {
   // my own position (symbol with a ring, call sign in a blue label); it takes part in the fan-out so stations beside me ring around me
   int mx = 0, my = 0; bool hasMe = false;
   double myLat = 0, myLon = 0;
-  FixShow myShow = demoMode ? (gps.fix.valid ? FIX_LIVE : FIX_NONE) : myFix.show(millis(), myLat, myLon);
+  FixShow myShow = demoMode ? (gps.fix.valid ? FIX_LIVE : FIX_NONE) : myShownPos(myLat, myLon);
   if (demoMode) { myLat = gps.fix.lat; myLon = gps.fix.lon; }
   bool myOld = myShow == FIX_OLD;                             // an old position: drawn grey
   if (myShow != FIX_NONE) {
@@ -827,7 +869,7 @@ static void render() {
     }
     cpuSet(240);                              // vector drawing at full speed also when nothing was touched (screenTick lowers it again)
     vmRasterFree();                                        // the terrain pictures need the room the raster tiles take
-    vmDraw(D, x0, W - x0, H, clat, clon, z, turned ? heading.deg : 0.0, keep, S.terrain, S.trailEdge);
+    vmDraw(D, x0, W - x0, H, clat, clon, z, turned ? headingShown() : 0.0, keep, S.terrain, S.trailEdge);
   }
   int lx[49], ly[49], lw[49], nl = 0;                          // label boxes placed so far (left, top, width; all 11 px high), mine first
   int ownTx = 0, ownTy = 0;                                    // where my label's text starts
@@ -890,7 +932,7 @@ static void render() {
   // that is straight up; it keeps the last direction while I stand still). Until then: my symbol inside a blue ring.
   bool chevron = hasMe && heading.have;
   if (chevron) {
-    double point = turned ? 0.0 : heading.deg;
+    double point = turned ? 0.0 : headingShown();
     auto arrow = [&](double scale, uint16_t col) {
       Chevron c = huChevron(point, mx, my, scale);
       D.fillTriangle((int)lround(c.tipX), (int)lround(c.tipY), (int)lround(c.leftX), (int)lround(c.leftY), (int)lround(c.notchX), (int)lround(c.notchY), col);
@@ -920,13 +962,17 @@ static void render() {
     D.setCursor(x0 + 2, 2); D.printf(" %s%s ", t, chase.paused ? "  PAUSED" : "");
   }
   if (turned) {                                             // north arrow: where north is now (red tip with an N)
-    int nx = x0 + 15, ny = 28; double a = -heading.deg * M_PI / 180.0, ux = sin(a), uy = -cos(a);   // unit vector towards north on the screen
+    int nx = x0 + 15, ny = 28; double a = -headingShown() * M_PI / 180.0, ux = sin(a), uy = -cos(a);   // unit vector towards north on the screen
     D.fillCircle(nx, ny, 13, TFT_BLACK); D.drawCircle(nx, ny, 13, TFT_WHITE);
     D.fillTriangle(nx + (int)(11 * ux), ny + (int)(11 * uy), nx - (int)(4 * uy), ny + (int)(4 * ux), nx + (int)(4 * uy), ny - (int)(4 * ux), TFT_RED);
     D.fillTriangle(nx - (int)(11 * ux), ny - (int)(11 * uy), nx - (int)(4 * uy), ny + (int)(4 * ux), nx + (int)(4 * uy), ny - (int)(4 * ux), TFT_WHITE);
     D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); D.setCursor(nx - 2, ny + 15); D.print("N");
   }
   if (chase.keepScreen) drawUiIcon(D, UI_LOCK, W - ICON_COL_W / 2, 164);
+  if (loraPresetIndex(radioSf, radioBw, radioFreq) != 0) {  // not the usual channel (SF12, 125 kHz, 433.775 MHz): always in view, so it is not forgotten
+    char t[8]; loraLabel(t, sizeof t); int tw = 12 * (int)strlen(t) + 4;
+    D.fillRect(W - tw - 1, 181, tw, 20, TFT_YELLOW); D.setTextSize(2); D.setTextColor(TFT_BLACK, TFT_YELLOW); D.setCursor(W - tw + 1, 183); D.print(t); D.setTextSize(1);
+  }
   {
     int ix = W - ICON_COL_W / 2;
     drawUiIcon(D, gps.fix.valid ? UI_GPS_FIX : UI_GPS_NONE, ix, 33);
@@ -966,14 +1012,25 @@ static void render() {
 }
 
 // Reset the radio chip, set it up and start receiving.
+// What the map's label says: the spreading factor, with a star when the bandwidth or frequency is not the usual one.
+static void loraLabel(char *t, size_t n) { snprintf(t, n, "SF%d%s", radioSf, (radioBw != 125.0f || fabs(radioFreq - 433.775) > 1e-6) ? "*" : ""); }
 static bool radioSetup() {
   boardRadioReset();
-  if (radio->begin(433.775, LORA_BW_KHZ, LORA_SF, 5, 0x12, 10, 8, BOARD_TCXO_VOLTS) != RADIOLIB_ERR_NONE) return false;
+  if (radio->begin((float)S.freqMHz, S.bwKHz, S.sf, 5, 0x12, 10, loraPreamble(S.sf), BOARD_TCXO_VOLTS) != RADIOLIB_ERR_NONE) return false;
+  radioSf = S.sf; radioBw = S.bwKHz; radioFreq = S.freqMHz;
   boardRadioAfterBegin(*radio); radio->setOutputPower(S.txDbm);
   radio->setPacketReceivedAction(onRx); radio->startReceive();
   return true;
 }
 
+// The card did not open: read its first sectors to see why (cardcheck.h). The SD library gives raw sectors only through these.
+uint8_t ff_sd_initialize(uint8_t pdrv);
+static CardFormat probeCard() {
+  uint8_t drv = sdcard_init(PIN_SD_CS, &SPI, 4000000); if (drv == 0xFF) return CARD_NO_ANSWER;
+  CardFormat f = CARD_NO_ANSWER;
+  if (!(ff_sd_initialize(drv) & 0x01)) f = cardFormat([drv](uint32_t sector, uint8_t *b) { return sd_read_raw(drv, b, sector); });   // 0x01: not initialised
+  sdcard_uninit(drv); return f;
+}
 void setup() {
   Serial.begin(115200); delay(500);
   plogInit();
@@ -981,6 +1038,7 @@ void setup() {
   S = loadSettings();
 #ifdef BOARD_TDECK
   S.dimSec = 0; S.offSec = 0;                              // the screen stays on (sleep: stage 4)
+  S.gyroHeading = false; S.haptic = false;                 // no motion sensor, no vibration motor
   S.slow40 = false; S.gpsSleep = false; S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false; S.autoAtBoot = false;
 #endif
 #if defined(POWER_TEST) || defined(LEAK_TEST)
@@ -1005,12 +1063,16 @@ void setup() {
   if (xpOk) { haptic.begin(xp); haptic.enabled = S.haptic; }
   fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr;
 
+  spkBeforeUse = [] { speechFinish(xp, true); };
+  gaugeFix = gaugeCapacityCheck();                          // before the first battery reading
+  chargerTick();
+  if (gaugeFix.tried) Serial.printf("battery gauge: design capacity was %d mAh, now %d (%s)\n", gaugeFix.designBefore, gaugeFix.designAfter, gaugeFix.ok ? "corrected" : "FAILED");
   buf = (uint8_t *)heap_caps_malloc(BUFSZ, MALLOC_CAP_SPIRAM);
   bool mounted = boardSdMount();
   if (!buf) { tft.setCursor(2, 2); tft.print("Start-up: no memory for the map buffer"); return; }
   // Without a card, or without maps on it, everything else still works: the screen shows positions only. With no card the card's power and
   // chip-select are left as they are now and never switched (powerApply): switching them off is what once stopped the radio on the shared bus.
-  if (!mounted) { SD.end(); boardSdSelectIdle(); noCard = true; }
+  if (!mounted) { SD.end(); cardWhy = probeCard(); boardSdSelectIdle(); noCard = true; Serial.printf("SD card did not open: %s\n", cardWhy == CARD_NO_ANSWER ? "no answer (no card?)" : cardFormatMessage(cardWhy)); }
 
   const char *cands[] = {"/LoRa_Tracker/Maps", "/maps"};
   String base;
@@ -1040,7 +1102,7 @@ void setup() {
 
   pinMode(PIN_ROT_A, INPUT_PULLUP); pinMode(PIN_ROT_B, INPUT_PULLUP); pinMode(PIN_ROT_PRESS, INPUT_PULLUP);
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B);
-  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres;
+  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres; beacon.smart = S.smartBeacon;
   if (S.autoAtBoot) { autoBeacon = true; beacon.start(millis()); }
   else if (plogRestoreAuto()) { autoBeacon = true; beacon.start(millis()); }
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
@@ -1048,8 +1110,12 @@ void setup() {
   ballBegin();
 #endif
   if (rstIsCrash((int)esp_reset_reason())) say("Restarted after a crash: see Help, page 3");
+#ifdef NO_TRANSMIT
+  say("TEST BUILD: transmitting is OFF");
+#endif
   creditsLoad(); creditsOn = !noMaps || haveVector; creditsAt = millis();
   if (noMaps && !haveVector && !rstIsCrash((int)esp_reset_reason())) say(noCard ? "No SD card: positions only, no maps" : "No maps on the card: positions only");
+  if (noCard && cardWhy != CARD_NO_ANSWER) { say(cardFormatMessage(cardWhy)); noticeUntil = millis() + 20000; }     // a card is there: say what is wrong, long enough to read
   appReady = true;
   render();
 }
@@ -1074,18 +1140,18 @@ static void sendScreenshot() {
 static void saveSettings(const PagerSettings &x) {
   Preferences p; p.begin("pgr-aprs", false);
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
-  p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin));
-  p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
-  p.putString("refv", x.refuseVoice ? "1" : "0"); p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
+  p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin)); p.putString("smart", x.smartBeacon ? "1" : "0"); p.putString("bfmt", String(x.beaconFormat)); p.putString("balt", x.sendAltitude ? "1" : "0");
+  p.putString("sf", String(x.sf)); p.putString("bw", String(x.bwKHz, 2)); p.putString("freq", String(x.freqMHz, 4)); p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
+  p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
+  p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 static PagerSettings loadSettings() {
   PagerSettings x; Preferences p; p.begin("pgr-aprs", true);
   std::string err;
-  bool ok = settingsParse([&](const char *k, std::string &v) {
-    if (!p.isKey(k)) return settingsLaterDefault(k, v);              // saved by an older version: the default for settings added later, else the load fails
+  bool ok = settingsLoad([&](const char *k, std::string &v) {       // any field may be missing (settings_core.h)
+    if (!p.isKey(k)) return false;
     v = p.getString(k, "").c_str(); return true; }, x, err);
   if (ok) { settingsUpgradeMove(x, p.isKey("move200")); settingsUpgradePower(x, p.isKey("pwron")); }
   p.end();
@@ -1173,7 +1239,7 @@ struct BEv { uint32_t ms, utc; char tag; uint8_t a; uint16_t b; uint32_t c; uint
 static const int BLOG_N = 128, GLOG_N = 96;
 struct GInfo { uint8_t mot[4]; uint16_t movedM, nextS; };     // beside each GPS window entry: motion reports since the previous one (tilt, significant,
                                                              // steps, motion detect), metres from the previous fix (65535 = nothing to compare), sleep chosen
-struct PRst { uint32_t bootMs, upMs; int reason, stage; };                       // upMs: how long the run that ended had been up; stage: the code stage it was in
+struct PRst { uint32_t bootMs, upMs; int reason, stage; int mv, tc10; };                       // upMs: how long the run that ended had been up; stage: the code stage it was in
 struct PLogStore { uint32_t magic; int n; PEv buf[96]; uint32_t stage, stageMs, beats; int pins; PRst rst[8]; int rstN; uint32_t gpsWakes; uint32_t panics, pPc, pA0, pSp, pCore, pExc, pMs, pStack[8]; uint32_t cadTimeouts, cadMs, cadIrq; int cadStart, cadBusy, cadReinit, autoOn, autoRestores; BEv blog[BLOG_N], glog[GLOG_N]; int bN, gN; uint32_t bSent, bBusy, bFail, bNoFix, gFix, gNoFix; GInfo ginfo[GLOG_N]; };   // stage: where the code was when the last marker was written
 static RTC_NOINIT_ATTR PLogStore plogRtc;
 // What the chip was doing when a watchdog or crash reset hit: the panic handler is wrapped (link option -Wl,--wrap=esp_panic_handler in platformio.ini) so the
@@ -1181,7 +1247,7 @@ static RTC_NOINIT_ATTR PLogStore plogRtc;
 // Serial command PW prints them; look the addresses up with the toolchain's addr2line against the matching firmware.elf.
 extern "C" void __real_esp_panic_handler(panic_info_t *info);
 extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t *info) {
-  if (info && plogRtc.magic == 0x504C4F4D) {
+  if (info && plogRtc.magic == 0x504C4F4E) {
     const uint32_t *f = (const uint32_t *)info->frame;
     plogRtc.panics++; plogRtc.pCore = info->core; plogRtc.pExc = (uint32_t)info->exception; plogRtc.pMs = millis();
     plogRtc.pPc = (uint32_t)(uintptr_t)info->addr;
@@ -1198,7 +1264,7 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t *info) {
 }
 #define plogBuf plogRtc.buf
 #define plogN plogRtc.n
-static inline void pstage(uint32_t st) { plogRtc.stage = st; plogRtc.stageMs = millis(); }   // 1 arming wake sources, 2 about to sleep, 3 woke, 4 pins restored, 5 loop pass started, 6 received packets, 7 screen/GPS duty, 8 keyboard check, 9 auto beacon, 10 message queue (19-24 inside a transmission: 19 beacon start, 20 listening, 21 listened, 22 transmitting, 23 sent, 24 done), 11 message screens, 12 redraw
+static inline void pstage(uint32_t st) { plogRtc.stage = st; plogRtc.stageMs = millis(); }   // 1 arming wake sources, 2 about to sleep, 3 woke, 4 pins restored, 5 loop pass started, 6 received packets, 7 screen/GPS (30 screen, 31 gyro, 32 heading, 33 GPS health, 34 position save, 35 GPS wake, 36 motion, 37 GPS duty, 38 following, 39 haptic, 40 GPS screen, 41 credits, 42-45 clock + battery; the number is the call about to run) duty, 8 keyboard check, 9 auto beacon, 10 message queue (19-24 inside a transmission: 19 beacon start, 20 listening, 21 listened, 22 transmitting, 23 sent, 24 done), 11 message screens, 12 redraw
 static bool plogSleepOpen = false; static uint32_t plogTimerWakes = 0;
 static void plog(char tag, int a = 0, int b = 0) { PEv &e = plogBuf[plogN % 96]; e.ms = millis(); e.tag = tag; e.a = a; e.b = b; plogN++; plogSleepOpen = (tag == 's'); }
 static uint32_t bootPrevStage = 0, bootPrevMs = 0;          // from RTC memory, for the restart history: valid after a crash restart
@@ -1224,9 +1290,9 @@ static void rstHistPrint() {
     Serial.printf("  %02d/%02d %02d:%02d UTC  reason %u %s, stage %u, run before %u min\n", c.month, c.day, c.hour, c.min, e.reason, rstName(e.reason), e.stage, e.ranMin); }
 }
 static void plogInit() {                                    // at start-up: keep the log if the RTC memory still holds one, then note why we restarted
-  if (plogRtc.magic != 0x504C4F4D || plogRtc.n < 0) { memset(&plogRtc, 0, sizeof plogRtc); plogRtc.magic = 0x504C4F4D; }
+  if (plogRtc.magic != 0x504C4F4E || plogRtc.n < 0) { memset(&plogRtc, 0, sizeof plogRtc); plogRtc.magic = 0x504C4F4E; }
   bootPrevStage = plogRtc.stage; bootPrevMs = plogRtc.stageMs;
-  { PRst &r = plogRtc.rst[plogRtc.rstN % 8]; r.reason = (int)esp_reset_reason(); r.stage = (int)plogRtc.stage; r.upMs = plogRtc.stageMs; r.bootMs = 0; plogRtc.rstN++; }   // never overwritten by ordinary entries
+  { PRst &r = plogRtc.rst[plogRtc.rstN % 8]; r.reason = (int)esp_reset_reason(); r.stage = (int)plogRtc.stage; r.upMs = plogRtc.stageMs; r.mv = batLastMv; r.tc10 = batLastTc10; r.bootMs = 0; plogRtc.rstN++; }   // never overwritten by ordinary entries
   plog('R', (int)esp_reset_reason(), (int)plogRtc.stage);
 }
 // Beacon log: 'B' a beacon was tried (a: 0 sent, 1 channel busy, 2 radio failed; b: satellites), 'N' one was due or asked for with no GPS fix
@@ -1358,7 +1424,7 @@ static uint32_t panelRetryUntil = 0, panelRetryAt = 0;      // after a wake, the
 // Receive mode: continuous, or (screen off, setting on, and the channel's preamble long enough) in short bursts. Restarts reception either way.
 static void rxApply() {
   if (!radioOk) return;
-  RxDutyPlan p = rxDutyPlan(LORA_SF, LORA_BW_KHZ, RXD_SENDER_PREAMBLE, RXD_MIN_SYMBOLS, 5000);
+  RxDutyPlan p = rxDutyPlan(radioSf, radioBw, loraPreamble(radioSf), RXD_MIN_SYMBOLS, 5000);
   if (S.rxDuty && screenState == 2 && !setupMode && p.usable) radio->startReceiveDutyCycle(p.wakeUs, p.sleepUs); else radio->startReceive();
 }
 static void powerApply() {
@@ -1389,6 +1455,7 @@ static void powerApply() {
 }
 // One place that changes the processor speed. The GPS serial port's baud rate is set again afterwards, as its clock may have changed.
 static void cpuSet(int mhz) {
+  if (speechOn) { if (!ttsDone()) mhz = 240; else if (mhz < 80) mhz = 80; }   // speech: full speed while it is made, then the sound clock needs 80
   if ((int)getCpuFrequencyMhz() == mhz) return;
   setCpuFrequencyMhz(mhz);
   if (!gpsSleeping) Serial1.updateBaudRate(GPS_BAUD);
@@ -1402,6 +1469,12 @@ static bool screenTouch() {
   return wasOff;
 }
 static void toPx(double lat, double lon, int z, double &x, double &y);
+// Where my marker is drawn: the real fix, the estimate over a transmission, or (when asked for) the fix moved on a little along the way I am going.
+static FixShow myShownPos(double &la, double &lo) {
+  FixShow s = myFix.show(millis(), la, lo);
+  if (S.predictPos && s == FIX_LIVE && !demoMode) { double pl, po; if (pred.at_(millis(), (S.gyroHeading && hdgFilter.have) ? hdgFilter.deg : -1.0, pl, po)) { la = pl; lo = po; } }
+  return s;
+}
 // Following, every pass: remember where the followed station is, move the map when it has moved a pixel or more, warn when the battery is low.
 static void chaseTick() {
   if (demoMode) return;                                        // demo screenshots set the map position themselves
@@ -1412,6 +1485,7 @@ static void chaseTick() {
   if (wasPaused) dirty = true;
   bool me = chase.followingMe();
   double myLat = gps.fix.lat, myLon = gps.fix.lon; bool myUsable = gps.fix.valid;
+  if (me && gps.fix.valid && S.predictPos) { double pl, po; if (myShownPos(pl, po) == FIX_LIVE) { myLat = pl; myLon = po; } }          // moved on a little, when asked for
   if (me && !gps.fix.valid) myUsable = myFix.show(millis(), myLat, myLon) == FIX_HELD;       // the estimate over a transmission: the map goes there too
   if (me ? !myUsable : !chase.have) return;
   double lat = me ? myLat : chase.lat, lon = me ? myLon : chase.lon, ax, ay, bx, by;
@@ -1438,12 +1512,26 @@ static void screenTick() {
   if (want != screenState) { screenState = want; powerApply(); tft.setBrightness(want == 2 ? 0 : (want == 1 ? std::min(S.brightness, 20) : S.brightness)); }
 }
 static uint8_t keyFiltered() { uint8_t e = keys.poll(); if (e) plog('k', e); if (e && screenTouch()) return 0; return e; }
+// Put the radio on the channel the settings give (spreading factor, bandwidth, frequency, and the preamble that goes with the spreading factor),
+// then listen again. If the radio refuses, it is set up from scratch.
+static void radioChannelApply() {
+  if (!radioOk || (S.sf == radioSf && S.bwKHz == radioBw && S.freqMHz == radioFreq)) return;
+  radio->standby();
+  int st = radio->setBandwidth(S.bwKHz);
+  if (st == RADIOLIB_ERR_NONE) st = radio->setSpreadingFactor(S.sf);
+  if (st == RADIOLIB_ERR_NONE) st = radio->setPreambleLength(loraPreamble(S.sf));
+  if (st == RADIOLIB_ERR_NONE) st = radio->setFrequency((float)S.freqMHz);
+  if (st == RADIOLIB_ERR_NONE) { radioSf = S.sf; radioBw = S.bwKHz; radioFreq = S.freqMHz; } else radioOk = radioSetup();
+  rxFlag = false; rxApply();
+  Serial.printf("radio now %.4f MHz, SF%d, %g kHz%s\n", radioFreq, radioSf, (double)radioBw, st == RADIOLIB_ERR_NONE ? "" : " (set up again)");
+}
 static void applySettings() {
   screenState = 0; powerApply(); lastActivity = millis();
   tft.setBrightness(S.brightness);
   haptic.enabled = S.haptic; M.setCall(S.call);
   if (radioOk) radio->setOutputPower(S.txDbm);
-  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres;
+  radioChannelApply();
+  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres; beacon.smart = S.smartBeacon;
 }
 
 // ---- Phone setup: the pager opens its own WiFi hotspot and serves the setup page (Enter key). Off again when you leave. ----
@@ -1463,6 +1551,7 @@ static void webReply(int code, const char *type, const String &body) { web.sendH
 static void handleSave() {
   PagerSettings n; std::string err;
   bool ok = settingsParse([&](const char *k, std::string &v) { if (!web.hasArg(k)) return false; v = web.arg(k).c_str(); return true; }, n, err);
+  if (ok && settingsPathTrap(n.path)) { ok = false; err = SETTINGS_PATH_TRAP_MSG; }
   if (!ok) { webReply(400, "application/json", String("{\"ok\":false,\"error\":\"") + settingsJsonEscape(err.c_str()).c_str() + "\"}"); return; }
   bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
   if (strcmp(n.comment, S.comment) || n.commentEvery != S.commentEvery) commentTurn.restart();
@@ -1471,9 +1560,12 @@ static void handleSave() {
   if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
   webReply(200, "application/json", "{\"ok\":true}");
 }
+#ifdef BOARD_TDECK
+static void openMapMenu(int sel);
+#endif
 static void startSetup() {
 #ifdef BOARD_TDECK
-  say("Phone setup: not on the T-Deck yet"); return;       // stage 2
+  openMapMenu(0); say("No phone setup yet: use these"); return;       // stage 2; the pager's own settings menus work here
 #endif
   uint8_t mac[6]; WiFi.macAddress(mac);
   snprintf(apSsid, sizeof apSsid, "Pager-%02X%02X", mac[4], mac[5]);
@@ -1558,8 +1650,8 @@ static void setupTick() {
 }
 
 // Channel activity detection with a time limit. RadioLib's scanChannel() waits for the radio's "done" pin with no limit, and on this pager the
-// main loop hung there until the watchdog reset it. A normal check takes a few LoRa symbols (about 33 ms each at SF12).
-static const uint32_t CAD_TIMEOUT_MS = 1500;
+// main loop hung there until the watchdog reset it. A normal check takes a few LoRa symbols (about 33 ms each at SF12, about 1 ms at SF7).
+static uint32_t cadTimeoutMs() { uint32_t t = (uint32_t)(12.0 * loraSymbolMs(radioSf, radioBw)); return t > 1500 ? t : 1500; }   // longer symbols (SF12, narrow bandwidth) take longer to check
 static const int CAD_STUCK = -30000;                 // our own result: the check did not start or did not finish
 static bool cadForceTimeout = false;                 // serial command PT: pretend the next check never finishes (tests the recovery)
 static int scanChannelBounded() {
@@ -1567,7 +1659,8 @@ static int scanChannelBounded() {
   int st = radio->startChannelScan();
   if (st == RADIOLIB_ERR_NONE) {
     uint32_t t0 = millis();
-    while (millis() - t0 < CAD_TIMEOUT_MS) {
+    uint32_t cadMost = cadTimeoutMs();
+    while (millis() - t0 < cadMost) {
       if (!forced && digitalRead(PIN_LORA_IRQ)) return radio->getChannelScanResult();
       yield();
     }
@@ -1620,11 +1713,25 @@ static void gpsRead() {
     satFeed(gc);
     if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
-      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq; if (gps.fix.valid && headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true; } }      // north-up too: my chevron turns
+      if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq;
+        if (gps.fix.valid && fixGate.beaconOk()) { smartKmh = gps.fix.speedKmh; smartCourse = gps.fix.courseDeg; smartKmhAt = millis(); turnFeed(turnW, gps.fix.speedKmh, gps.fix.courseDeg, millis()); }   // doubtful positions give no speed and no turns
+        // while transmitting (and just after) the GPS course is spoiled: with the gyro-steadied heading on, it is not used at all
+        bool courseOk = !S.gyroHeading || (!txOnAir && (int32_t)(millis() - txGuardUntil) >= 0);
+        if (gps.fix.valid && courseOk) {
+          if (headingUpFeed(heading, gps.fix.speedKmh, gps.fix.courseDeg, gps.fix.lat, gps.fix.lon, utcNow(), {gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg})) dirty = true;
+          if (S.gyroHeading && heading.acceptedNow && hdgFilter.gps(heading.acceptedCourse, true, heading.released)) dirty = true;
+        }
+        if (!courseOk) hdgSkipped++;
+        if (hdgFilter.ev & HF_EV_SNAP) hdgSnaps++;
+        { HdgRec &r = hdgRec[hdgRecN++ % HDG_REC_N]; r.utc = utcNow(); r.kmh10 = (int16_t)lround(gps.fix.speedKmh * 10); r.gps10 = gps.fix.courseDeg < 0 ? -1 : (int16_t)lround(gps.fix.courseDeg * 10);
+          r.shown10 = (heading.have || hdgFilter.have) ? (int16_t)lround(headingShown() * 10) : -1; r.old10 = heading.have ? (int16_t)lround(heading.deg * 10) : -1;
+          r.flags = (S.gyroHeading ? 1 : 0) | (courseOk ? 0 : 2) | ((hdgFilter.ev & HF_EV_SNAP) ? 4 : 0) | ((hdgFilter.ev & HF_EV_TURNING) ? 8 : 0) | (heading.stopped ? 16 : 0) | (hdgFilter.have ? 32 : 0) | (gps.fix.valid ? 0 : 64); hdgFilter.ev = 0; }
+        } }      // north-up too: my chevron turns
     if (!gpsUpdate) continue;
     gateFix();
     if (gps.fix.valid) gpsEverFix = true;
     myFix.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis(), utcNow());
+    pred.fix(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis());
     // only redraw when my dot would move at least a pixel at this zoom, or the fix appeared/vanished
     static bool lastValid = false; static double lastX = 0, lastY = 0;
     double gx = 0, gy = 0; if (gps.fix.valid) toPx(gps.fix.lat, gps.fix.lon, ZOOMS[zi], gx, gy);
@@ -1641,8 +1748,12 @@ static int radioSend(const unsigned char *f, size_t len) {
 #ifdef BOARD_RX_ONLY
   (void)f; (void)len; return RADIOLIB_ERR_TX_TIMEOUT;   // the transmit calls are not even compiled in
 #else
+#ifdef NO_TRANSMIT
+  // TEST BUILD for a pager without a LoRa antenna (env:notx): nothing is ever sent. Every transmission in this firmware goes through here.
+  (void)f; Serial.printf("NO TRANSMIT build: %u bytes not sent\n", (unsigned)len); return -1;
+#endif
   myFix.txBegins();
-  if (screenState == 2 || setupMode) { int st = radio->transmit((uint8_t *)f, len); myFix.txEnded(millis()); return st; }
+  if (screenState == 2 || setupMode) { int st = radio->transmit((uint8_t *)f, len); myFix.txEnded(millis()); txGuardUntil = millis() + HF_TX_GUARD_MS; return st; }
   int st = radio->startTransmit((uint8_t *)f, len);
   if (st == RADIOLIB_ERR_NONE) {
     txOnAir = true;
@@ -1663,13 +1774,13 @@ static int radioSend(const unsigned char *f, size_t len) {
     int done = radio->finishTransmit(); if (st == RADIOLIB_ERR_NONE) st = done;
     txOnAir = false; dirty = true;
   }
-  myFix.txEnded(millis());
+  myFix.txEnded(millis()); txGuardUntil = millis() + HF_TX_GUARD_MS;
   return st;
 #endif
 }
 
 // Put one frame on the air after listening first (channel activity detection, up to 3 tries with a random wait).
-// Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12.
+// Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12, far less at a lower spreading factor.
 static int txFrame(const unsigned char *f, size_t len) {
   if (demoMode) return 1;                              // demo mode never transmits
 #ifdef BOARD_RX_ONLY
@@ -1708,7 +1819,7 @@ static int txEngineItem(const msg::TxItem &it) {
 }
 
 // Send one position beacon now. Listens first (channel activity detection, up to 3 tries with a random wait) and gives up if the
-// channel stays busy. Returns true if it went out. Blocks about 3 s at SF12.
+// channel stays busy. Returns true if it went out. Blocks about 3 s at SF12, far less at a lower spreading factor.
 static bool sendBeacon(bool automatic = false) {
   pstage(19);
 #ifdef BOARD_RX_ONLY
@@ -1721,7 +1832,17 @@ static bool sendBeacon(bool automatic = false) {
   if (!gps.fix.valid) { blogBeacon('N', 0); if (!automatic) refuse(REF_NO_FIX); else { say("No GPS fix: no beacon"); haptic.play(H_ERROR); } return false; }
   if (!fixGate.beaconOk()) { if (!automatic) { say("GPS not steady yet: try again shortly"); haptic.play(H_ERROR); } return false; }
   unsigned char f[200];
-  size_t len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, commentTurn.withComment(S.commentEvery) ? S.comment : "");
+  const char *cmt = commentTurn.withComment(S.commentEvery) ? S.comment : "";
+  size_t len;
+  if (S.beaconFormat == 1) {                       // compressed: with course and speed when a recent reading says the pager is moving (a still pager's course wanders)
+    bool moving = beacon.speedKmh >= 3.0 && smartCourse >= 0;
+    len = aprsBuildBeaconCompressed(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, moving ? smartCourse : -1, moving ? beacon.speedKmh : -1,
+                                    (S.sendAltitude && gps.fix.haveAlt) ? gps.fix.altM : NAN, cmt);
+  } else {
+    char withAlt[64]; withAlt[0] = 0;
+    if (S.sendAltitude && gps.fix.haveAlt) { char al[12]; aprsAltitudeField(al, gps.fix.altM); snprintf(withAlt, sizeof withAlt, "%s%s", al, cmt); cmt = withAlt; }     // the altitude goes in front of the comment
+    len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, gps.fix.lat, gps.fix.lon, S.table, S.sym, cmt);
+  }
   if (!len) { say("Beacon too long"); return false; }
   say("Sending beacon..."); if (!ui.active() && screenState != 2) render();   // never draw while the screen is off: the panel is asleep and its bus was just woken from light sleep
   double sentLat = gps.fix.lat, sentLon = gps.fix.lon;          // newer reports may be read while it is being sent
@@ -1730,6 +1851,7 @@ static bool sendBeacon(bool automatic = false) {
   if (r == 1) { say("Channel busy: beacon skipped"); return false; }
   if (r != 0) { say("TX failed"); if (!automatic || txBack.buzz()) haptic.play(H_ERROR); return false; }   // you asked: always buzz; on its own: once
   txCount++; beacon.sent(millis(), sentLat, sentLon); lastBeaconUtc = utcNow();
+  turnSent(turnW);
   commentTurn.beaconSent(); statusPlan.beaconSent(millis(), S.status[0] != 0, (uint32_t)S.statusMin * 60000UL);
   pstage(25); haptic.play(H_MESSAGE); pstage(26); say("Beacon sent");
   return true;
@@ -1751,10 +1873,12 @@ static void sendStatus() {
 }
 
 // ---- Power off: the charger disconnects the battery (see boards/tpager/board_chips.h).
+static void speechStop();
 static void powerOff() {
 #ifdef BOARD_TDECK
   say("Use the power switch to switch off"); return;
 #endif
+  speechStop();
   if (usbPresent()) { refuse(REF_POWER_USB); return; }
   autoBeacon = false;                                   // tidy up first: nothing on the air, messages saved
   if (M.changed) { msgSave(); M.changed = false; }
@@ -1773,13 +1897,18 @@ static void powerOff() {
 static BatteryWatch batWatch;
 // The sound for a received message (the setting "msgSound"). It is asked for here and played on the next pass of the loop, so the message
 // is on the screen first.
+static int refusalWas = 0;                  // the refusal to be spoken (the box may be closed by a key before the speech is made)
 static void refuse(int why) {
-  refusalOn = why; refusalAt = millis(); dirty = true; ui.dirty = true;
+  refusalWas = why; refusalOn = why; refusalAt = millis(); dirty = true; ui.dirty = true;
   haptic.play(H_ERROR);
-  if (S.refuseVoice) msgSoundDue = SOUND_REFUSAL;           // played on the next pass, with the box already on the screen
+  if (S.msgSound == MSND_READ) msgSoundDue = SOUND_REFUSAL;           // played on the next pass, with the box already on the screen
 }
+static void chirp() { std::vector<int16_t> s; if (makeMsgSound(MSND_ROBOT, SPK_PEAK, s)) spkPlaySamples(xp, s.data(), s.size()); }   // no voice: at least a sound
+static void speechStop() { speechFinish(xp, true); }
 static void msgSoundTick() {
   if (!msgSoundDue) return;
+  if (speechOn && msgSoundDue == MSND_READ) return;                    // the next message waits its turn
+  if (msgSoundDue == MSND_READ && (int32_t)(millis() - speakNotBefore) < 0) return;
   int k = msgSoundDue; msgSoundDue = 0;
   if (screenState != 2 && !setupMode && dirty) {           // whatever the sound is about must be on the screen first: playing takes a second or two
     if (!ui.active()) { render(); dirty = false; }
@@ -1787,7 +1916,12 @@ static void msgSoundTick() {
   }
   if (getCpuFrequencyMhz() < 80) cpuSet(80);                // the sound clock needs it; screenTick lowers the speed again
   spkVolume = volumeRegister(S.volume);
-  if (k == SOUND_REFUSAL) spkPlaySamples(xp, (const int16_t *)refuseStart, (size_t)(refuseEnd - refuseStart) / 2);
+  if (k == MSND_READ || k == SOUND_SAY || k == SOUND_REFUSAL) {   // read aloud, and the spoken refusal: PicoTTS makes the speech now (tts.cpp), then it is played
+    std::string text;
+    if (k == SOUND_REFUSAL) text = refusalSpeech(refusalWas);               // what the box says; a message waiting to be read is left as it is
+    else { text = speakDue.empty() ? speakMessage("N0DEMO-5", "This is how a message is read aloud.") : speakDue; speakDue.clear(); }
+    if (!speechBegin(xp, text)) chirp();                                    // plays in the background (speechplay.h)
+  }
   else if (k == MSND_VOICE) spkPlaySamples(xp, (const int16_t *)voiceStart, (size_t)(voiceEnd - voiceStart) / 2);
   else { std::vector<int16_t> s; if (makeMsgSound(k, SPK_PEAK, s)) spkPlaySamples(xp, s.data(), s.size()); }
   esp_task_wdt_reset();
@@ -1842,22 +1976,33 @@ static void batteryWatchTick() {
 }
 
 static void openMainMenu() {
-  mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Menu");
+  stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Menu");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;                // battery current from the fuel gauge, with words: negative = the battery is giving power
   { int ma; if (boardBatteryMilliamps(ma)) {
-      if (ma < 0) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   using %d mA", -ma); else snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   charging %d mA", ma);
+      char vt[24] = ""; if (batMv > 2500) snprintf(vt, sizeof vt, ", %d.%02d V", batMv / 1000, (batMv % 1000) / 10);            // the voltage, from the fuel gauge (read every 5 s)
+      if (ma < 0) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   using %d mA%s", -ma, vt); else snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   charging %d mA%s", ma, vt);
       if (!asleepHave) { strcpy(mainMenu.info2, "Battery, screen off:  no reading yet"); strcpy(mainMenu.info3, "Let the screen go off for a minute, then wake it."); }
       else if (asleepAvg < 0) snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  using %d mA (average)", -asleepAvg);
       else snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  USB was plugged in");
     } else { strcpy(mainMenu.info1, "Battery current: no reading from the gauge"); } }
+#ifdef BOARD_RX_ONLY
+  mmAdd("Messages", MA_MESSAGES);                          // receive only: nothing that sends, and no phone setup yet
+#else
   mmAdd("Messages", MA_MESSAGES); mmAdd("Phone setup", MA_SETUP); mmAdd("Beacon now", MA_BEACON);
+#endif
   if (!chase.followingMe()) { char t[32]; snprintf(t, sizeof t, "Following %s: follow me", chase.call); mmAdd(t, MA_FOLLOW_ME); }
   else if (nOrd && selCall[0]) { char t[32]; snprintf(t, sizeof t, "Follow %s", selCall); mmAdd(t, MA_FOLLOW_STATION); }     // the station selected in the list
   mmAdd(chase.keepScreen ? "Screen is kept on: turn off" : "Keep screen on...", chase.keepScreen ? MA_KEEP_OFF : MA_KEEP_ASK);
+#ifndef BOARD_RX_ONLY
   mmAdd(autoBeacon ? "Auto-beacon is ON: turn off" : "Auto-beacon is OFF: turn on", MA_AUTO);
-  mmAdd("Options: map, volume, light...", MA_MAPOPTS);
+#endif
+  mmAdd("Settings...", MA_MAPOPTS);
   mmAdd("GPS satellites", MA_GPS);
+#ifdef BOARD_TDECK
+  mmAdd("Help, restart history", MA_HELP); mmAdd("Close menu", MA_CLOSE);      // the T-Deck has a power switch
+#else
   mmAdd("Help, restart history", MA_HELP); mmAdd("Power off", MA_POWEROFF_ASK); mmAdd("Close menu", MA_CLOSE);
+#endif
   dirty = true;
 }
 static void toggleHeadingUp() {
@@ -1866,40 +2011,145 @@ static void toggleHeadingUp() {
   say(!S.headingUp ? "Map: north up" : heading.have ? "Map: heading up" : "Map: heading up once you are moving");
 }
 // Heading-up, terrain and trail outline. It stays open after a change, so the result of one press is visible in the row.
-static void openMapMenu(int sel) {
-  mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Options");
+static void openMapMenu(int sel) {          // "Settings": the groups; everything the phone page sets is reached from here
+  stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Settings");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;
-  mmAdd(S.headingUp ? "Heading up: ON" : "Heading up: off", MA_HEADING);
-  mmAdd(S.terrain == 2 ? "Terrain: off (faster map)" : S.terrain == 1 ? "Terrain: LIGHT" : "Terrain: FULL", MA_TERRAIN);
-  mmAdd(S.trailEdge ? "Trail outline: ON" : "Trail outline: off", MA_TRAILEDGE);
-  { char t[32]; snprintf(t, sizeof t, "Mail: %s", msgSoundName(S.msgSound)); mmAdd(t, MA_MSGSOUND);
-    snprintf(t, sizeof t, "Speaker volume: %d of %d", S.volume, VOLUME_MOST); mmAdd(t, MA_VOLUME);
-    snprintf(t, sizeof t, "Brightness: %d of %d", brightStep(S.brightness) + 1, BRIGHT_STEPS); mmAdd(t, MA_BRIGHT); }
+  { char t[40]; snprintf(t, sizeof t, "My station: %s...", S.call); mmAdd(t, MA_STATION); }
+  mmAdd("Beacons...", MA_GROUP_BEACON);
+  { char t[40]; char rl[8]; loraLabel(rl, sizeof rl); snprintf(t, sizeof t, "Radio: %s %.3f MHz...", rl, radioFreq); mmAdd(t, MA_RADIO); }
+  mmAdd("Map...", MA_GROUP_MAP);
+  mmAdd("Screen and sound...", MA_GROUP_SCREEN);
+  mmAdd("GPS, power and clock...", MA_GROUP_GPS);
   mmAdd("Close menu", MA_CLOSE);
   mainMenu.sel = sel; dirty = true;
 }
+// ---- One group of settings (menuopts.h): each line shows its value; a press moves it on, keeps it and applies it.
+static int optGroup = 0, optRow[11];                       // the group on the screen, and which MENU_OPTS entry each row is
+static void openGroup(int g, int sel) {
+  stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strncpy(mainMenu.title, menuGroupTitle(g), sizeof mainMenu.title - 1); optGroup = g;
+  strcpy(mainMenu.info1, "Press a line to change it."); mainMenu.info2[0] = mainMenu.info3[0] = 0;
+  for (int i = 0; i < MENU_OPT_COUNT; i++) { const MenuOpt &o = MENU_OPTS[i]; if (o.group != g || mainMenu.n >= 11) continue;
+#ifdef BOARD_TDECK
+    if (!tdeckHasOpt(o.key)) continue;
+#endif
+    char t[40];
+    if (o.kind == MO_HEADING) snprintf(t, sizeof t, "Heading up: %s", S.headingUp ? "ON" : "off");
+    else if (o.kind == MO_BRIGHT) snprintf(t, sizeof t, "Brightness: %d of %d", brightStep(S.brightness) + 1, BRIGHT_STEPS);
+    else if (o.kind == MO_VOLUME) snprintf(t, sizeof t, "Speaker volume: %d of %d", S.volume, VOLUME_MOST);
+    else if (o.kind == MO_MSGSOUND) snprintf(t, sizeof t, "Mail: %s", msgSoundName(S.msgSound));
+    else snprintf(t, sizeof t, "%s", menuOptText(S, o).c_str());
+    optRow[mainMenu.n] = i; mmAdd(t, MA_OPT);
+  }
+  if (g == MG_BEACON) { optRow[mainMenu.n] = -1; mmAdd("Beacon contents...", MA_GROUP_CONTENT); }
+  mmAdd("Back", MA_OPT_BACK); mmAdd("Close menu", MA_CLOSE);
+  mainMenu.sel = sel; dirty = true;
+}
+static void groupPress(int row) {
+  const MenuOpt &o = MENU_OPTS[optRow[row]]; int g = optGroup;
+  Preferences p;
+  if (o.kind == MO_HEADING) toggleHeadingUp();
+  else if (o.kind == MO_VOLUME) { S.volume = S.volume >= VOLUME_MOST ? 1 : S.volume + 1; p.begin("pgr-aprs", false); p.putString("vol", String(S.volume)); p.end(); msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT; }   // each step is heard
+  else if (o.kind == MO_MSGSOUND) { S.msgSound = msgSoundNext(S.msgSound); p.begin("pgr-aprs", false); p.putString("msgsnd", String(S.msgSound)); p.end(); msgSoundDue = S.msgSound; }
+  else if (o.kind == MO_BRIGHT) { S.brightness = BRIGHT_LEVEL[(brightStep(S.brightness) + 1) % BRIGHT_STEPS]; p.begin("pgr-aprs", false); p.putString("bright", String(S.brightness)); p.end(); tft.setBrightness(S.brightness); }
+  else {
+    std::string v = menuOptNext(S, o);
+    p.begin("pgr-aprs", false); p.putString(o.key, v.c_str());                 // this one only: S may hold values a test build forced
+    if (!strcmp(o.key, "movem")) p.putString("move200", "1");                  // chosen by hand: the old-default upgrades leave it alone
+    if (!strcmp(o.key, "slow40") || !strcmp(o.key, "gpsoff")) p.putString("pwron", "1");
+    p.end();
+    if (!strcmp(o.key, "comev")) commentTurn.restart();
+    applySettings();
+  }
+  openGroup(g, row);
+}
+// ---- Radio: the channel (presets, spreading factor, bandwidth, frequency). Each press changes it at once and keeps it. The frequency is moved with the
+// knob in its own small window: it changes by the step, a press of the knob changes the step, Enter keeps it, Back cancels.
+static const double FREQ_STEPS_KHZ[] = {2.5, 12.5, 100.0, 1000.0};
+static void saveRadioSettings() { Preferences p; p.begin("pgr-aprs", false); p.putString("sf", String(S.sf)); p.putString("bw", String(S.bwKHz, 2)); p.putString("freq", String(S.freqMHz, 4)); p.end(); }   // only these: S may hold values a test build forced
+static void openRadioMenu(int sel) {
+  stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Radio");
+  snprintf(mainMenu.info1, sizeof mainMenu.info1, "A 70-byte beacon takes %.2f s on the air.", loraAirtimeMs(S.sf, S.bwKHz, 70) / 1000.0);
+  strcpy(mainMenu.info2, "You hear only stations on the same settings."); mainMenu.info3[0] = 0;
+  char t[32]; int pi = loraPresetIndex(S.sf, S.bwKHz, S.freqMHz);
+  snprintf(t, sizeof t, "Preset: %s", pi >= 0 ? LORA_PRESETS[pi].name : "custom"); mmAdd(t, MA_LORA_PRESET);
+  snprintf(t, sizeof t, "Spreading factor: SF%d", S.sf); mmAdd(t, MA_LORA_SF);
+  snprintf(t, sizeof t, "Bandwidth: %g kHz", (double)S.bwKHz); mmAdd(t, MA_LORA_BW);
+  snprintf(t, sizeof t, "Frequency: %.4f MHz...", S.freqMHz); mmAdd(t, MA_LORA_FREQ);
+  mmAdd("Close menu", MA_CLOSE);
+  mainMenu.sel = sel; dirty = true;
+}
+static void radioChanged(int sel) { saveRadioSettings(); radioChannelApply(); char rl[8]; loraLabel(rl, sizeof rl); static char note[40]; snprintf(note, sizeof note, "Radio: %s %.4f MHz %g kHz", rl, radioFreq, (double)radioBw); say(note); openRadioMenu(sel); }
+static void showFreqWindow() {
+  freqAdj = true; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Frequency");
+  snprintf(mainMenu.info1, sizeof mainMenu.info1, "%.4f MHz", freqTry);
+  snprintf(mainMenu.info2, sizeof mainMenu.info2, "Turn the knob: %g kHz a step.   Space: other step.", FREQ_STEPS_KHZ[freqStepIdx]);
+  strcpy(mainMenu.info3, "Press the knob or Enter to keep it.  Back cancels."); dirty = true;
+}
+static void openFreqWindow() { freqTry = S.freqMHz; showFreqWindow(); }
 static void saveFlag(const char *key, bool v) { Preferences p; p.begin("pgr-aprs", false); p.putString(key, v ? "1" : "0"); p.end(); }   // one only: S may hold values a test build forced
+// ---- My station: what the phone page's first part sets, typed on the pager (stationedit.h). A knob press or Enter keeps what was typed.
+static void openStationMenu(int sel) {
+  stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "My station");
+  strcpy(mainMenu.info1, "Choose one to change it, then type."); mainMenu.info2[0] = mainMenu.info3[0] = 0;
+  char t[40]; static const char *const L[ST_FIELDS] = {"Call sign", "Comment", "Status", "Symbol", "Path"};
+  for (int f = 0; f < ST_FIELDS; f++) {
+    std::string v = stationText(S, f); if (f == ST_SYMBOL) { int i = stationSymbolIndex(v); if (i >= 0) v += std::string("  ") + STATION_SYMBOLS[i].name; }
+    if (v.empty()) v = "(none)";
+    snprintf(t, sizeof t, "%s: %s", L[f], v.c_str()); if (strlen(L[f]) + 2 + v.size() > 38) strcpy(t + 35, "..."); mmAdd(t, MA_ST_FIELD);
+  }
+  mmAdd("Back", MA_ST_BACK); mmAdd("Close menu", MA_CLOSE);
+  mainMenu.sel = sel; dirty = true;
+}
+static void showStationEdit() {
+  mainMenu.n = 0; mainMenu.on = true; strncpy(mainMenu.title, stationTitle(stEdit), sizeof mainMenu.title - 1); mainMenu.title[sizeof mainMenu.title - 1] = 0;
+  const char *from = stText.len > 48 ? stText.buf + stText.len - 48 : stText.buf;                     // the end of a long text, where the typing is
+  int i = stEdit == ST_SYMBOL ? stationSymbolIndex(stText.buf) : -1, w = stEdit == ST_PATH ? stationPathIndex(stText.buf) : -1;
+  const char *name = i >= 0 ? STATION_SYMBOLS[i].name : w >= 0 ? STATION_PATHS[w].name : "";
+  snprintf(mainMenu.info1, sizeof mainMenu.info1, "%s%s_%s%s", stText.len > 48 ? "..." : "", from, *name ? "   " : "", name);
+  strcpy(mainMenu.info2, stEdit == ST_SYMBOL ? "Turn the knob for common symbols, or type two." : stEdit == ST_PATH ? "Turn the knob for usual paths, or type one." : "Type; Alt for digits; tap Shift for a capital.");
+  strncpy(mainMenu.info3, stError[0] ? stError : "Press the knob or Enter: keep.  Hold it: cancel.", sizeof mainMenu.info3 - 1); mainMenu.info3[sizeof mainMenu.info3 - 1] = 0; dirty = true;
+}
+static void openStationEdit(int f) {
+  stEdit = f; stError[0] = 0; stText.clear(); stText.callMode = f == ST_CALL; stText.maxLen = stationMaxLen(f); stText.set(stationText(S, f).c_str()); showStationEdit();
+}
+static void keepStationEdit() {
+  PagerSettings n = S; std::string err; int f = stEdit;
+  if (!stationSet(n, f, stText.buf, err)) { strncpy(stError, err.c_str(), sizeof stError - 1); haptic.play(H_ERROR); showStationEdit(); return; }
+  bool changed = stationText(n, f) != stationText(S, f);
+  if (changed) {
+    if (f == ST_COMMENT) commentTurn.restart();
+    if (f == ST_STATUS || f == ST_CALL) statusPlan.restart();
+    S = n;
+    { Preferences p; p.begin("pgr-aprs", false);                          // these only: S may hold values a test build forced
+      char t[2] = {S.table, 0}, y[2] = {S.sym, 0};
+      p.putString("call", S.call); p.putString("comment", S.comment); p.putString("status", S.status); p.putString("table", t); p.putString("sym", y); p.putString("path", S.path); }
+    M.setCall(S.call);
+    say("Saved");
+  }
+  haptic.play(H_CLICK); openStationMenu(f);
+}
 static void mainMenuAct(MenuAct a) {
+  int picked = mainMenu.sel;
   mainMenu.on = false; dirty = true;
   switch (a) {
     case MA_MESSAGES: ui.open(); break;
     case MA_MAPOPTS: openMapMenu(0); break;
-    case MA_HEADING: toggleHeadingUp(); openMapMenu(0); break;
-    case MA_TERRAIN: S.terrain = (S.terrain + 1) % 3; { Preferences p; p.begin("pgr-aprs", false); p.putString("mapterr", String(S.terrain)); p.end(); } openMapMenu(1); break;
-    case MA_TRAILEDGE: S.trailEdge = !S.trailEdge; saveFlag("tedge", S.trailEdge); openMapMenu(2); break;
+    case MA_RADIO: openRadioMenu(0); break;
+    case MA_STATION: openStationMenu(0); break;
+    case MA_ST_FIELD: openStationEdit(picked); break;
+    case MA_ST_BACK: openMapMenu(0); break;
+    case MA_GROUP_BEACON: openGroup(MG_BEACON, 0); break;
+    case MA_GROUP_CONTENT: openGroup(MG_CONTENT, 0); break;
+    case MA_GROUP_MAP: openGroup(MG_MAP, 0); break;
+    case MA_GROUP_SCREEN: openGroup(MG_SCREEN, 0); break;
+    case MA_GROUP_GPS: openGroup(MG_GPS, 0); break;
+    case MA_OPT: groupPress(picked); break;
+    case MA_OPT_BACK: if (optGroup == MG_CONTENT) openGroup(MG_BEACON, 0); else openMapMenu(optGroup == MG_BEACON ? 1 : optGroup == MG_MAP ? 3 : optGroup == MG_SCREEN ? 4 : 5); break;
+    case MA_LORA_PRESET: { int pi = loraPresetIndex(S.sf, S.bwKHz, S.freqMHz); const LoraPreset &q = LORA_PRESETS[pi < 0 ? 0 : (pi + 1) % LORA_PRESET_COUNT]; S.sf = q.sf; S.bwKHz = q.bwKHz; S.freqMHz = q.mhz; radioChanged(0); } break;
+    case MA_LORA_SF: S.sf = S.sf >= LORA_SF_MAX ? LORA_SF_MIN : S.sf + 1; radioChanged(1); break;
+    case MA_LORA_BW: { int i = loraBwIndex(S.bwKHz); S.bwKHz = LORA_BW_LIST[(i + 1) % LORA_BW_COUNT]; radioChanged(2); } break;
+    case MA_LORA_FREQ: openFreqWindow(); break;
     case MA_GPS: gpsScreenOpen(true); break;
-    case MA_VOLUME:                                          // one step up each press, then round to the quietest; each is heard
-      S.volume = S.volume >= VOLUME_MOST ? 1 : S.volume + 1;
-      { Preferences p; p.begin("pgr-aprs", false); p.putString("vol", String(S.volume)); p.end(); }
-      msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT; openMapMenu(4); break;
-    case MA_BRIGHT:
-      S.brightness = BRIGHT_LEVEL[(brightStep(S.brightness) + 1) % BRIGHT_STEPS];
-      { Preferences p; p.begin("pgr-aprs", false); p.putString("bright", String(S.brightness)); p.end(); }
-      tft.setBrightness(S.brightness); openMapMenu(5); break;
-    case MA_MSGSOUND:                                        // the next choice each press: the four sounds, then Off; a sound is heard
-      S.msgSound = (S.msgSound + 1) % MSND_COUNT;
-      { Preferences p; p.begin("pgr-aprs", false); p.putString("msgsnd", String(S.msgSound)); p.end(); }
-      msgSoundDue = S.msgSound; openMapMenu(3); break;
     case MA_HELP: helpOn = true; helpPage = 0; break;
     case MA_SETUP: startSetup(); drawSetup(); break;
     case MA_BEACON: if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); break;
@@ -2076,7 +2326,7 @@ void loop() {
 #endif
   plogRtc.autoOn = autoBeacon ? 1 : 0; if (millis() > 1800000UL) plogRtc.autoRestores = 0;
   if (!appReady) { delay(1000); return; }
-  if (pwrSleep && screenState == 2 && !setupMode && !demoMode && radioOk && millis() - lastGpsByte > 400 && (gpsSleeping || !S.gpsSleep || !pwrGps)) lightSleepOnce();
+  if (pwrSleep && !speechOn && screenState == 2 && !setupMode && !demoMode && radioOk && millis() - lastGpsByte > 400 && (gpsSleeping || !S.gpsSleep || !pwrGps)) lightSleepOnce();
   else delay(screenState ? 10 : 2);                  // let the processor idle between passes (the radio, GPS and knob are interrupt or buffer driven)
 
   // GPS characters
@@ -2106,6 +2356,12 @@ void loop() {
 #ifdef GYRO_POWER
         else if (cmd[0] == 'Z') gpPrint();
 #endif
+        else if (cmd[0] == 'Y') {       // Y = print the heading record (what the GPS said and what the screen showed, for each reading)
+          Serial.printf("heading record: %lu lines (the last %d kept); gyro-steadied heading %s; GPS courses not used while transmitting: %u; snaps back to the GPS: %u\n", (unsigned long)hdgRecN, HDG_REC_N, S.gyroHeading ? "on" : "off", hdgSkipped, hdgSnaps);
+          for (uint32_t i = hdgRecN > (uint32_t)HDG_REC_N ? hdgRecN - HDG_REC_N : 0; i < hdgRecN; i++) { const HdgRec &r = hdgRec[i % HDG_REC_N]; LocalTime t = clockBreak(r.utc);
+            Serial.printf("H %02d:%02d:%02d kmh %.1f gps %d shown %d old %d flags %u\n", t.hour, t.min, t.sec, r.kmh10 / 10.0, r.gps10 < 0 ? -1 : r.gps10 / 10, r.shown10 < 0 ? -1 : r.shown10 / 10, r.old10 < 0 ? -1 : r.old10 / 10, r.flags);
+            if (!(i % 20)) { Serial.flush(); esp_task_wdt_reset(); } }
+          Serial.println("heading record end"); }
         else if (cmd[0] == 'I') {       // I = print the motion record; I9 = restart the GPS receiver now (test)
           if (cmd[1] == '9') { gpsRestartReceiver(); Serial.println("GPS receiver restart sent"); }
           else { Serial.printf("motion record: %lu lines, every 5 s with the screen on; acceleration sensor %s\n", (unsigned long)motionLog.count, laccOn ? "on" : "off now");
@@ -2121,14 +2377,26 @@ void loop() {
           else lastActivity = millis() - 3600000UL; }
         else if (cmd[0] == 'E') { refuse(constrain(atoi(cmd + 1), 1, (int)REF_COUNT - 1)); }   // test: E1..E3 = show that refusal (nothing else happens)
         else if (cmd[0] == 'J') {   // test: show the new message box and play the message sound, as for a received message (nothing is stored or sent)
-          screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; mailBox("N0DEMO-5", "This is a test of the new message box. It wraps long messages over several lines."); }
-        else if (cmd[0] == 'N') {   // test: N1..N4 = play that message sound now (not saved); N0 = print what has been played
-          if (cmd[1] >= '1' && cmd[1] <= '4') msgSoundDue = cmd[1] - '0';
-          Serial.printf("message sound setting %d (%s); sounds played %lu, failed %lu\n", S.msgSound, msgSoundName(S.msgSound), (unsigned long)spkPlays, (unsigned long)spkFails); }
+          screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; const char *t = "This is a test of the new message box. It wraps long messages over several lines.";
+          if (S.msgSound == MSND_READ) speakDue = speakMessage("N0DEMO-5", t); mailBox("N0DEMO-5", t); }
+        else if (cmd[0] == 'N') {   // test: N1..N5 = play that message sound now (not saved; N5 reads a sample message aloud); N0 = print what has been played
+          if (cmd[1] >= '1' && cmd[1] <= '5') msgSoundDue = cmd[1] - '0';
+          Serial.printf("message sound setting %d (%s); sounds played %lu, failed %lu; speech made %lu, failed %lu, last %lu ms for %lu samples, free heap %u KB, free PSRAM %u KB\n", S.msgSound, msgSoundName(S.msgSound), (unsigned long)spkPlays, (unsigned long)spkFails,
+                        (unsigned long)ttsSays, (unsigned long)ttsFails, (unsigned long)ttsLastMs, (unsigned long)ttsLastSamples, (unsigned)(ESP.getFreeHeap() / 1024), (unsigned)(ESP.getFreePsram() / 1024)); }
+        else if (cmd[0] == 'A') { if (cmd[1] && cmd[1] != ',') ttsLetterGap = constrain(atoi(cmd + 1), 0, 500); if (const char *c = strchr(cmd + 1, ',')) ttsSenderPause = constrain(atoi(c + 1), 0, 2000); Serial.printf("letter pause %d ms, after the sender %d ms\n", ttsLetterGap, ttsSenderPause); }   // test: A<ms> = pause between call sign letters (not saved)
+        else if (cmd[0] == 'L') {       // L = check the battery gauge's capacity again now, writing it if wrong, and print the steps
+          gaugeFix = gaugeCapacityCheck(); Serial.printf("gauge capacity: before %d / %d, after %d / %d mAh, %s %s\n", gaugeFix.designBefore, gaugeFix.fullBefore, gaugeFix.designAfter, gaugeFix.fullAfter, gaugeFix.tried ? (gaugeFix.ok ? "written" : "WRITE FAILED") : "nothing to do", gaugeFix.steps); }
+        else if (cmd[0] == 'F') {   // test: F<text> = make the speech and send the samples over USB as hex (not played), to compare with a computer
+          speechStop();
+          std::vector<int16_t> s; uint32_t ms = 0; int was = (int)getCpuFrequencyMhz(); cpuSet(240); bool ok = ttsSpeak(speakText(cmd + 1).c_str(), 12000, s, &ms); cpuSet(was < 80 ? 80 : was);
+          Serial.printf("PCM %u %s %lu\n", (unsigned)s.size(), ok ? "ok" : "FAILED", (unsigned long)ms);
+          for (size_t i = 0; i < s.size(); i += 64) { char line[64 * 4 + 1]; int n = 0; for (size_t k = i; k < s.size() && k < i + 64; k++) n += snprintf(line + n, 5, "%04x", (uint16_t)s[k]); Serial.println(line); if (!(i & 1023)) { Serial.flush(); esp_task_wdt_reset(); } }
+          Serial.println("PCM end"); }
+        else if (cmd[0] == 'T') { speakDue = speakText(cmd + 1); msgSoundDue = SOUND_SAY; }   // test: T<text> = say this text now (up to 38 characters)
         else if (cmd[0] == 'W') {   // test: W1, W2, W3 = give that low battery warning now (nothing is switched off); W0 = print what the watch sees
           if (cmd[1] >= '1' && cmd[1] <= '3') batteryWarn(cmd[1] - '0');
           Serial.printf("battery watch: %d mV, %d%%, told %u; sounds played %lu, failed %lu\n", batMv, batPct, batWatch.told, (unsigned long)spkPlays, (unsigned long)spkFails); }
-        else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
+        else if (cmd[0] == 'U') { int d = atoi(cmd + 1); heading.have = d >= 0; heading.deg = huWrap(d); hdgFilter.reset(); S.headingUp = d >= 0; dirty = true; }   // test: heading up at this course (-1 = off), not saved
         else if (cmd[0] == 'H') { helpOn = true; helpPage = constrain(atoi(cmd + 1), 0, 3); dirty = true; }
         else if (cmd[0] == 'D') { double la, lo; int dz = 0; if (sscanf(cmd + 1, "%lf,%lf,%d", &la, &lo, &dz) >= 2) { for (int i = 0; i < NZ; i++) if (ZOOMS[i] == dz) zi = i;      // optional zoom (G would pause following, and the demo never ends a pause)
            loadDemo(la, lo); clat = la; clon = lo; dirty = true; Serial.println("demo mode on: simulated stations, nothing is transmitted until RST"); } }
@@ -2157,7 +2425,7 @@ void loop() {
           else if (cmd[1] == 'W') {                                               // the event log, oldest first
             int n = plogN < 96 ? plogN : 96, first = plogN - n; uint32_t now = millis();
             Serial.printf("event log: %d events, %lu timer wakes this run, now %lu ms; stage %lu set at %lu ms, %lu sleeps, pins at last sleep %d\n", plogN, (unsigned long)plogTimerWakes, (unsigned long)now, (unsigned long)plogRtc.stage, (unsigned long)plogRtc.stageMs, (unsigned long)plogRtc.beats, plogRtc.pins);
-            { int rn = plogRtc.rstN < 8 ? plogRtc.rstN : 8, rf = plogRtc.rstN - rn; Serial.printf("restarts (%d): ", plogRtc.rstN); for (int i = 0; i < rn; i++) { PRst &r = plogRtc.rst[(rf + i) % 8]; Serial.printf("[reason %d, stage %d, last stage at %lu ms] ", r.reason, r.stage, (unsigned long)r.upMs); } Serial.printf("\nGPS-only wakes %lu\n", (unsigned long)plogRtc.gpsWakes); 
+            { int rn = plogRtc.rstN < 8 ? plogRtc.rstN : 8, rf = plogRtc.rstN - rn; Serial.printf("restarts (%d): ", plogRtc.rstN); for (int i = 0; i < rn; i++) { PRst &r = plogRtc.rst[(rf + i) % 8]; Serial.printf("[reason %d, stage %d, last stage at %lu ms, battery %d mV, %.1f C] ", r.reason, r.stage, (unsigned long)r.upMs, r.mv, r.tc10 / 10.0); } Serial.printf("\nGPS-only wakes %lu\n", (unsigned long)plogRtc.gpsWakes); 
             Serial.printf("panics recorded %lu; last: pc 0x%08lx, return 0x%08lx, sp 0x%08lx, core %lu, kind %lu (1 interrupt wdt, 2 task wdt, 3 abort, 4 fault) at %lu ms; code addresses on its stack:", (unsigned long)plogRtc.panics, (unsigned long)plogRtc.pPc, (unsigned long)plogRtc.pA0, (unsigned long)plogRtc.pSp, (unsigned long)plogRtc.pCore, (unsigned long)plogRtc.pExc, (unsigned long)plogRtc.pMs);
             for (int i = 0; i < 8; i++) if (plogRtc.pStack[i]) Serial.printf(" 0x%08lx", (unsigned long)plogRtc.pStack[i]);
             Serial.println();
@@ -2190,7 +2458,16 @@ void loop() {
                             L.what == FG_LOG_DRIVE ? "driving: rule eased to 4" : L.what == FG_LOG_STRICT ? "strict rule again (6)" : L.what == FG_LOG_RESET ? "RECEIVER RESTARTED" : L.what == FG_LOG_WEAK ? "weak signals: not used" : L.what == FG_LOG_ALT ? "impossible altitude: not used" : L.what == FG_LOG_GOOD ? "usable again" :
                             L.what == FG_LOG_REGAIN ? "fix again after a long loss" : L.what == FG_LOG_STEADY ? "steady: beacons allowed" : L.what == FG_LOG_JUMP ? "JUMP held back" : L.what == FG_LOG_ACCEPT ? "jump believed after 30 s" : "held jump gone",
                             L.sats, L.strong, L.hdop10 / 10.0, (long)L.metres, L.secs); }
-            Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", heading.deg, (unsigned)rotMs);
+            Serial.printf("smart beaconing: %s; beacons for turns since this start: %u; speed in use %.0f km/h; moving interval now %lu s\n", S.smartBeacon ? "on" : "off", turnBeacons, beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000));
+            Serial.printf("radio: %.4f MHz, SF%d, %g kHz, preamble %d (settings: %.4f MHz, SF%d, %g kHz); a 70-byte packet takes %.2f s\n", radioFreq, radioSf, (double)radioBw, loraPreamble(radioSf), S.freqMHz, S.sf, (double)S.bwKHz, loraAirtimeMs(radioSf, radioBw, 70) / 1000.0);
+#ifndef BOARD_TDECK
+            { uint8_t c = 0, t = 0; i2cRead(ADDR_BQ25896, 0x04, &c, 1); i2cRead(ADDR_BQ25896, 0x07, &t, 1); Serial.printf("charger: fast charge %d mA, watchdog %s, set as wanted: %s, registers written since start %u\n", chargerCurrentMa(c), (t & 0x30) ? "ON" : "off", chargerOk ? "yes" : "NO", chargerWrites); }
+#endif
+            Serial.printf("battery gauge: design capacity %d mAh, full charge %d mAh at start-up%s", gaugeFix.designBefore, gaugeFix.fullBefore, gaugeFix.tried ? "" : "\n");
+            if (gaugeFix.tried) Serial.printf("; corrected at this start: %s, now %d / %d mAh\n  steps (numbers in hex): %s\n", gaugeFix.ok ? "yes" : "NO", gaugeFix.designAfter, gaugeFix.fullAfter, gaugeFix.steps);
+            Serial.printf("predicted position: %s; lead now %.1f m\n", S.predictPos ? "on" : "off", pred.leadMetres(millis(), (S.gyroHeading && hdgFilter.have) ? hdgFilter.deg : -1.0));
+            Serial.printf("gyro-steadied heading: %s; GPS courses not used while transmitting: %u; snaps back to the GPS: %u (USB command Y prints the record)\n", S.gyroHeading ? "on" : "off", hdgSkipped, hdgSnaps);
+            Serial.printf("heading-up map: %s; direction %s %.0f; last turn drawn in %u ms\n", S.headingUp ? "on" : "off", heading.have ? "known" : "none", headingShown(), (unsigned)rotMs);
             Serial.printf("turn sensor: %s, %lu readings, turned %.0f, run %lu\n", gyroMissing ? "NOT AVAILABLE" : !gyroOn ? "off" : gyroTurnReady(gyroT, millis()) ? "on, ready" : "on, NO readings",
                           (unsigned long)gyroT.samples, gyroT.deg, (unsigned long)gyroT.run);
             // the last changes of my direction, to explain an arrow that turned oddly
@@ -2221,7 +2498,7 @@ void loop() {
       if (c == 'S') sendScreenshot();
       else if (c == 'B') boardGaugeDump();
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I' || c == 'Y' || c == 'T' || c == 'F' || c == 'A' || c == 'L') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
@@ -2257,7 +2534,7 @@ void loop() {
       else if (f.length() > 12 && (uint8_t)f[0] == 0x3C && (uint8_t)f[1] == 0xFF && (uint8_t)f[2] == 0x01) {
         msg::Parsed pm = msg::parse(f.c_str() + 3, f.length() - 3);
         msg::Event ev = M.onRx(pm, millis(), epochNow(), (int)radio->getRSSI(), (int)lroundf(radio->getSNR() * 4.0f));
-        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
+        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; if (S.msgSound == MSND_READ) { speakDue = speakMessage(pm.from, pm.text); speakNotBefore = millis() + 6000; } ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
         else if (ev == msg::EV_ACKED) { haptic.play(H_ACK); ui.dirty = true; }
         else if (ev == msg::EV_REJECTED) { haptic.play(H_ERROR); ui.dirty = true; }
       }
@@ -2265,6 +2542,7 @@ void loop() {
     rxApply();
   }
 
+  if (!speechPoll(xp)) chirp();
   msgSoundTick();
   if (setupMode) {   // while the phone setup screen is open, only the battery watch runs besides it (and receiving): nothing is sent
     gyroTick(false); setupTick();
@@ -2276,10 +2554,13 @@ void loop() {
   pstage(7);
   { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind or the estimate steps on
     static double wasLat = 0, wasLon = 0; if (now != was || (now != FIX_LIVE && (la != wasLat || lo != wasLon))) { was = now; wasLat = la; wasLon = lo; dirty = true; } }
-  screenTick(); gyroTick(screenState != 2 && !setupMode); gpsHealthTick(); gpsPosSave(); gpsWakeCheck(); motionDuty(); gpsDuty(); chaseTick(); haptic.idle(); gpsScreenTick(); creditsTick(screenState != 2);
+  { static uint32_t predAt = 0; if (S.predictPos && screenState != 2 && gps.fix.valid && pred.leadMetres(millis(), -1.0) > 0 && millis() - predAt > 250) { predAt = millis(); dirty = true; } }
+  pstage(30); screenTick(); pstage(31); gyroTick(screenState != 2 && !setupMode); pstage(32);
+  if (S.gyroHeading && screenState != 2 && hdgFilter.gyro({gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg}, heading.have && !heading.stopped) && fabs(huSigned(hdgFilter.deg, hdgDrawn)) >= HF_REDRAW_DEG) dirty = true;
+  pstage(33); gpsHealthTick(); pstage(34); gpsPosSave(); pstage(35); gpsWakeCheck(); pstage(36); motionDuty(); pstage(37); gpsDuty(); pstage(38); chaseTick(); pstage(39); haptic.idle(); pstage(40); gpsScreenTick(); pstage(41); creditsTick(screenState != 2); pstage(42);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
-      clkTickAt = millis(); clockTick(); batteryWatchTick();
+      clkTickAt = millis(); pstage(43); clockTick(); pstage(44); batteryWatchTick(); pstage(45);
       if (refusalOn && millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; dirty = true; ui.dirty = true; }
       if (mailOn && (ui.active() || millis() - mailAt >= MAIL_BOX_MS)) { mailOn = false; dirty = true; }
       if (batBoxLevel && !batOff.counting() && (int32_t)(millis() - batBoxUntil) >= 0) { batBoxLevel = 0; dirty = true; if (ui.active()) ui.dirty = true; }
@@ -2303,6 +2584,17 @@ void loop() {
     else if (mailOn && (e & 0x80) && keyLookup(e & 0x7F).ch != 'm') { mailOn = false; dirty = true; }   // so does any key on the message box; M goes on and opens the messages
     else if (ui.active()) { ui.key(e & 0x7F, e & 0x80); if (!ui.active()) dirty = true; }
     else if (helpOn) { if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER || (e & 0x7F) == KEY_BACKSPACE) helpOn = false; else helpPage = (helpPage + 1) % 4; dirty = true; } }
+    else if (mainMenu.on && stEdit >= 0) {                        // typing a "My station" field
+      TextEdit::R r = stText.feed(e & 0x7F, e & 0x80);
+      if (r == TextEdit::CHANGED) { stError[0] = 0; showStationEdit(); }
+      else if (r == TextEdit::ENTER) keepStationEdit();
+      else if (r == TextEdit::BACK_EMPTY) { haptic.play(H_CLICK); openStationMenu(stEdit); }
+    }
+    else if (mainMenu.on && freqAdj) {                            // the frequency window
+      if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER) { haptic.play(H_CLICK); S.freqMHz = freqTry; freqAdj = false; radioChanged(3); }
+        else if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openRadioMenu(3); }
+        else if ((e & 0x7F) == KEY_SPACE) { haptic.play(H_CLICK); freqStepIdx = (freqStepIdx + 1) % 4; showFreqWindow(); } }
+    }
     else if (mainMenu.on) {
       if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER) mainMenuAct(mainMenu.act[mainMenu.sel]); else if ((e & 0x7F) == KEY_BACKSPACE) { mainMenu.on = false; dirty = true; } }
     }
@@ -2332,13 +2624,17 @@ void loop() {
   // knob press: short = next knob mode, long (>= 600 ms) = centre on my GPS position
   static bool wasPressed = false; static uint32_t pressedAt = 0; static bool longDone = false;
   bool pressed = digitalRead(PIN_ROT_PRESS) == LOW;
+  { static bool stopPress = false;                         // while the pager talks, a press only stops it
+    if (pressed && !wasPressed && speechOn) { stopPress = true; speechStop(); haptic.play(H_CLICK); }
+    if (stopPress) { if (!pressed) stopPress = false; pressed = false; } }
   { static bool creditsPress = false; if (pressed && creditsOn) { creditsPress = true; creditsClose(); } if (creditsPress) { if (!pressed) creditsPress = false; pressed = false; } }
   { static bool ignorePress = false;                       // a press that only woke the screen is ignored until the knob is let go
     if (pressed && !wasPressed && screenTouch()) ignorePress = true;
     if (ignorePress) { if (!pressed) ignorePress = false; pressed = false; } }
   if (pressed && !wasPressed) { pressedAt = millis(); longDone = false; }
   if (pressed && !longDone && millis() - pressedAt >= 600) { longDone = true; if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { mainMenu.on = false; dirty = true; haptic.play(H_CLICK); } else if (ui.active()) { ui.press(true); haptic.play(H_CLICK); if (!ui.active()) dirty = true; } else if (stView == 3) { stView = 0; haptic.play(H_CLICK); say(VIEW_NAME[0]); dirty = true; } else centerOnGps(); }
-  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
+  // a short press in the frequency window keeps the frequency, as a press does for every other menu choice
+  if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on && stEdit >= 0) { keepStationEdit(); } else if (mainMenu.on && freqAdj) { haptic.play(H_CLICK); S.freqMHz = freqTry; freqAdj = false; radioChanged(3); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
   wasPressed = pressed;
 
 #ifdef BOARD_TDECK
@@ -2348,6 +2644,8 @@ void loop() {
   if (d && screenTouch()) d = 0;
   if (d && creditsOn) { creditsClose(); d = 0; }
   if (d && helpOn) { helpPage = (helpPage + (d > 0 ? 1 : 3)) % 4; haptic.play(H_TICK); dirty = true; }
+  else if (d && mainMenu.on && stEdit >= 0) { if (stEdit == ST_SYMBOL || stEdit == ST_PATH) { stText.set((stEdit == ST_SYMBOL ? stationSymbolMove(stText.buf, d) : stationPathMove(stText.buf, d)).c_str()); stError[0] = 0; haptic.play(H_TICK); showStationEdit(); } }
+  else if (d && mainMenu.on && freqAdj) { freqTry = loraFreqMove(freqTry, d, FREQ_STEPS_KHZ[freqStepIdx]); haptic.play(H_TICK); showFreqWindow(); }     // up on the knob = higher
   else if (d && mainMenu.on) { mainMenu.sel = constrain(mainMenu.sel + (d > 0 ? -1 : 1), 0, mainMenu.n - 1); haptic.play(H_TICK); dirty = true; }
   else if (d && gpsScreen && !ui.active()) { }
   else if (d && ui.active()) { for (int i = 0, n = abs(d); i < n; i++) ui.knob(d > 0 ? 1 : -1); haptic.play(H_TICK); }
@@ -2386,7 +2684,18 @@ void loop() {
   if (gps.fix.valid && !firstFixNoted && !demoMode) { firstFixNoted = true; blogBeacon('F', 0); }
   if (!autoBeacon || gps.fix.valid) noFixNoted = false;
   else if (!noFixNoted && beacon.due(millis(), true, gps.fix.lat, gps.fix.lon)) { noFixNoted = true; blogBeacon('N', 1); }   // would be due if there were a fix
-  if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis()) && beacon.due(millis(), gps.fix.valid && fixGate.beaconOk(), gps.fix.lat, gps.fix.lon)) { if (!sendBeacon(true)) nextTry = millis() + 10000; }
+  // a speed is relied on for as long as the GPS may sleep while moving, and half a minute more
+  beacon.speedKmh = (smartKmh >= 0 && millis() - smartKmhAt <= (uint32_t)S.gpsMoveSec * 1000UL + 30000UL) ? smartKmh : -1;
+  if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis())) {
+    bool fixOk = gps.fix.valid && fixGate.beaconOk();
+    bool timed = beacon.due(millis(), fixOk, gps.fix.lat, gps.fix.lon);
+    bool turn = !timed && fixOk && !demoMode && turnDue(turnW, millis()) && beacon.turnAllowed(millis(), gps.fix.lat, gps.fix.lon);
+    if (timed || turn) {
+      int deg = (int)turnW.angle;
+      if (!sendBeacon(true)) nextTry = millis() + 10000;
+      else if (turn) { turnBeacons++; blogBeacon('T', deg); }             // in the log the beacon's 'B' line is followed by 'T' with the size of the turn
+    }
+  }
   if (txBack.allowed(millis()) && statusPlan.ready(millis(), S.status[0] != 0)) sendStatus();
 
   pstage(10);
