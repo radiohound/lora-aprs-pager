@@ -56,7 +56,7 @@ static const uint16_t C_MINE = 0x0234, C_META = 0xC618, C_PICK = TFT_YELLOW;
 static const int MINE_MOST = SCREEN_W - 44, BUBBLE_PAD = 6, BUBBLE_EDGE = 8;
 // The word for how far our message got, in a colour that reads on the blue.
 static uint16_t bubbleStateColor(uint8_t st) {
-  switch (st) { case msg::S_ACKED: return TFT_CYAN; case msg::S_FAILED: case msg::S_REJECTED: return 0xFC10; case msg::S_WAIT: return TFT_YELLOW; default: return C_META; }
+  switch (st) { case msg::S_ACKED: return TFT_GREEN; case msg::S_FAILED: case msg::S_REJECTED: return 0xFC10; case msg::S_WAIT: return TFT_YELLOW; default: return C_META; }
 }
 static void bigFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(smooth18()); }
 static void midFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(smooth12()); }
