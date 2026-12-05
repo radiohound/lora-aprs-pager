@@ -45,6 +45,7 @@ static const MenuOpt MENU_OPTS[] = {
   MO_S(MG_SCREEN, MO_VOLUME, "Speaker volume"),
   MO_F(MG_SCREEN, "haptic", "Buzz", haptic),
   MO_F(MG_SCREEN, "batsnd", "Low battery sound", batSound),
+  MO_F(MG_SCREEN, "startsnd", "Start-up sound", startSound),          // the T-Deck only
   MO_F(MG_GPS, "gpssl", "GPS sleeps (screen off)", gpsSleep),
   MO_L(MG_GPS, "gpsmv", "GPS wake, moving", gpsMoveSec, GPSMV, nullptr, "s"),
   MO_L(MG_GPS, "gpsst", "GPS wake, still", gpsStillMin, GPSST, nullptr, "min"),

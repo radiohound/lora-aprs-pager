@@ -20,6 +20,10 @@ static const int SOUND_REFUSAL = 100;       // in msgSoundDue: the spoken refusa
 // "You've got packet!": 16 kHz 16 bit samples built into the firmware
 extern const uint8_t voiceStart[] asm("_binary_src_voice_packet_pcm_start");
 extern const uint8_t voiceEnd[] asm("_binary_src_voice_packet_pcm_end");
+#ifdef BOARD_TDECK
+extern const uint8_t startupStart[] asm("_binary_src_boards_tdeck_startup_pcm_start");     // the start-up "ta-da" (tools/make_startup_sound.py)
+extern const uint8_t startupEnd[] asm("_binary_src_boards_tdeck_startup_pcm_end");
+#endif
 static void loraLabel(char *t, size_t n);
 static int radioSf = 12; static float radioBw = 125.0f; static double radioFreq = 433.775;   // the channel the radio is set to now (the settings give it; loraparams.h)
 static void rxApply();
@@ -1286,6 +1290,11 @@ void setup() {
   if (noCard && cardWhy != CARD_NO_ANSWER) { say(cardFormatMessage(cardWhy)); noticeUntil = millis() + 20000; }     // a card is there: say what is wrong, long enough to read
   appReady = true;
   render();
+#ifdef BOARD_TDECK
+  // "ta-da": started, with the first screen up. Not after a crash or a restart of its own: a fault in a pocket should not announce itself.
+  { const int why = (int)esp_reset_reason();
+    if (S.startSound && why != (int)ESP_RST_SW && !rstIsCrash(why)) { spkVolume = volumeRegister(S.volume); clipBegin(xp, (const int16_t *)startupStart, (size_t)(startupEnd - startupStart) / 2); } }
+#endif
 }
 
 // Screenshot: send the off-screen frame buffer (exactly what is on the display) over USB serial.
@@ -1310,7 +1319,7 @@ static void saveSettings(const PagerSettings &x) {
   char t[2] = {x.table, 0}, y[2] = {x.sym, 0};
   p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin)); p.putString("smart", x.smartBeacon ? "1" : "0"); p.putString("bfmt", String(x.beaconFormat)); p.putString("balt", x.sendAltitude ? "1" : "0");
   p.putString("sf", String(x.sf)); p.putString("bw", String(x.bwKHz, 2)); p.putString("freq", String(x.freqMHz, 4)); p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
-  p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
+  p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("startsnd", x.startSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
@@ -2246,6 +2255,8 @@ static void openGroup(int g, int sel) {
   for (int i = 0; i < MENU_OPT_COUNT; i++) { const MenuOpt &o = MENU_OPTS[i]; if (o.group != g || mainMenu.n >= 11) continue;
 #ifdef BOARD_TDECK
     if (!tdeckHasOpt(o.key)) continue;
+#else
+    if (!strcmp(o.key, "startsnd")) continue;                 // the pager has no start-up sound
 #endif
     char t[40];
     if (o.kind == MO_HEADING) snprintf(t, sizeof t, "Heading up: %s", S.headingUp ? "ON" : "off");

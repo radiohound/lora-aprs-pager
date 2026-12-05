@@ -5,10 +5,12 @@
 static int fails = 0;
 static void expect(bool c, const char *w) { if (!c) { fails++; printf("FAIL: %s\n", w); } }
 using M = std::map<std::string, std::string>;
-static M good() { return {{"call","k6atv-6"},{"path","wide1-1"},{"table","/"},{"sym","["},{"comment","T-LoRa Pager"},{"txdbm","20"},{"moving","60"},{"stationary","10"},{"movem","150"},{"auto","0"},{"haptic","1"},{"batsnd","1"},{"msgsnd","1"},{"vol","4"},{"bright","160"},{"tz","-8"},{"dst","1"},{"baticon","1"},{"dim","60"},{"off","300"},{"gpssl","1"},{"gpsmv","60"},{"gpsst","5"},{"gpsmo","0"},{"gpsbk","60"},{"rxd","0"},{"slow40","0"},{"gpsoff","0"},{"headup","0"},{"mapterr","0"},{"tedge","0"},{"comev","1"},{"status",""},{"stmin","60"},{"smart","0"},{"bfmt","0"},{"balt","0"},{"sf","12"},{"bw","125"},{"freq","433.775"},{"hgyro","0"},{"ppos","0"}}; }
+static M good() { return {{"call","k6atv-6"},{"path","wide1-1"},{"table","/"},{"sym","["},{"comment","T-LoRa Pager"},{"txdbm","20"},{"moving","60"},{"stationary","10"},{"movem","150"},{"auto","0"},{"haptic","1"},{"batsnd","1"},{"startsnd","1"},{"msgsnd","1"},{"vol","4"},{"bright","160"},{"tz","-8"},{"dst","1"},{"baticon","1"},{"dim","60"},{"off","300"},{"gpssl","1"},{"gpsmv","60"},{"gpsst","5"},{"gpsmo","0"},{"gpsbk","60"},{"rxd","0"},{"slow40","0"},{"gpsoff","0"},{"headup","0"},{"mapterr","0"},{"tedge","0"},{"comev","1"},{"status",""},{"stmin","60"},{"smart","0"},{"bfmt","0"},{"balt","0"},{"sf","12"},{"bw","125"},{"freq","433.775"},{"hgyro","0"},{"ppos","0"}}; }
 static bool parse(const M &m, PagerSettings &s, std::string &err) { return settingsParse([&](const char *k, std::string &v) { auto i = m.find(k); if (i == m.end()) return false; v = i->second; return true; }, s, err); }
 int main() {
   PagerSettings s; std::string err;
+  { M q = good(); q["startsnd"] = "0"; PagerSettings u; std::string e; expect(parse(q, u, e) && !u.startSound && settingsToJson(u).find("\"startsnd\":0,") != std::string::npos, "start-up sound off is parsed and carried");
+    std::string later; expect(PagerSettings().startSound && settingsLaterDefault("startsnd", later) && later == "1", "on by default, also for settings saved earlier"); }
   expect(parse(good(), s, err), "good form parses");
   expect(std::string(s.call) == "K6ATV-6" && std::string(s.path) == "WIDE1-1", "call and path are upper-cased");
   expect(s.table == '/' && s.sym == '[' && s.txDbm == 20 && s.movingSec == 60 && s.stationaryMin == 10 && s.moveMetres == 150 && !s.autoAtBoot && s.haptic && s.brightness == 160, "values");
