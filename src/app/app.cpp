@@ -1343,7 +1343,7 @@ static PagerSettings loadSettings() {
   return ok ? x : PagerSettings();            // nothing saved yet, or damaged: the defaults
 }
 #ifdef BOARD_TDECK
-// Serial command B: ask the GPS what it is. The wire to it is connected for the question only; nothing is changed on the GPS. First the u-blox
+// Serial command ?: ask the GPS what it is. The wire to it is connected for the question only; nothing is changed on the GPS. First the u-blox
 // version request (UBX-MON-VER), and if that is not answered, the one for the other module LilyGO fits (Quectel L76K, $PCAS06,0).
 static size_t gpsAsk(const uint8_t *q, size_t n, uint8_t *in, size_t most) {
   while (Serial1.available()) Serial1.read();
@@ -2663,7 +2663,6 @@ void loop() {
           screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; const char *t = "This is a test of the new message box. It wraps long messages over several lines.";
           if (S.msgSound == MSND_READ) speakDue = speakMessage("N0DEMO-5", t); mailBox("N0DEMO-5", t); }
 #ifdef BOARD_TDECK
-        else if (cmd[0] == 'B') gpsIdentify();
 #endif
         else if (cmd[0] == 'N') {   // test: N1..N5 = play that message sound now (not saved; N5 reads a sample message aloud); N0 = print what has been played
           if (cmd[1] >= '1' && cmd[1] <= '5') msgSoundDue = cmd[1] - '0';
@@ -2782,9 +2781,12 @@ void loop() {
         continue;
       }
       if (c == 'S') sendScreenshot();
+#ifdef BOARD_TDECK
+      else if (c == '?') gpsIdentify();                       // what is the GPS?
+#endif
       else if (c == 'B') boardGaugeDump();
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I' || c == 'Y' || c == 'T' || c == 'F' || c == 'A' || c == 'L' || c == 'B') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I' || c == 'Y' || c == 'T' || c == 'F' || c == 'A' || c == 'L') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
