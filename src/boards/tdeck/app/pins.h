@@ -5,9 +5,6 @@
 
 #define BOARD_TDECK 1
 
-#undef PIN_GPS_TX
-#define PIN_GPS_TX_WIRE 43              // the wire to the GPS, used only by the identify command (serial ?)
-#define PIN_GPS_TX (-1)                 // listen only. The GPS serial port gets no transmit pin, so nothing the application writes reaches it
 
 // The application's knob: its press is the trackball's press. There is no quadrature knob: with both lines on one pin its decoder never
 // counts a step, and the trackball is read separately (app.cpp, tdeckBall).

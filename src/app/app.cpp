@@ -1205,7 +1205,7 @@ static CardFormat probeCard() {
 // not built for it yet (the screen dims and goes off; nothing else sleeps).
 static void tdeckLimits() {
   S.gyroHeading = false; S.haptic = false;
-  S.slow40 = false; S.gpsSleep = false; S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false;
+  S.slow40 = false; S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false;     // the GPS may sleep (it is the pager's module)
 }
 #endif
 void setup() {
@@ -1273,9 +1273,7 @@ void setup() {
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   gpsSendWake();   // wake the GPS if a restart caught it in backup mode (harmless if it is awake)
   delay(300);
-#ifndef BOARD_TDECK
   gpsHint();
-#endif                // T-Deck, GPS listen only: nothing reaches the GPS, so waiting 4.5 s for it to answer would only hold up the start
   keys.begin();
   radio = boardNewRadio();
   if (radioSetup()) radioOk = true;
@@ -1328,6 +1326,10 @@ static void saveSettings(const PagerSettings &x) {
   p.putString("call", x.call); p.putString("path", x.path); p.putString("table", t); p.putString("sym", y); p.putString("comment", x.comment); p.putString("comev", String(x.commentEvery)); p.putString("status", x.status); p.putString("stmin", String(x.statusMin)); p.putString("smart", x.smartBeacon ? "1" : "0"); p.putString("bfmt", String(x.beaconFormat)); p.putString("balt", x.sendAltitude ? "1" : "0");
   p.putString("sf", String(x.sf)); p.putString("bw", String(x.bwKHz, 2)); p.putString("freq", String(x.freqMHz, 4)); p.putString("txdbm", String(x.txDbm)); p.putString("moving", String(x.movingSec)); p.putString("stationary", String(x.stationaryMin));
   p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("startsnd", x.startSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
+  
+#ifdef BOARD_TDECK
+  p.putString("tdgps", "1");
+#endif
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
@@ -1339,11 +1341,14 @@ static PagerSettings loadSettings() {
     if (!p.isKey(k)) return false;
     v = p.getString(k, "").c_str(); return true; }, x, err);
   if (ok) { settingsUpgradeMove(x, p.isKey("move200")); settingsUpgradePower(x, p.isKey("pwron")); }
+#ifdef BOARD_TDECK
+  if (ok && !p.isKey("tdgps")) x.gpsSleep = true;           // saved while the T-Deck could not command its GPS, and so with this off: on, once
+#endif
   p.end();
   return ok ? x : PagerSettings();            // nothing saved yet, or damaged: the defaults
 }
 #ifdef BOARD_TDECK
-// Serial command ?: ask the GPS what it is. The wire to it is connected for the question only; nothing is changed on the GPS. First the u-blox
+// Serial command ?: ask the GPS what it is; nothing is changed on it. First the u-blox
 // version request (UBX-MON-VER), and if that is not answered, the one for the other module LilyGO fits (Quectel L76K, $PCAS06,0).
 static size_t gpsAsk(const uint8_t *q, size_t n, uint8_t *in, size_t most) {
   while (Serial1.available()) Serial1.read();
@@ -1354,7 +1359,6 @@ static size_t gpsAsk(const uint8_t *q, size_t n, uint8_t *in, size_t most) {
 }
 static void gpsIdentify() {
   static uint8_t in[4096]; uint8_t q[8]; ubxFrame(0x0A, 0x04, nullptr, 0, q);
-  Serial1.setPins(-1, PIN_GPS_TX_WIRE);
   size_t got = gpsAsk(q, sizeof q, in, sizeof in); bool found = false;
   for (size_t i = 0; i + 8 <= got && !found; i++) {
     if (in[i] != 0xB5 || in[i + 1] != 0x62 || in[i + 2] != 0x0A || in[i + 3] != 0x04) continue;
@@ -1372,7 +1376,6 @@ static void gpsIdentify() {
     for (char *line = strtok((char *)in, "\r\n"); line; line = strtok(nullptr, "\r\n")) if (strstr(line, "TXT")) { Serial.printf("gps:   %s\n", line); found = true; }
     if (!found) Serial.printf("gps: no answer to that either (%u bytes heard)\n", (unsigned)got);
   }
-  pinMode(PIN_GPS_TX_WIRE, INPUT);                            // the wire is let go again
   Serial.println("gps: identify done");
 }
 #endif
@@ -2782,7 +2785,7 @@ void loop() {
       }
       if (c == 'S') sendScreenshot();
 #ifdef BOARD_TDECK
-      else if (c == '?') gpsIdentify();                       // what is the GPS?
+      else if (c == '?') { if (!gpsSleeping) gpsIdentify(); else Serial.println("gps: asleep; wake the screen first"); }   // what is the GPS?
 #endif
       else if (c == 'B') boardGaugeDump();
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
