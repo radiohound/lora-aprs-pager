@@ -6,6 +6,8 @@ APRS messages with acknowledgements, all on the pager's own screen, rotary knob 
 the top (heading-up), a GPS screen shows the satellites in the sky and their signals, and it can **read messages aloud**. Settings are changed
 on the pager itself or from a phone.
 
+**New:** it now also runs on the **[LilyGO T-Deck Plus](#lilygo-t-deck-plus-alpha)** (alpha). The rest of this page describes the pager unless it says otherwise.
+
 > **[Install it from your browser](https://radiohound.github.io/lora-aprs-pager/install/)** (Chrome or Edge on a computer)
 > **· [Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it by hand: [Build and flash](#build-and-flash))
 > **· [What is new in each version](#timeline-versions)**
@@ -34,6 +36,13 @@ placed over a demo map.*
 
 Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
 notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
+
+### v0.1.0-alpha.8 (2026-12-05): the T-Deck Plus
+
+- 2026-12-05 **First release for the [LilyGO T-Deck Plus](#lilygo-t-deck-plus-alpha)**, installable from the same web installer page: smoothed
+  letters, rounded chat bubbles and menus, a pocket lock, a start-up picture, and [low power](docs/tdeck-low-power.md) with an optional
+  [keyboard firmware](docs/tdeck-keyboard.md)
+- 2026-12-05 Read aloud says the **dash** in a call sign ("K 6, A T V, dash 7"), on both devices
 
 ### v0.1.0-alpha.7 (2026-12-04): speech after sleeping
 
@@ -417,17 +426,19 @@ background playing of it and the charger and gauge changes; speech's effect on b
 *How each figure was obtained, and the power use of the parts we measured, are in the [power notes](docs/low-power.md#what-we-ended-up-with); what
 each test ran is in [power tests](docs/power-tests.md).*
 
-## LilyGO T-Deck Plus (in progress, not released)
+## LilyGO T-Deck Plus (alpha)
 
 <img src="docs/screenshots/tdeck-photo.jpg" alt="A T-Deck Plus showing a trail map" width="300">
 
 *A T-Deck Plus in demo mode, at Henry Coe State Park: the stations are simulated.*
 
-The same application also builds for a **LilyGO T-Deck Plus (433 MHz, SX1262, u-blox GPS)**. There is **no release or web installer for it yet**, and
-it has had little use: it has been tried on the author's one T-Deck Plus.
+The same application also runs on a **LilyGO T-Deck Plus (433 MHz, SX1262, u-blox GPS)**, released as an alpha from v0.1.0-alpha.8: install it from the
+**[web installer](https://radiohound.github.io/lora-aprs-pager/install/)** (choose T-Deck Plus). It is **new and has had little use**: it has been tried
+on the author's one T-Deck Plus. It **transmits**, once you have saved your own call sign.
 
 **Tried on it:** the vector map, GPS position, hearing stations and showing their symbols, a beacon heard by another station, messages and their
-acknowledgements, setting up from a phone, the screen dimming and going off, and the message sounds and read-aloud, also from a dark screen. **On a
+acknowledgements, setting up from a phone, the screen dimming and going off, and the message sounds and read-aloud (with a longer pause after the
+call sign than the pager's), also from a dark screen. **On a
 drive** (one, on 2026-12-05): automatic and turn beacons were sent as expected, all those compared with APRS-IS had arrived there through nearby
 iGates, and there were no restarts.
 
@@ -457,7 +468,7 @@ does). It has been used with a vector map card; raster tiles have not been tried
 - **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's other savings. The GPS's power cannot be switched
   off on its own. The touchscreen is not used.
 
-**Installing it replaces whatever is on the T-Deck.** To be able to go back, save the whole flash first. Put the T-Deck in download mode (hold
+**Installing it replaces whatever is on the T-Deck** (the web installer too). To be able to go back, save the whole flash first. Put the T-Deck in download mode (hold
 the trackball down, tap reset, let go), then, with `esptool.py` (it comes with PlatformIO):
 
     esptool.py --chip esp32s3 --port <port> read_flash 0 0x1000000 tdeck-backup.bin
@@ -511,9 +522,12 @@ press RST alone to start the new firmware.
 **Flashing a release file instead of building** (see the Releases page). Put the pager in download mode first, then, with `esptool` installed:
 
     # first install (or to start clean): the complete image. This ERASES the saved settings (call sign and so on)
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.7-tlora-pager-sx1262.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.8-tlora-pager-sx1262.bin
     # update an already installed pager and keep its settings: only the application
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.7-tlora-pager-sx1262-app-only.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.8-tlora-pager-sx1262-app-only.bin
+
+The T-Deck Plus files have `tdeck-plus` in their names in place of `tlora-pager` and are used the same way (download mode: hold the trackball down,
+tap reset, let go). **Do not put one device's file on the other.**
 
 First start: press Enter, join the pager's hotspot from your phone (scan the QR code), open `http://192.168.4.1` and save your call sign.
 Until then the pager listens and shows the map but will not transmit.
