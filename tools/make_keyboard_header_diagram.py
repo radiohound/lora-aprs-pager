@@ -33,8 +33,8 @@ def main():
             box(660, ay-15, 722, ay+15, 6, (240, 244, 250)); text(691, ay, pin, 14, b=True, a="mm")
     # BOOT to ground, only while switching on
     by = 150 + 2*54; gy = 150 + 4*54
-    line([(380, by), (505, by), (505, gy), (470 + 4*12, gy)], (150, 60, 170), 3)
-    text(517, (by+gy)/2 + 4, "jumper to GND while", 14, (150, 60, 170), True); text(517, (by+gy)/2 + 24, "switching on, then off", 14, (150, 60, 170), True)
+    line([(380, by), (474, by), (474, gy), (470 + 4*12, gy)], (150, 60, 170), 3)
+    text(486, (by+gy)/2 + 4, "jumper to GND while", 13, (150, 60, 170), True); text(486, (by+gy)/2 + 24, "switching on, then off", 13, (150, 60, 170), True)
     text(412, 150 + 3*54 + 2, "leave", 13, (120, 120, 120)); text(412, 150 + 5*54, "leave: no power wire", 14, (190, 40, 40), True)
     text(W/2, 496, "Adapter RXD goes to the board's TX, adapter TXD to the board's RX. Never connect the adapter's 3.3 V or 5 V.", 14, a="mm")
     out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "docs", "tdeck-keyboard", "header.png")
