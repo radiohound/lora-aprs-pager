@@ -1342,6 +1342,40 @@ static PagerSettings loadSettings() {
   p.end();
   return ok ? x : PagerSettings();            // nothing saved yet, or damaged: the defaults
 }
+#ifdef BOARD_TDECK
+// Serial command B: ask the GPS what it is. The wire to it is connected for the question only; nothing is changed on the GPS. First the u-blox
+// version request (UBX-MON-VER), and if that is not answered, the one for the other module LilyGO fits (Quectel L76K, $PCAS06,0).
+static size_t gpsAsk(const uint8_t *q, size_t n, uint8_t *in, size_t most) {
+  while (Serial1.available()) Serial1.read();
+  Serial1.write(q, n); Serial1.flush();
+  size_t got = 0; uint32_t t0 = millis();
+  while (millis() - t0 < 1500) { while (Serial1.available() && got < most) in[got++] = (uint8_t)Serial1.read(); delay(2); esp_task_wdt_reset(); }
+  return got;
+}
+static void gpsIdentify() {
+  static uint8_t in[4096]; uint8_t q[8]; ubxFrame(0x0A, 0x04, nullptr, 0, q);
+  Serial1.setPins(-1, PIN_GPS_TX_WIRE);
+  size_t got = gpsAsk(q, sizeof q, in, sizeof in); bool found = false;
+  for (size_t i = 0; i + 8 <= got && !found; i++) {
+    if (in[i] != 0xB5 || in[i + 1] != 0x62 || in[i + 2] != 0x0A || in[i + 3] != 0x04) continue;
+    size_t len = in[i + 4] | (in[i + 5] << 8); if (len < 40 || i + 8 + len > got) continue;
+    uint8_t ca = 0, cb = 0; for (size_t k = i + 2; k < i + 6 + len; k++) { ca += in[k]; cb += ca; }
+    if (ca != in[i + 6 + len] || cb != in[i + 7 + len]) continue;
+    const char *p = (const char *)in + i + 6; found = true;
+    Serial.printf("gps: u-blox answered. software %.30s, hardware %.10s\n", p, p + 30);
+    for (size_t at = 40; at + 30 <= len; at += 30) Serial.printf("gps:   %.30s\n", p + at);
+  }
+  if (!found) {
+    Serial.printf("gps: no u-blox answer (%u bytes heard); asking as for an L76K\n", (unsigned)got);
+    static const char L76[] = "$PCAS06,0*1B\r\n";
+    got = gpsAsk((const uint8_t *)L76, strlen(L76), in, sizeof in - 1); in[got] = 0;
+    for (char *line = strtok((char *)in, "\r\n"); line; line = strtok(nullptr, "\r\n")) if (strstr(line, "TXT")) { Serial.printf("gps:   %s\n", line); found = true; }
+    if (!found) Serial.printf("gps: no answer to that either (%u bytes heard)\n", (unsigned)got);
+  }
+  pinMode(PIN_GPS_TX_WIRE, INPUT);                            // the wire is let go again
+  Serial.println("gps: identify done");
+}
+#endif
 static int batNotice = 0;                                 // a battery warning (level) given while the screen was off: shown when it is next on
 // ---- Screen timeout: dims, then the backlight goes off. No lock screen: any key or knob turn brings it back at once, showing what was there.
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
@@ -2628,6 +2662,9 @@ void loop() {
         else if (cmd[0] == 'J') {   // test: show the new message box and play the message sound, as for a received message (nothing is stored or sent)
           screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; const char *t = "This is a test of the new message box. It wraps long messages over several lines.";
           if (S.msgSound == MSND_READ) speakDue = speakMessage("N0DEMO-5", t); mailBox("N0DEMO-5", t); }
+#ifdef BOARD_TDECK
+        else if (cmd[0] == 'B') gpsIdentify();
+#endif
         else if (cmd[0] == 'N') {   // test: N1..N5 = play that message sound now (not saved; N5 reads a sample message aloud); N0 = print what has been played
           if (cmd[1] >= '1' && cmd[1] <= '5') msgSoundDue = cmd[1] - '0';
           Serial.printf("message sound setting %d (%s); sounds played %lu, failed %lu; speech made %lu, failed %lu, last %lu ms for %lu samples, free heap %u KB, free PSRAM %u KB\n", S.msgSound, msgSoundName(S.msgSound), (unsigned long)spkPlays, (unsigned long)spkFails,
@@ -2747,7 +2784,7 @@ void loop() {
       if (c == 'S') sendScreenshot();
       else if (c == 'B') boardGaugeDump();
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
-      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I' || c == 'Y' || c == 'T' || c == 'F' || c == 'A' || c == 'L') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
+      else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I' || c == 'Y' || c == 'T' || c == 'F' || c == 'A' || c == 'L' || c == 'B') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
   }
 
