@@ -28,9 +28,9 @@ static uint16_t sysInk(char letter) { return letter == 'G' ? TFT_WHITE : letter 
 static uint16_t satColour(uint8_t cno) { return cno == 0 ? 0x8410 : cno < 25 ? TFT_RED : cno < 35 ? TFT_YELLOW : TFT_GREEN; }
 static void drawGpsScreen(lgfx::LovyanGFX &D) {
   uint32_t now = millis(); GsvSummary sum = gsvSummary(satTable, now);
-  D.fillRect(0, 0, 480, 222, TFT_BLACK); D.setTextSize(1);
+  D.fillRect(0, 0, SCREEN_W, SCREEN_H, TFT_BLACK); D.setTextSize(1);
   // ---- sky map: north up, the horizon on the rim, straight overhead in the middle ----
-  const int cx = 109, cy = 111, R = 98;
+  const int cx = SCREEN_NARROW ? 72 : 109, cy = SCREEN_NARROW ? 78 : 111, R = SCREEN_NARROW ? 62 : 98;
   D.drawCircle(cx, cy, R, 0xC618); D.drawCircle(cx, cy, R * 2 / 3, 0x4208); D.drawCircle(cx, cy, R / 3, 0x4208);     // horizon, 30 and 60 degrees up
   D.drawFastHLine(cx - R, cy, 2 * R + 1, 0x4208); D.drawFastVLine(cx, cy - R, 2 * R + 1, 0x4208);
   D.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -43,17 +43,17 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
     D.setTextColor(s.cno ? TFT_WHITE : 0x8410); D.setCursor(x > cx + R - 24 ? x - 23 : x + 6, y - 3); D.print(lab);
   }
   // ---- fix, position, altitude, speed ----
-  const int X = 228;
+  const int X = SCREEN_NARROW ? 146 : 228;
   D.setTextSize(2); D.setCursor(X, 2);
   if (gps.fix.valid) { D.setTextColor(TFT_GREEN, TFT_BLACK); D.print(gsvFixMode(satTable, now) == 3 ? "3D FIX" : gsvFixMode(satTable, now) == 2 ? "2D FIX" : "FIX"); }
   else if (fixGate.bad) { D.setTextColor(TFT_YELLOW, TFT_BLACK); D.print("UNTRUSTED FIX"); }       // the receiver says it has one; we do not use it
   else if (fixGate.held) { D.setTextColor(TFT_YELLOW, TFT_BLACK); D.print("CHECKING JUMP"); }
   else { uint32_t s = (now - gpsLostAt) / 1000; D.setTextColor(TFT_YELLOW, TFT_BLACK); D.printf("SEARCHING %lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60)); }
-  D.setTextSize(1); D.setTextColor(0x8410, TFT_BLACK); D.setCursor(480 - 6 * 8 - 3, 3); D.print("G: close");
-  D.setTextColor(TFT_WHITE, TFT_BLACK); D.setCursor(X, 21); D.printf("Satellites: %d in view, %d heard", sum.inView, sum.heard);
+  D.setTextSize(1); D.setTextColor(0x8410, TFT_BLACK); D.setCursor(SCREEN_W - 6 * 8 - 3, SCREEN_NARROW ? 130 : 3); D.print("G: close");
+  D.setTextColor(TFT_WHITE, TFT_BLACK); D.setCursor(X, 21); D.printf(SCREEN_NARROW ? "Sats: %d in view, %d heard" : "Satellites: %d in view, %d heard", sum.inView, sum.heard);
   D.setCursor(X, 31);
-  if (!gps.fix.valid && fixGate.bad) { D.setTextColor(TFT_YELLOW, TFT_BLACK); if (fixGate.bad == FG_LOG_ALT) D.print("impossible altitude"); else D.printf("weak signals: %d strong, %d needed", fixGate.strongNow < 0 ? 0 : fixGate.strongNow, FG_STRONG_SATS); D.setTextColor(TFT_WHITE, TFT_BLACK); }
-  if (gps.fix.valid) { int used = gsvUsedCount(satTable, now); D.printf("%d used", used ? used : gps.fix.sats); if (gps.fix.hdop > 0) D.printf("   HDOP %.1f (%s)", gps.fix.hdop, gsvDopWord(gps.fix.hdop)); }
+  if (!gps.fix.valid && fixGate.bad) { D.setTextColor(TFT_YELLOW, TFT_BLACK); if (fixGate.bad == FG_LOG_ALT) D.print("impossible altitude"); else D.printf(SCREEN_NARROW ? "weak: %d strong, %d needed" : "weak signals: %d strong, %d needed", fixGate.strongNow < 0 ? 0 : fixGate.strongNow, FG_STRONG_SATS); D.setTextColor(TFT_WHITE, TFT_BLACK); }
+  if (gps.fix.valid) { int used = gsvUsedCount(satTable, now); D.printf("%d used", used ? used : gps.fix.sats); if (gps.fix.hdop > 0) D.printf(SCREEN_NARROW ? "  HDOP %.1f %s" : "   HDOP %.1f (%s)", gps.fix.hdop, gsvDopWord(gps.fix.hdop)); }
   if (gpsEverFix) {
     uint16_t ink = gps.fix.valid ? TFT_WHITE : 0x8410;                                  // without a fix the last known position, in grey
     D.setTextSize(2); D.setTextColor(ink, TFT_BLACK);
@@ -70,21 +70,21 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
   }
   // ---- signal bars: up to 16 satellites heard, the strongest, shown in order of system and number. The scale is on the left of the bars
   // (text that runs past the right edge of the screen wraps round to the left), and 15 px a bar keeps the two-digit numbers apart ----
-  const int BASE = 199, H = 74, W = 15, NB = 16, BX = X + 14;
+  const int BASE = SCREEN_NARROW ? 214 : 199, H = SCREEN_NARROW ? 52 : 74, W = 15, NB = 16, SX = SCREEN_NARROW ? 40 : X, BX = SX + 14;     // SX: where the scale begins
   int idx[GSV_MAX], n = 0;
   for (int k = 0; k < GSV_MAX; k++) if (gsvLive(satTable.s[k], now) && satTable.s[k].cno) idx[n++] = k;
   std::sort(idx, idx + n, [](int a, int b) { return satTable.s[a].cno > satTable.s[b].cno; });
   if (n > NB) n = NB;
   std::sort(idx, idx + n, [](int a, int b) { const GsvSat &p = satTable.s[a], &q = satTable.s[b]; return p.sys != q.sys ? gsvLetter(p.sys) < gsvLetter(q.sys) : p.id < q.id; });
   D.setTextSize(1);
-  for (int db = 20; db <= 40; db += 10) { int y = BASE - db * H / 55; for (int x = BX; x < BX + NB * W; x += 4) D.drawPixel(x, y, 0x8410); D.setTextColor(0x8410); D.setCursor(X, y - 3); D.print(db); }
+  for (int db = 20; db <= 40; db += 10) { int y = BASE - db * H / 55; for (int x = BX; x < BX + NB * W; x += 4) D.drawPixel(x, y, 0x8410); D.setTextColor(0x8410); D.setCursor(SX, y - 3); D.print(db); }
   D.drawFastHLine(BX, BASE + 1, NB * W, 0xC618);
   for (int i = 0; i < n; i++) {
     const GsvSat &s = satTable.s[idx[i]]; int x = BX + i * W, h = (s.cno > 55 ? 55 : s.cno) * H / 55;
     if (gsvInFix(s, now)) D.fillRect(x + 1, BASE - h, W - 2, h, satColour(s.cno)); else D.drawRect(x + 1, BASE - h, W - 2, h, satColour(s.cno));
     D.setTextColor(sysInk(gsvLetter(s.sys))); D.setCursor(x + 1, BASE + 4); D.printf("%02d", s.id % 100);       // x + 1: the 16th number then ends exactly at the edge
   }
-  D.setTextColor(0x8410, TFT_BLACK); D.setCursor(X, 113); D.print("signal, dB-Hz        filled = in use");
+  D.setTextColor(0x8410, TFT_BLACK); D.setCursor(SX, SCREEN_NARROW ? 149 : 113); D.print("signal, dB-Hz        filled = in use");
   { static const char *const LEG[4] = {"G GPS", "E Galileo", "C BeiDou", "R GLONASS"};           // J = QZSS (grey), rarely seen outside Asia
-    int x = X; for (int i = 0; i < 4; i++) { D.setTextColor(sysInk(LEG[i][0])); D.setCursor(x, 213); D.print(LEG[i]); x += 6 * (int)strlen(LEG[i]) + 12; } }
+    int x = SX; for (int i = 0; i < 4; i++) { D.setTextColor(sysInk(LEG[i][0])); D.setCursor(x, SCREEN_H - 9); D.print(LEG[i]); x += 6 * (int)strlen(LEG[i]) + 12; } }
 }

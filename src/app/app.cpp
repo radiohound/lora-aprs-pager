@@ -545,14 +545,16 @@ static void drawListPanel(lgfx::LovyanGFX &D, int H) {
 // including how its last packet reached us and the packet text itself.
 static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   D.fillScreen(TFT_BLACK);
-  const int LW = 196, rowH = 26, top = 14, rows = (H - top - 12) / rowH;
+  // Wide screens: the list on the left, the selected station on the right. Narrow ones: three rows of the list, the station below them.
+  const int rowH = 26, top = 14, LW = SCREEN_NARROW ? SCREEN_W : 196, rows = SCREEN_NARROW ? 3 : (H - top - 12) / rowH;
   D.fillRect(0, 0, W, 13, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(4, 3);
-  { char rl[8]; loraLabel(rl, sizeof rl); D.printf("FULL LIST  %s   %d heard   %s first", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "most recent"); }
+  { char rl[8]; loraLabel(rl, sizeof rl); D.printf(SCREEN_NARROW ? "%s  %d heard  %s" : "FULL LIST  %s   %d heard   %s first", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : SCREEN_NARROW ? "recent" : "most recent"); }
   bool follow = lastKnobAt == 0 || millis() - lastKnobAt > FOLLOW_PAUSE_MS;
-  const char *ft = follow ? "Auto-showing each new packet" : "Paused: you turned the knob";   // the list jumps to each newly heard station until the knob is used, then waits 20 s
+  const char *ft = follow ? (SCREEN_NARROW ? "auto" : "Auto-showing each new packet") : (SCREEN_NARROW ? "paused" : "Paused: you turned the knob");   // the list jumps to each newly heard station until the knob is used, then waits 20 s
   D.setTextColor(follow ? TFT_GREEN : TFT_YELLOW); D.setCursor(W - 6 * (int)strlen(ft) - 4 - (S.batIcon ? 36 : 0), 3); D.print(ft);
-  drawClockBat(D, 226, 3, C_BAR, false); drawBatIcon(D, W);        // time only here: the date would run into the status text
-  D.drawFastVLine(LW, top, H - top - 12, TFT_DARKGREY);
+  drawClockBat(D, SCREEN_NARROW ? 164 : 226, 3, C_BAR, false); drawBatIcon(D, W);        // time only here: the date would run into the status text
+  const int below = top + rows * rowH;                      // narrow: where the station below the list begins
+  if (SCREEN_NARROW) D.drawFastHLine(0, below + 1, W, TFT_DARKGREY); else D.drawFastVLine(LW, top, H - top - 12, TFT_DARKGREY);
   int sel = selIndex(), first = constrain(sel - rows / 2, 0, std::max(0, nOrd - rows));
   if (nOrd == 0) { D.setTextColor(C_GRAY); D.setCursor(10, 60); D.print("No stations heard yet."); }
   for (int r = 0; r < rows && first + r < nOrd; r++) {
@@ -571,13 +573,16 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     D.print(info); D.print(st.via[0] ? "digipeated" : "direct");
   }
   // detail of the selected station
-  const int X = LW + 8; int y = 18;
+  const int X = SCREEN_NARROW ? 4 : LW + 8; int y = SCREEN_NARROW ? below + 5 : 18;
   if (nOrd) {
     const Station &st = stations[order[sel]];
-    if (!drawSymbol(D, X + 12, y + 9, st.table, st.sym)) D.fillCircle(X + 12, y + 9, 4, TFT_YELLOW);
-    D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(X + 30, y + 2); D.print(st.call);
-    if (!strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS) { D.setTextSize(1); D.setTextColor(TFT_GREEN); D.setCursor(X + 30 + 12 * (int)strlen(st.call) + 8, y + 9); D.print("JUST HEARD"); D.setTextSize(2); }
-    y += 30; D.setTextSize(1);
+    if (!SCREEN_NARROW) {                                          // narrow: the framed row above already names it
+      if (!drawSymbol(D, X + 12, y + 9, st.table, st.sym)) D.fillCircle(X + 12, y + 9, 4, TFT_YELLOW);
+      D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(X + 30, y + 2); D.print(st.call);
+      if (!strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS) { D.setTextSize(1); D.setTextColor(TFT_GREEN); D.setCursor(X + 30 + 12 * (int)strlen(st.call) + 8, y + 9); D.print("JUST HEARD"); D.setTextSize(2); }
+      y += 30;
+    }
+    D.setTextSize(1);
     char a1[8], a2[8]; geoFmtAge(a1, sizeof a1, (millis() - st.heard) / 1000); geoFmtAge(a2, sizeof a2, (millis() - st.first) / 1000);
     D.setTextColor(TFT_WHITE); D.setCursor(X, y); if (st.heardUtc) { char h[24], f[24]; clockStamp(h, sizeof h, st.heardUtc, utcNow(), S.utcOffset, S.usDst); clockStamp(f, sizeof f, st.firstUtc, utcNow(), S.utcOffset, S.usDst); D.printf("Heard %s (%s ago)  #%u  first %s", h, a1, (unsigned)st.count, f); }
     else D.printf("Heard %s ago   packet %u   first %s ago", a1, (unsigned)st.count, a2); y += 11;
@@ -595,7 +600,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     for (size_t i = 0; i < raw.size() && y <= H - 22; i++) { D.setCursor(X, y); D.print(raw[i].c_str()); y += 10; }
   }
   D.fillRect(0, H - 12, W, 12, C_BAR); D.setTextSize(1); D.setCursor(4, H - 10);
-  D.setTextColor(C_GRAY); D.print("turn: select  press: message  hold: show on map  S: sort  L: next view");
+  D.setTextColor(C_GRAY); D.print(SCREEN_NARROW ? "roll: select  press: message  hold: map  S L: view" : "turn: select  press: message  hold: show on map  S: sort  L: next view");
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
@@ -612,7 +617,7 @@ static void drawRestarts(lgfx::LovyanGFX &D) {
     if (e.utc) { LocalTime t = clockLocal(e.utc, S.utcOffset, S.usDst); snprintf(when, sizeof when, "%02d/%02d %02d:%02d", t.month, t.day, t.hour, t.min); }
     D.setTextColor(rstIsCrash(e.reason) ? TFT_RED : (e.reason == 9 ? TFT_YELLOW : TFT_WHITE));
     D.setCursor(8, 44 + i * 15); D.printf("%-12s  %s", when, rstName(e.reason));
-    D.setTextColor(0xC618); D.setCursor(290, 44 + i * 15);
+    D.setTextColor(0xC618); D.setCursor(SCREEN_NARROW ? 200 : 290, 44 + i * 15);
     if (i < rstHist.count - 1 || rstHist.starts > 1) D.printf("ran %s%uh %02um", rstIsCrash(e.reason) ? "" : "at least ", e.ranMin / 60, e.ranMin % 60);
     if (rstIsCrash(e.reason)) D.printf("  stage %u", e.stage);
   }
@@ -625,7 +630,7 @@ static const char *HELP_URL = "https://github.com/radiohound/lora-aprs-pager";
 // for at least 5 s, until there is a GPS fix (60 s at most) or any key or the knob closes it; again in Help.
 static std::vector<std::string> creditLines, creditHelp;                // wrapped for the small window, and for the Help page
 static bool creditsOn = false; static uint32_t creditsAt = 0;
-static const size_t CREDIT_COLS = 60, CREDIT_ROWS = 60;                 // the window is narrow and scrolls
+static const size_t CREDIT_COLS = SCREEN_NARROW ? 50 : 60, CREDIT_ROWS = 60;                 // the window is narrow and scrolls
 static const int CREDIT_SHOWN = 8, CREDIT_LINE = 10;                   // lines in view, pixels a line
 static int creditScrollShown = -1;            // fits the window drawn over the map
 static std::string readText(const String &path) {
@@ -641,7 +646,7 @@ static void creditsLoad() {
   if (!raster.empty()) { if (!all.empty()) all += "\n"; all += raster; }
   if (all.empty()) all = "No map credits were provided with the maps on this card.\n(A credits.txt file in the map folder is shown here.)";
   if (!creditsWrap(all, CREDIT_COLS, CREDIT_ROWS, creditLines)) creditLines.back() = "(more in the credits.txt files on the card)";
-  creditHelp.clear(); if (!creditsWrap(all, 77, 17, creditHelp)) creditHelp.back() = "(more in the credits.txt files on the card)";
+  creditHelp.clear(); if (!creditsWrap(all, (SCREEN_W - 16) / 6, (SCREEN_H - 28) / 11, creditHelp)) creditHelp.back() = "(more in the credits.txt files on the card)";
 }
 static int creditTextPx() { return (int)creditLines.size() * CREDIT_LINE; }
 static int creditViewPx() { int n = (int)creditLines.size(); return (n < CREDIT_SHOWN ? n : CREDIT_SHOWN) * CREDIT_LINE; }
@@ -651,7 +656,7 @@ static void drawCreditLines(lgfx::LovyanGFX &D, int top) {
 // A small window over the map, in the style of the menu; the text scrolls by itself (credits.h).
 static void drawCredits(lgfx::LovyanGFX &D) {
   const int w = (int)CREDIT_COLS * 6 + 12, top = 20, foot = 28, view = creditViewPx();
-  int h = top + 6 + view + foot, x = (480 - w) / 2, y = (222 - h) / 2;
+  int h = top + 6 + view + foot, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014); D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
   D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(x + 8, y + 5); D.print("Map credits");
@@ -675,13 +680,27 @@ static void creditsTick(bool visible) {
   if (fbOk && visible && !mainMenu.on && !helpOn && (moved || millis() - at >= 1000) && millis() - at >= 80) { at = millis(); drawCredits(fb); fb.pushSprite(0, 0); }
 }
 static void drawHelp(lgfx::LovyanGFX &D) {
-  D.fillRect(0, 0, 480, 222, 0x0014); D.drawFastHLine(0, 20, 480, TFT_CYAN);
+  D.fillRect(0, 0, SCREEN_W, SCREEN_H, 0x0014); D.drawFastHLine(0, 20, SCREEN_W, TFT_CYAN);
   D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(6, 6); D.print(helpPage == 0 ? "HELP  1: keys" : helpPage == 1 ? "HELP  2: building the map SD card" : helpPage == 2 ? "HELP  3: restart history" : "HELP  4: map credits");
-  D.setTextColor(0xC618); D.setCursor(336, 6); D.print("turn=page press=close");
+  D.setTextColor(0xC618); D.setCursor(SCREEN_W - 144, 6); D.print(SCREEN_NARROW ? "roll=page press=close" : "turn=page press=close");
   D.setTextColor(TFT_WHITE);
   if (helpPage == 3) drawCreditLines(D, 28);
   else if (helpPage == 2) drawRestarts(D);
   else if (helpPage == 0) {
+#ifdef BOARD_TDECK
+    static const char *L[] = {
+      "Backspace   menu: follow, keep on, settings",
+      "M  messages           Enter  settings",
+      "L  next view: list+map, map, map only, full list",
+      "S  list order         G  GPS satellites",
+      "C  centre on me       H  heading up / north up",
+      "I  zoom in            O  zoom out",
+      "Trackball roll   move the map, or a list or menu",
+      "Trackball press  select; map or list control",
+      "Trackball hold   centre the map on me",
+      "Receive only: nothing is transmitted yet.",
+      "Map tiles are only read from the SD card."};
+#else
     static const char *L[] = {
       "Backspace   menu: follow, keep screen on, setup, power off",
       "M           messages          Enter   phone setup",
@@ -694,8 +713,22 @@ static void drawHelp(lgfx::LovyanGFX &D) {
       "Knob hold   centre the map on me",
       "Screen off: the first key press only wakes it.",
       "Map tiles are only read from the SD card, never written."};
+#endif
     for (int i = 0; i < 11; i++) { D.setCursor(8, 30 + i * 16); D.print(L[i]); }
   } else {
+#if SCREEN_NARROW
+    D.fillRect(8, 30, 120, 120, TFT_WHITE);
+    D.qrcode(HELP_URL, 10, 32, 116, 3);
+    D.setTextColor(TFT_WHITE);
+    D.setCursor(138, 36);  D.print("Scan for the project page.");
+    D.setCursor(138, 58);  D.print("README > SD card tells");
+    D.setCursor(138, 70);  D.print("how to make the maps.");
+    D.setCursor(138, 92);  D.print("/LoRa_Tracker/Maps/");
+    D.setCursor(138, 104); D.print("  <REGION>/<z>/<x>/<y>");
+    D.setCursor(138, 116); D.print("  .png or .jpg, 256 px");
+    D.setCursor(138, 138); D.print("FAT32 card.");
+    D.setTextColor(0xC618); D.setCursor(8, 170); D.print("github.com/radiohound/lora-aprs-pager");
+#else
     D.fillRect(10, 30, 186, 186, TFT_WHITE);                // 29 modules x 6 px plus a quiet border
     D.qrcode(HELP_URL, 16, 36, 174, 3);
     D.setTextColor(TFT_WHITE);
@@ -709,13 +742,14 @@ static void drawHelp(lgfx::LovyanGFX &D) {
     D.setCursor(230, 154); D.print("work as they are.");
     D.setTextColor(0xC618); D.setCursor(230, 184); D.print("github.com/radiohound/");
     D.setCursor(230, 196); D.print("lora-aprs-pager");
+#endif
   }
 }
 static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 11) { strncpy(mainMenu.label[mainMenu.n], t, 39); mainMenu.label[mainMenu.n][39] = 0; mainMenu.act[mainMenu.n++] = a; } }
 static void drawMainMenu(lgfx::LovyanGFX &D) {
   bool info = mainMenu.info1[0] != 0; int top = info ? (mainMenu.info3[0] ? 58 : 48) : 22;
   int rowH = mainMenu.n > 10 ? 14 : mainMenu.n > 9 ? 16 : 17;   // eleven rows under the battery lines just fit the 222 px
-  int h = top + 4 + mainMenu.n * rowH, w = info ? 340 : 260, x = (480 - w) / 2, y = (222 - h) / 2;
+  int h = top + 4 + mainMenu.n * rowH, w = info ? (SCREEN_NARROW ? SCREEN_W - 8 : 340) : 260, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014);                          // the heading sits on a dark blue band, with a line under it before the choices
   D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
@@ -738,14 +772,14 @@ static void drawBanner(lgfx::LovyanGFX &D) {
   bool bad = false; const char *t = ui.active() ? ui.banner(bad) : nullptr;
   if (!t && notice && millis() < noticeUntil) t = notice;
   if (!t) return;
-  std::vector<std::string> lines; creditsWrap(t, 38, 2, lines);
+  std::vector<std::string> lines; creditsWrap(t, (SCREEN_W - 24) / 12, SCREEN_NARROW ? 3 : 2, lines);
   if (lines.empty()) return;
   const int h = 8 + 20 * (int)lines.size();
   uint16_t edge = bad ? TFT_RED : TFT_GREEN;
-  const int top = gpsScreen && !ui.active() ? 0 : 222 - h;
-  D.fillRect(0, top ? top - 3 : 0, 480, h + 3, edge); D.fillRect(0, top, 480, h, TFT_BLACK);
+  const int top = gpsScreen && !ui.active() ? 0 : SCREEN_H - h;
+  D.fillRect(0, top ? top - 3 : 0, SCREEN_W, h + 3, edge); D.fillRect(0, top, SCREEN_W, h, TFT_BLACK);
   D.setTextSize(2); D.setTextColor(TFT_WHITE);
-  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(240 - 6 * (int)lines[i].size(), top + 6 + 20 * (int)i); D.print(lines[i].c_str()); }
+  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(SCREEN_W / 2 - 6 * (int)lines[i].size(), top + 6 + 20 * (int)i); D.print(lines[i].c_str()); }
   D.setTextSize(1);
 }
 static void drawBatBox(lgfx::LovyanGFX &D) {
@@ -753,41 +787,50 @@ static void drawBatBox(lgfx::LovyanGFX &D) {
   if (!batBoxLevel) { drawRefusalBox(D); return; }        // a battery warning matters more
   uint32_t now = millis();
   if (!batOff.counting() && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
-  const int w = 460, h = 92, x = (480 - w) / 2, y = 222 - h - 3;
+  const int w = SCREEN_W - 20, h = 92, x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 3;
   uint16_t edge = batBoxLevel == 1 ? TFT_YELLOW : TFT_RED;
   D.fillRect(x - 3, y - 3, w + 6, h + 6, edge); D.fillRect(x, y, w, h, TFT_BLACK);
   const char *title = batBoxLevel == 1 ? "BATTERY LOW" : batBoxLevel == 2 ? "BATTERY VERY LOW" : "BATTERY EMPTY";
-  D.setTextSize(3); D.setTextColor(edge); D.setCursor(240 - 9 * (int)strlen(title), y + 14); D.print(title);
+  D.setTextSize(3); D.setTextColor(edge); D.setCursor(SCREEN_W / 2 - 9 * (int)strlen(title), y + 14); D.print(title);
   char line[40];
   if (batOff.counting()) snprintf(line, sizeof line, "Switching off in %d s", batOff.secondsLeft(now));
   else snprintf(line, sizeof line, batBoxLevel == 1 ? "Charge soon" : "Charge now");
-  D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(240 - 6 * (int)strlen(line), y + 58); D.print(line);
+  D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(SCREEN_W / 2 - 6 * (int)strlen(line), y + 58); D.print(line);
   D.setTextSize(1);
 }
 static void drawMailBox(lgfx::LovyanGFX &D) {
   if (!mailOn) return;
   if (millis() - mailAt >= MAIL_BOX_MS) { mailOn = false; return; }
-  std::vector<std::string> lines; bool all = creditsWrap(mailText, 37, 3, lines);
-  if (!all && !lines.empty()) { std::string &l = lines.back(); if (l.size() > 34) l.resize(34); l += "..."; }
-  const int w = 460, h = 40 + 20 * (int)(lines.empty() ? 1 : lines.size()), x = (480 - w) / 2, y = 222 - h - 1;   // at the bottom, below my marker
+  std::vector<std::string> lines; bool all = creditsWrap(mailText, (SCREEN_W - 36) / 12, SCREEN_NARROW ? 4 : 3, lines);
+  if (!all && !lines.empty()) { std::string &l = lines.back(); if (l.size() > (SCREEN_W - 72) / 12) l.resize((SCREEN_W - 72) / 12); l += "..."; }
+  const int w = SCREEN_W - 20, h = 40 + 20 * (int)(lines.empty() ? 1 : lines.size()), x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 1;   // at the bottom, below my marker
   D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_GREEN); D.fillRect(x, y, w, h, TFT_BLACK);
   char title[32]; snprintf(title, sizeof title, "MESSAGE from %s", mailFrom);
-  D.setTextSize(2); D.setTextColor(TFT_GREEN); D.setCursor(240 - 6 * (int)strlen(title), y + 4); D.print(title);
+  D.setTextSize(2); D.setTextColor(TFT_GREEN); D.setCursor(SCREEN_W / 2 - 6 * (int)strlen(title), y + 4); D.print(title);
   D.setTextColor(TFT_WHITE);
   for (size_t i = 0; i < lines.size(); i++) { D.setCursor(x + 8, y + 24 + 20 * (int)i); D.print(lines[i].c_str()); }
-  D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(x + 8, y + h - 11); D.print("M: open messages        any other key: close");
+  D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(x + 8, y + h - 11); D.print(SCREEN_NARROW ? "M: open messages    other key: close" : "M: open messages        any other key: close");
 }
 // Why something asked for cannot be done: a box over whatever is on the screen.
 static void drawRefusalBox(lgfx::LovyanGFX &D) {
   if (!refusalOn) { drawMailBox(D); return; }
   if (millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; return; }
   RefusalText t = refusalText(refusalOn);
+#if SCREEN_NARROW
+  std::vector<std::string> words; creditsWrap(std::string(t.why) + "\n" + t.todo, (SCREEN_W - 24) / 12, 4, words);     // the sentences need two lines here
+  const int w = SCREEN_W - 12, h = 44 + 22 * (int)words.size(), x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 3;
+  D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_CYAN); D.fillRect(x, y, w, h, TFT_BLACK);
+  D.setTextSize(3); D.setTextColor(TFT_CYAN); D.setCursor(SCREEN_W / 2 - 9 * (int)strlen(t.title), y + 8); D.print(t.title);
+  D.setTextSize(2); D.setTextColor(TFT_WHITE);
+  for (size_t i = 0; i < words.size(); i++) { D.setCursor(SCREEN_W / 2 - 6 * (int)words[i].size(), y + 42 + 22 * (int)i); D.print(words[i].c_str()); }
+#else
   const int w = 460, h = 92, x = (480 - w) / 2, y = 222 - h - 3;
   D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_CYAN); D.fillRect(x, y, w, h, TFT_BLACK);
   D.setTextSize(3); D.setTextColor(TFT_CYAN); D.setCursor(240 - 9 * (int)strlen(t.title), y + 8); D.print(t.title);
   D.setTextSize(2); D.setTextColor(TFT_WHITE);
   D.setCursor(240 - 6 * (int)strlen(t.why), y + 44); D.print(t.why);
   D.setCursor(240 - 6 * (int)strlen(t.todo), y + 68); D.print(t.todo);
+#endif
   D.setTextSize(1);
 }
 static void render() {
@@ -858,7 +901,7 @@ static void render() {
   }
   if (vec) {                                                  // the close-up map, drawn before anything that goes on top of it
     std::vector<vt::Box> keep = {{W - x0 - ICON_COL_W, 0, W - x0, 178}, {0, H - 12, W - x0, H}, {(W - x0) / 2 - 7, H / 2 - 7, (W - x0) / 2 + 8, H / 2 + 8}};
-    if (notice && millis() < noticeUntil) keep.push_back({0, H - 51, W - x0, H});  // the banner: no map names under it
+    if (notice && millis() < noticeUntil) keep.push_back({0, H - (SCREEN_NARROW ? 71 : 51), W - x0, H});  // the banner: no map names under it
     if (turned) keep.push_back({0, 12, 32, 52});                                     // the north arrow
     if (hasMe) { int sx = mx - x0, lw = 6 * (int)strlen(S.call) + 4; keep.push_back({sx - 16, my - 16, sx + 17, my + 17}); keep.push_back({sx + 16, my - 7, sx + 20 + lw, my + 7}); }
     if (stView != 2) for (auto &st : stations) {              // stations' icons and call signs: no map name under them either
@@ -995,10 +1038,10 @@ static void render() {
   D.setTextColor(TFT_WHITE, TFT_BLACK);
   D.printf(" %.4f %.4f ", clat, clon);
   if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); D.printf("TX %02d:%02d ", bt.hour, bt.min); }
-  drawClockBat(D, W - 3, H - 10, TFT_BLACK, true, true);
+  drawClockBat(D, W - 3, H - 10, TFT_BLACK, !(SCREEN_NARROW && x0 > 0), true);   // narrow, beside the list: no room for the date
   drawBatIcon(D, W);
   if (nothingHere && !mainMenu.on && !helpOn) {
-    const char *a = "NO MAP HERE AT THIS ZOOM", *b = "Turn the knob to zoom out";
+    const char *a = SCREEN_NARROW ? "NO MAP HERE" : "NO MAP HERE AT THIS ZOOM", *b = SCREEN_NARROW ? "O: zoom out" : "Turn the knob to zoom out";
     int cx = x0 + (W - x0) / 2, wid = W - x0 < 310 ? W - x0 : 310;
     D.fillRect(cx - wid / 2, 138, wid, 52, TFT_BLACK); D.drawRect(cx - wid / 2, 138, wid, 52, TFT_YELLOW);
     D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(cx - 6 * (int)strlen(a), 146); D.print(a);
@@ -2088,8 +2131,8 @@ static void radioChanged(int sel) { saveRadioSettings(); radioChannelApply(); ch
 static void showFreqWindow() {
   freqAdj = true; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Frequency");
   snprintf(mainMenu.info1, sizeof mainMenu.info1, "%.4f MHz", freqTry);
-  snprintf(mainMenu.info2, sizeof mainMenu.info2, "Turn the knob: %g kHz a step.   Space: other step.", FREQ_STEPS_KHZ[freqStepIdx]);
-  strcpy(mainMenu.info3, "Press the knob or Enter to keep it.  Back cancels."); dirty = true;
+  snprintf(mainMenu.info2, sizeof mainMenu.info2, SCREEN_NARROW ? "Roll: %g kHz a step.  Space: other step." : "Turn the knob: %g kHz a step.   Space: other step.", FREQ_STEPS_KHZ[freqStepIdx]);
+  strcpy(mainMenu.info3, SCREEN_NARROW ? "Press or Enter: keep.  Back: cancel." : "Press the knob or Enter to keep it.  Back cancels."); dirty = true;
 }
 static void openFreqWindow() { freqTry = S.freqMHz; showFreqWindow(); }
 static void saveFlag(const char *key, bool v) { Preferences p; p.begin("pgr-aprs", false); p.putString(key, v ? "1" : "0"); p.end(); }   // one only: S may hold values a test build forced
@@ -2112,8 +2155,12 @@ static void showStationEdit() {
   int i = stEdit == ST_SYMBOL ? stationSymbolIndex(stText.buf) : -1, w = stEdit == ST_PATH ? stationPathIndex(stText.buf) : -1;
   const char *name = i >= 0 ? STATION_SYMBOLS[i].name : w >= 0 ? STATION_PATHS[w].name : "";
   snprintf(mainMenu.info1, sizeof mainMenu.info1, "%s%s_%s%s", stText.len > 48 ? "..." : "", from, *name ? "   " : "", name);
+  #ifdef BOARD_TDECK
+  strcpy(mainMenu.info2, stEdit == ST_SYMBOL ? "Roll for common symbols, or type two." : stEdit == ST_PATH ? "Roll for usual paths, or type one." : "Type on the keyboard.");
+#else
   strcpy(mainMenu.info2, stEdit == ST_SYMBOL ? "Turn the knob for common symbols, or type two." : stEdit == ST_PATH ? "Turn the knob for usual paths, or type one." : "Type; Alt for digits; tap Shift for a capital.");
-  strncpy(mainMenu.info3, stError[0] ? stError : "Press the knob or Enter: keep.  Hold it: cancel.", sizeof mainMenu.info3 - 1); mainMenu.info3[sizeof mainMenu.info3 - 1] = 0; dirty = true;
+#endif
+  strncpy(mainMenu.info3, stError[0] ? stError : SCREEN_NARROW ? "Press or Enter: keep.  Hold: cancel." : "Press the knob or Enter: keep.  Hold it: cancel.", sizeof mainMenu.info3 - 1); mainMenu.info3[sizeof mainMenu.info3 - 1] = 0; dirty = true;
 }
 static void openStationEdit(int f) {
   stEdit = f; stError[0] = 0; stText.clear(); stText.callMode = f == ST_CALL; stText.maxLen = stationMaxLen(f); stText.set(stationText(S, f).c_str()); showStationEdit();

@@ -211,19 +211,19 @@ struct MsgUi {
 
   // ---------------------------------------------------------------- drawing
   void header(lgfx::LovyanGFX &D, const char *title, int unread) {
-    D.fillRect(0, 0, 480, 16, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN, C_BAR); D.setCursor(4, 4); D.print(title);
-    D.setTextColor(M.callOk() ? C_GRAY : TFT_ORANGE, C_BAR); D.setCursor(300, 4);
-    if (M.callOk()) D.printf("as %s", M.myCall()); else D.print("set your call sign: Enter on the map");
-    if (unread > 0) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(220, 4); D.printf("%d unread", unread); }
-    drawClockBat(D, 372, 4, C_BAR, false); drawBatIcon(D, 480);
+    D.fillRect(0, 0, SCREEN_W, 16, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN, C_BAR); D.setCursor(4, 4); D.print(title);
+    D.setTextColor(M.callOk() ? C_GRAY : TFT_ORANGE, C_BAR); D.setCursor(SCREEN_NARROW ? 142 : 300, 4);
+    if (M.callOk()) D.printf("as %s", M.myCall()); else D.print(SCREEN_NARROW ? "no call sign" : "set your call sign: Enter on the map");
+    if (unread > 0) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(SCREEN_NARROW ? 76 : 220, 4); D.printf("%d unread", unread); }
+    drawClockBat(D, SCREEN_NARROW ? 236 : 372, 4, C_BAR, false); drawBatIcon(D, SCREEN_W);
   }
   void footer(lgfx::LovyanGFX &D, const char *hint) {
-    D.fillRect(0, 210, 480, 12, C_BAR); D.setTextSize(1);
-    if (M.canUndo(millis())) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(4, 212); D.printf("Deleted. Hold the knob for Undo (%us)", (unsigned)((M.trashSecondsLeft(millis())))); return; }
-    D.setTextColor(C_GRAY, C_BAR); D.setCursor(4, 212); D.print(hint);
+    D.fillRect(0, SCREEN_H - 12, SCREEN_W, 12, C_BAR); D.setTextSize(1);
+    if (M.canUndo(millis())) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(4, SCREEN_H - 10); D.printf(SCREEN_NARROW ? "Deleted. Hold trackball: Undo (%us)" : "Deleted. Hold the knob for Undo (%us)", (unsigned)((M.trashSecondsLeft(millis())))); return; }
+    D.setTextColor(C_GRAY, C_BAR); D.setCursor(4, SCREEN_H - 10); D.print(hint);
   }
   void drawConvs(lgfx::LovyanGFX &D) {
-    auto cv = M.conversations(); const int rowH = 30, top = 18, rows = (210 - top) / rowH;
+    auto cv = M.conversations(); const int rowH = 30, top = 18, rows = (SCREEN_H - 12 - top) / rowH;
     header(D, "Messages", M.unreadTotal());
     convSel = constrain(convSel, 0, std::max(0, (int)cv.size() - 1));
     if (cv.empty()) { D.setTextSize(2); D.setTextColor(C_GRAY, C_BG); D.setCursor(20, 80); D.print("No messages yet."); D.setCursor(20, 104); D.print("Press N to write one."); }
@@ -231,34 +231,34 @@ struct MsgUi {
     for (int r = 0; r < rows && first + r < (int)cv.size(); r++) {
       const msg::Conv &c = cv[first + r]; const msg::Msg &last = M.m[c.lastIdx]; bool sel = first + r == convSel;
       int y = top + r * rowH; uint16_t bg = sel ? C_SEL : C_BG;
-      D.fillRect(0, y, 480, rowH, bg);
+      D.fillRect(0, y, SCREEN_W, rowH, bg);
       drawPeerIcon(D, 16, y + 15, c.peer.c_str());
       D.setTextSize(2); D.setTextColor(c.unread ? TFT_YELLOW : TFT_CYAN, bg); D.setCursor(36, y + 1); D.print(c.peer.c_str());
       D.setTextSize(1);
       if (c.unread) { D.fillCircle(176, y + 9, 8, TFT_YELLOW); D.setTextColor(TFT_BLACK, TFT_YELLOW); D.setCursor(c.unread > 9 ? 170 : 173, y + 6); D.print(c.unread); }
-      std::string age = ageText(last.epoch); D.setTextColor(C_GRAY, bg); D.setCursor(480 - 6 * (int)age.size() - 6, y + 4); D.print(age.c_str());
-      std::string pv = (last.out ? "> " : "") + std::string(last.text); if (pv.size() > 72) pv = pv.substr(0, 71) + "~";
+      std::string age = ageText(last.epoch); D.setTextColor(C_GRAY, bg); D.setCursor(SCREEN_W - 6 * (int)age.size() - 6, y + 4); D.print(age.c_str());
+      std::string pv = (last.out ? "> " : "") + std::string(last.text); if (pv.size() > (SCREEN_W - 48) / 6) pv = pv.substr(0, (SCREEN_W - 48) / 6 - 1) + "~";
       D.setTextColor(last.out ? stateColor(last.state) : TFT_WHITE, bg); D.setCursor(36, y + 19); D.print(pv.c_str());
     }
-    footer(D, "turn: select  press: open  hold: menu   N: new  M: map");
+    footer(D, SCREEN_NARROW ? "roll: select  press: open  hold: menu  N: new  M" : "turn: select  press: open  hold: menu   N: new  M: map");
   }
   void drawThread(lgfx::LovyanGFX &D) {
     auto th = M.thread(peer); uint32_t now = millis();
     thrSel = constrain(thrSel, 0, std::max(0, (int)th.size() - 1));
     if ((int)th.size() > thrCount && thrSel == thrCount - 1) thrSel = (int)th.size() - 1;     // follow new messages when at the bottom
     thrCount = (int)th.size();
-    D.fillRect(0, 0, 480, 24, C_BAR); drawPeerIcon(D, 16, 12, peer.c_str());
+    D.fillRect(0, 0, SCREEN_W, 24, C_BAR); drawPeerIcon(D, 16, 12, peer.c_str());
     D.setTextSize(2); D.setTextColor(TFT_CYAN, C_BAR); D.setCursor(34, 4); D.print(peer.c_str());
     D.setTextSize(1);
     if (const Station *st = stationFor(peer.c_str())) if (gps.fix.valid) {
       double b = geoBearing(gps.fix.lat, gps.fix.lon, st->lat, st->lon); char ds[10]; geoFmtDist(ds, sizeof ds, geoDistKm(gps.fix.lat, gps.fix.lon, st->lat, st->lon));
-      D.setTextColor(C_GRAY, C_BAR); D.setCursor(300, 9); D.printf("%s  %.0f %s", ds, b, geoCompass(b));
+      D.setTextColor(C_GRAY, C_BAR); D.setCursor(SCREEN_NARROW ? 200 : 300, 9); D.printf("%s  %.0f %s", ds, b, geoCompass(b));
     }
     // build the lines: each message = its text lines (big) + one status line (small)
     struct Ln { std::string t; uint16_t col; bool right; int msgPos; bool meta; int h; };
     std::vector<Ln> ln; std::vector<int> firstLine(th.size()), lastLine(th.size());
     for (size_t i = 0; i < th.size(); i++) {
-      const msg::Msg &x = M.m[th[i]]; std::vector<std::string> w; wrapInto(w, x.text, 36);
+      const msg::Msg &x = M.m[th[i]]; std::vector<std::string> w; wrapInto(w, x.text, SCREEN_NARROW ? 25 : 36);
       firstLine[i] = (int)ln.size();
       for (auto &s : w) ln.push_back({s, x.out ? (uint16_t)TFT_GREEN : (uint16_t)TFT_WHITE, x.out, (int)i, false, 18});
       std::string meta;
@@ -267,7 +267,7 @@ struct MsgUi {
       ln.push_back({meta, x.out ? stateColor(x.state) : (uint16_t)0xC618, x.out, (int)i, true, 13});
       lastLine[i] = (int)ln.size() - 1;
     }
-    const int top = 28, visH = 208 - top;
+    const int top = 28, visH = SCREEN_H - 14 - top;
     auto fits = [&](int from, int to) { int h = 0; for (int k = from; k <= to; k++) h += ln[k].h; return h <= visH; };
     if (!th.empty()) {
       if (firstLine[thrSel] < thrTop) thrTop = firstLine[thrSel];
@@ -275,17 +275,17 @@ struct MsgUi {
     }
     thrTop = std::max(0, std::min(thrTop, std::max(0, (int)ln.size() - 1)));
     int y = top;
-    for (int k = thrTop; k < (int)ln.size() && y + ln[k].h <= 208; k++) {
+    for (int k = thrTop; k < (int)ln.size() && y + ln[k].h <= SCREEN_H - 14; k++) {
       const Ln &l = ln[k]; bool sel = l.msgPos == thrSel;
-      if (sel) D.fillRect(0, y, 480, l.h, C_SEL);
+      if (sel) D.fillRect(0, y, SCREEN_W, l.h, C_SEL);
       uint16_t bg = sel ? C_SEL : C_BG; D.setTextColor(l.col, bg); D.setTextSize(l.meta ? 1 : 2);
-      int cw = l.meta ? 6 : 12, x = l.right ? 480 - cw * (int)l.t.size() - 8 : 8;
+      int cw = l.meta ? 6 : 12, x = l.right ? SCREEN_W - cw * (int)l.t.size() - 8 : 8;
       if (l.meta) { D.setCursor(x, y + 3); D.print(l.t.c_str()); } else drawRich(D, x, y, l.t, 2, l.col, bg);
       y += l.h;
     }
     D.setTextSize(1);
     if (th.empty()) { D.setTextColor(C_GRAY, C_BG); D.setCursor(20, 90); D.print("No messages with this station."); }
-    footer(D, "turn: select  press: reply  hold: menu  Backspace: list  M: map");
+    footer(D, SCREEN_NARROW ? "roll: select  press: reply  hold: menu  M: map" : "turn: select  press: reply  hold: menu  Backspace: list  M: map");
   }
   // a queued message that has an earlier open message to the same station ahead of it
   bool heldBehind(const std::vector<size_t> &th, size_t pos) const {
@@ -301,6 +301,21 @@ struct MsgUi {
     D.setTextSize(3); D.setTextColor(TFT_CYAN, toBg); D.setCursor(42, 26); D.print(to.buf);
     if (focus == 0 && (millis() / 500) % 2) D.print("_");
     drawPeerIcon(D, 270, 37, to.buf);
+#if SCREEN_NARROW
+    // message text, big: 16 letters a line, five lines
+    uint16_t bBg = focus == 1 ? C_SEL : C_BAR;
+    D.fillRect(6, 60, SCREEN_W - 12, 130, bBg);
+    std::vector<std::string> w; std::string t = body.buf; if (focus == 1 && (millis() / 500) % 2) t += "_"; wrapInto(w, t, (SCREEN_W - 24) / 18);
+    D.setTextSize(3); D.setTextColor(TFT_WHITE, bBg);
+    for (size_t i = 0; i < w.size() && i < 5; i++) { D.setCursor(12, 64 + (int)i * 25); D.print(w[i].c_str()); }
+    std::string info = msg::messageInfo(to.len ? to.buf : "N0CALL", body.buf, "12345");
+    int frame = 3 + (int)msg::tnc2(S.call, TOCALL, S.path, info).size();
+    D.setTextSize(2); D.setTextColor(body.len > 60 ? TFT_ORANGE : C_GRAY, C_BG); D.setCursor(8, 195);
+    D.printf("%d/%d  %.1f s on air", body.len, msg::MAX_TEXT, loraAirtimeMs(radioSf, radioBw, frame) / 1000.0);
+    D.setTextSize(1); D.setCursor(8, 215); D.setTextColor(canned >= 0 ? TFT_YELLOW : C_GRAY, C_BG);
+    D.printf("Roll for quick replies: %.24s", canned >= 0 ? CANNED[canned] : "(none)");
+    footer(D, focus == 0 ? "type the call sign, Enter: next" : "Enter or press: send  hold: menu  Backspace: To");
+#else
     // message text, big
     uint16_t bBg = focus == 1 ? C_SEL : C_BAR;
     D.fillRect(6, 60, 468, 104, bBg);
@@ -317,9 +332,10 @@ struct MsgUi {
     D.printf("Turn the knob for quick replies: %s", canned >= 0 ? CANNED[canned] : "(none)");
     D.setCursor(8, 199); D.setTextColor(C_GRAY, C_BG); D.print("Alt = digits, symbols   Alt+Shift = ( ) < > [ ] # % & ^   Shift = capital");
     footer(D, focus == 0 ? "type the call sign, Enter: next" : "Enter or press: send   hold: menu   Backspace: edit To");
+#endif
   }
   void drawMenu(lgfx::LovyanGFX &D) {
-    int h = 22 + menuN * 18, y = (222 - h) / 2, x = 120, w = 240;
+    int h = 22 + menuN * 18, y = (SCREEN_H - h) / 2, w = 240, x = (SCREEN_W - w) / 2;
     D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, C_BG);
     D.setTextSize(1); D.setTextColor(TFT_CYAN, C_BG); D.setCursor(x + 8, y + 6); D.print(menuTitle);
     for (int i = 0; i < menuN; i++) {

@@ -3,6 +3,11 @@
 // which runs on this hardware. Display pins: LilyGoLib variants/lilygo_tdeck/pins_arduino.h.
 #pragma once
 
+// The screen, in the application's landscape orientation
+#define SCREEN_W 320
+#define SCREEN_H 240
+#define SCREEN_NARROW 1    // too narrow for the pager's side-by-side layouts
+
 #define PIN_POWERON 10     // must be HIGH before the screen, keyboard, SD card and radio are used
 
 #define PIN_SDA 18
