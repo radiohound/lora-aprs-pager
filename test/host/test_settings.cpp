@@ -41,8 +41,8 @@ int main() {
     bool ok = settingsParse([&](const char *k, std::string &v) { auto i = old.find(k); if (i != old.end()) { v = i->second; return true; } return settingsLaterDefault(k, v); }, t, e);
     expect(ok && std::string(t.call) == "K6ATV-6" && t.gpsSleep && t.gpsMoveSec == 60 && t.gpsStillMin == 5 && t.offSec == 300 && t.dimSec == 60 && t.utcOffset == -8 && t.usDst && t.batIcon, "settings saved by an older version load with the defaults for the new ones");
     std::string dummy; expect(!settingsLaterDefault("call", dummy) && !settingsLaterDefault("bright", dummy), "no silent default for the original fields"); }
-  { PagerSettings d; expect(d.commentEvery == 1 && d.status[0] == 0 && d.statusMin == 60, "defaults: comment with every beacon, no status, 60 minutes");
-    std::string a, b, c; expect(settingsLaterDefault("comev", a) && a == "1" && settingsLaterDefault("status", b) && b == "" && settingsLaterDefault("stmin", c) && c == "60", "older saved settings read the same");
+  { PagerSettings d; expect(d.commentEvery == 10 && d.status[0] == 0 && d.statusMin == 60, "defaults: comment with every tenth beacon, no status, 60 minutes");
+    std::string a, b, c; expect(settingsLaterDefault("comev", a) && a == "10" && settingsLaterDefault("status", b) && b == "" && settingsLaterDefault("stmin", c) && c == "60", "older saved settings read the same");
     M m = good(); m["comev"] = "5"; m["status"] = "  on the hill, \"QRV\"  "; m["stmin"] = "30"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.commentEvery == 5 && std::string(u.status) == "on the hill, \"QRV\"" && u.statusMin == 30, "comment turn and status parsed, text trimmed");
     std::string j = settingsToJson(u); expect(j.find("\"comev\":5,\"status\":\"on the hill, \\\"QRV\\\"\",\"stmin\":30,\"smart\":0,\"bfmt\":0,\"balt\":0,\"sf\":12,\"bw\":125,\"freq\":433.7750,\"hgyro\":0,\"ppos\":0}") != std::string::npos, "JSON carries them, quotes escaped");
     m["status"] = std::string(62, 'x'); expect(parse(m, u, e), "62 characters of status"); m["status"] = std::string(63, 'x'); expect(!parse(m, u, e), "63 refused");

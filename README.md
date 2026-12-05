@@ -35,6 +35,12 @@ placed over a demo map.*
 Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
 notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.5 (2026-12-04): better defaults, and install from your browser
+
+- 2026-12-04 **[Web installer](https://radiohound.github.io/lora-aprs-pager/install/)**: install or update from Chrome or Edge; terrain instructions
+- 2026-12-04 **On by default** now: gyro-steadied heading, predicted position, smart beaconing, compressed beacons with course and speed, altitude, and
+  the comment with every 10th beacon (saved choices are kept)
+
 ### v0.1.0-alpha.4 (2026-12-04): the pager talks, and can be set up without a phone
 
 - 2026-12-04 **Messages read aloud** (PicoTTS), in the background while the pager goes on working; spoken reasons when it cannot do something
@@ -107,7 +113,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
   the symbol also chosen by name with the knob, the path from the usual ones), **Beacons** and **Beacon contents**, **Radio**, **Map**, **Screen and sound**, and **GPS, power
   and clock**. A press moves a setting to its next usual value; an unusual value can still be set from the phone page. The rules are the phone
   page's. **Checked by tests on a computer and partly used on a pager** (path, sound, volume); not every setting has been walked through.
-- **Predicted position (new; on by default from the release after v0.1.0-alpha.4).** A GPS fix is always a moment old, so while moving, your marker can be drawn ahead of the last fix
+- **Predicted position (new; on by default from release v0.1.0-alpha.5).** A GPS fix is always a moment old, so while moving, your marker can be drawn ahead of the last fix
   by the time since it arrived plus a quarter second, **never more than 1.25 s of travel**. Only the picture changes: beacons and distances use the
   real fix. Needs about 8 km/h. Tested on a computer and switched on for a day with a drive;
   **how much it helps has not been judged by itself.**
@@ -181,7 +187,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
 
   <a href="https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4"><img src="docs/video/heading-up-drive.jpg" width="300" alt="Video: the heading-up map while driving"></a>
 
-- **Compressed beacons with course and speed, and altitude (new; on by default from the release after v0.1.0-alpha.4, off in it; sent over days of testing).** On
+- **Compressed beacons with course and speed, and altitude (new; on by default from release v0.1.0-alpha.5, off in it; sent over days of testing).** On
   the phone setup page, **Position format**: **Plain text** (what it has always sent) or **Compressed, with course and speed**. The compressed form of the
   position is 13 characters instead of 19 (a typical beacon is 53 bytes instead of 59), and other stations and aprs.fi can see **which way you are
   going and how fast**. The course and speed are sent while a recent reading says the pager moves at 3 km/h or more; otherwise only the position.
@@ -190,7 +196,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
   (aprslib). **On the air:** one pager, about 17 minutes in all, including one short drive in town (speeds of about 9 to 45 km/h): all 8 compressed
   beacons were received through two iGates, the course and speed decoded to the turns the pager had logged, parked beacons carried no course or speed,
   and aprs.fi showed the symbol and altitude correctly. Not yet tried: highway speeds, other receiving software, the pager with the screen off.
-- **Gyro-steadied heading (new; on by default from the release after v0.1.0-alpha.4, off in it; tried on drives).** On the phone setup page, **Steady the
+- **Gyro-steadied heading (new; on by default from release v0.1.0-alpha.5, off in it; tried on drives).** On the phone setup page, **Steady the
   heading with the gyro** (needs heading-up). The gyro carries the direction of the map and the arrow between the GPS readings, and each GPS course corrects it
   gently, so the map turns smoothly through a corner instead of in the GPS's steps of a second, and the arrow is **not pulled off while the pager transmits**:
   during a transmission and 3 seconds after it the GPS course is not used at all. The gyro moves the direction only while moving (not at a red light), a GPS course
@@ -200,7 +206,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
   the error inside the transmissions fell from a median of 59 degrees to 0.7, and jumps of 20 degrees or more between redraws from 23 to 3 (of 1,661). **Driven** (setting on): the author found the direction steadier and the map rotation smooth. In the record of one hour of a later day, with 499
   readings at 15 km/h or more, the shown direction was typically within 1 degree of a good GPS course, and at worst 15 degrees from it while transmitting. The USB command `Y` prints that record. The gyro runs
   only with the screen on, as before.
-- **Smart beaconing (new; on by default from the release after v0.1.0-alpha.4, off in it; turns tried on drives, speed timing less so).** Switch it on on the phone setup
+- **Smart beaconing (new; on by default from release v0.1.0-alpha.5, off in it; turns tried on drives, speed timing less so).** Switch it on on the phone setup
   page. The **While moving** time (60 s by default) is then used at 90 km/h (56 mph) and faster; slower, it is longer in proportion, up to 3
   times (with 60 s: 90 s at 60 km/h, 120 s at 45 km/h, 180 s at 30 km/h or less, walking included). As before, a timed beacon while moving also
   needs the **Moved** distance, and standing still the long interval is used. **Turns:** an extra beacon just after the GPS direction has changed
@@ -224,7 +230,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
   channel and are not adjusted for the slowest ones. **On the air so far:** SF7 both ways with a Pi; an SF5 beacon heard by an all-SF Pi; a beacon on
   433.575 MHz heard, repeated and passed on by a Pi. Not yet tried: SF6, the other bandwidths, receiving at SF5, messages at the other speeds.
 - **Comment and status (new; tried briefly on the air with one pager; in release v0.1.0-alpha.4 and later).** On the phone setup page: **send the comment every N
-  beacons** (the first beacon has it, then every Nth; 1, the default, is every beacon), which makes the others shorter; and an optional **status
+  beacons** (the first beacon has it, then every Nth; the default is 10 from release v0.1.0-alpha.5, before that 1, every beacon), which makes the others shorter; and an optional **status
   text** (up to 62 characters), sent as an APRS status report. A status report is a packet of its own, so each is **one more transmission**. It
   goes 20 seconds after a beacon, the first once the pager has been on for 10 minutes, then after the first beacon once your chosen time has passed
   (60 minutes by default, 10 at least). No beacons, no status. Seen so far: the comment left off beacons as set, and a first status received 22 seconds after its beacon; **a repeat status has not been
@@ -445,9 +451,9 @@ press RST alone to start the new firmware.
 **Flashing a release file instead of building** (see the Releases page). Put the pager in download mode first, then, with `esptool` installed:
 
     # first install (or to start clean): the complete image. This ERASES the saved settings (call sign and so on)
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.4-tlora-pager-sx1262.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.5-tlora-pager-sx1262.bin
     # update an already installed pager and keep its settings: only the application
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.4-tlora-pager-sx1262-app-only.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.5-tlora-pager-sx1262-app-only.bin
 
 First start: press Enter, join the pager's hotspot from your phone (scan the QR code), open `http://192.168.4.1` and save your call sign.
 Until then the pager listens and shows the map but will not transmit.
