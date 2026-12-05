@@ -755,7 +755,13 @@ static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 11) { strncpy(mai
 static void drawMainMenu(lgfx::LovyanGFX &D) {
   bool info = mainMenu.info1[0] != 0; int top = info ? (mainMenu.info3[0] ? 58 : 48) : 22;
   int rowH = mainMenu.n > 10 ? 14 : mainMenu.n > 9 ? 16 : 17;   // eleven rows under the battery lines just fit the 222 px
-  int h = top + 4 + mainMenu.n * rowH, w = info ? (SCREEN_NARROW ? SCREEN_W - 8 : 340) : 260, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+#if SCREEN_NARROW
+  int wide = 260;                                              // wider only when a line of text above the choices needs it
+  for (const char *line : {mainMenu.info1, mainMenu.info2, mainMenu.info3}) wide = std::max(wide, 6 * (int)strlen(line) + 16);
+  int h = top + 4 + mainMenu.n * rowH, w = std::min(wide, SCREEN_W - 8), x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+#else
+  int h = top + 4 + mainMenu.n * rowH, w = info ? 340 : 260, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+#endif
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014);                          // the heading sits on a dark blue band, with a line under it before the choices
   D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
