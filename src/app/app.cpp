@@ -1964,14 +1964,6 @@ static void refuse(int why) {
 }
 static void chirp() { std::vector<int16_t> s; if (makeMsgSound(MSND_ROBOT, SPK_PEAK, s)) spkPlaySamples(xp, s.data(), s.size()); }   // no voice: at least a sound
 static void speechStop() { speechFinish(xp, true); }
-// After a long run on battery the serial port has twice answered nothing when the cable was plugged back in (it received, but sent
-// nothing) until it was plugged in again. So when USB power returns, the pager starts its serial port afresh.
-static bool usbPresent();
-static void usbSerialTick() {
-  static uint32_t at = 0, due = 0; static int was = -1;
-  if (millis() - at >= 2000) { at = millis(); int now = usbPresent() ? 1 : 0; if (was == 0 && now) due = millis() + 1500; was = now; }
-  if (due && (int32_t)(millis() - due) >= 0) { due = 0; Serial.end(); delay(20); Serial.begin(115200); delay(10); Serial.println("USB serial started afresh after the cable was plugged in"); }
-}
 static void msgSoundTick() {
   if (!msgSoundDue) return;
   if (speechOn && msgSoundDue == MSND_READ) return;                    // the next message waits its turn
@@ -2579,7 +2571,6 @@ void loop() {
   }
 
   if (!speechPoll(xp)) chirp();
-  usbSerialTick();
   msgSoundTick();
   if (setupMode) {   // while the phone setup screen is open, only the battery watch runs besides it (and receiving): nothing is sent
     gyroTick(false); setupTick();

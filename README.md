@@ -577,7 +577,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; speech does not yet announce stations (with road names: tried only as samples on a computer); the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-there is no easy map downloader yet, and no terrain for the public base map.
+the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); there is no easy map downloader yet, and no terrain for the public base map.
 
 
 ## Releases
