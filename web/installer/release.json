@@ -1,14 +1,14 @@
 {
-  "tag": "v0.1.0-alpha.6",
+  "tag": "v0.1.0-alpha.7",
   "date": "2026-12-04",
   "files": {
     "full": {
-      "name": "lora-aprs-pager-v0.1.0-alpha.6-tlora-pager-sx1262.bin",
-      "sha256": "c1d4db1f291248d44c67c8607530b58b2a70bb9984ca8f4f6186c581b99127dc"
+      "name": "lora-aprs-pager-v0.1.0-alpha.7-tlora-pager-sx1262.bin",
+      "sha256": "ccb69e0d1c045fe3c917a2acf11ae55966acf741af4934e761e3828a762e9be8"
     },
     "app": {
-      "name": "lora-aprs-pager-v0.1.0-alpha.6-tlora-pager-sx1262-app-only.bin",
-      "sha256": "cef7ea0a0dd8560e12fece08e0e8dc2ababf5202e4f2880221806dce1a665064"
+      "name": "lora-aprs-pager-v0.1.0-alpha.7-tlora-pager-sx1262-app-only.bin",
+      "sha256": "43bc0aa849358ad9fbb6340c909b97618f219898b5161d2870effe0fbecdd9f4"
     }
   }
 }
