@@ -6,7 +6,8 @@ APRS messages with acknowledgements, all on the pager's own screen, rotary knob 
 the top (heading-up), a GPS screen shows the satellites in the sky and their signals, and it can **read messages aloud**. Settings are changed
 on the pager itself or from a phone.
 
-> **[Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it: [Build and flash](#build-and-flash))
+> **[Install it from your browser](https://radiohound.github.io/lora-aprs-pager/install/)** (Chrome or Edge on a computer)
+> **· [Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it by hand: [Build and flash](#build-and-flash))
 > **· [What is new in each version](#timeline-versions)**
 > **· [Make your map in the browser](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
 > **· [Watch it driving](https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4)** (43 seconds)
@@ -416,6 +417,9 @@ Things worth knowing (all found on the real hardware):
 
 ## Build and flash
 
+**The easy way:** the **[web installer](https://radiohound.github.io/lora-aprs-pager/install/)** puts the latest release on a pager from Chrome
+or Edge, and keeps the saved settings when updating. The rest of this section is for building it yourself or flashing by hand.
+
 You need [PlatformIO](https://platformio.org/install) (the CLI or the VS Code extension), a LilyGO [T-LoRa Pager](https://lilygo.cc/) (433 MHz, SX1262) and a USB-C cable.
 Defaults you may want to change: the clock shows **US Pacific time** (set your own offset on the phone setup page) and the map starts centred on the San Francisco Bay Area until it has a GPS fix.
 
@@ -506,6 +510,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
 | `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `shard_map.py` (splits large maps), `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp`; `analyze_powertest.py`, `analyze_leaktest.py`, `analyze_gyropower.py` (power recordings), `make_sound_samples.cpp`; `src/main.cpp` is the `pager` bring-up test |
+| `web/installer/`, `tools/make_site.py` | the web installer (ESP Web Tools) and what puts the web site together; `web/installer/release.json` names the release it installs |
 | `web/mapmaker/` | the map page (published with GitHub Pages by `.github/workflows/pages.yml`); its test is `node test/web/test_mapcore.mjs`; Leaflet is included under its own licence |
 | `docs/map-files.md` | the map files on the SD card: layout, format, credits |
 | `docs/messaging.md` | the messaging design and the reasoning behind it |

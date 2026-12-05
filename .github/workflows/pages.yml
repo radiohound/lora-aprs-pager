@@ -1,10 +1,11 @@
-# Publishes the map maker page (web/mapmaker/) with GitHub Pages, after its tests pass.
+# Publishes the web pages with GitHub Pages, after their tests pass: the map maker (web/mapmaker/) and the web installer (web/installer/,
+# with the firmware of the release named in web/installer/release.json), put together by tools/make_site.py.
 # Needed once in the repository's settings: Pages -> Source -> GitHub Actions.
 name: map maker page
 on:
   push:
     branches: [main]
-    paths: ['web/mapmaker/**', 'test/web/**', 'docs/video/**', '.github/workflows/pages.yml']
+    paths: ['web/**', 'test/web/**', 'docs/video/**', 'docs/screenshots/**', 'tools/make_site.py', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +21,7 @@ jobs:
         with:
           node-version: 24
       - run: node test/web/test_mapcore.mjs
+      - run: python3 test/web/test_site.py
   publish:
     needs: test
     if: github.ref == 'refs/heads/main'
@@ -33,10 +35,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/configure-pages@v6
-      # the video goes on the web site too: a browser plays it there, where GitHub's own file page only offers to show the raw file
-      - run: mkdir -p web/mapmaker/video && cp docs/video/heading-up-drive.mp4 web/mapmaker/video/
+      # also puts the video on the web site (a browser plays it there) and fetches and checks the installer's firmware
+      - run: python3 tools/make_site.py _site
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: web/mapmaker
+          path: _site
       - id: deploy
         uses: actions/deploy-pages@v5

@@ -1,0 +1,8 @@
+{
+  "tag": "v0.1.0-alpha.4",
+  "date": "2026-12-04",
+  "files": {
+    "full": { "name": "lora-aprs-pager-v0.1.0-alpha.4-tlora-pager-sx1262.bin", "sha256": "6b3310f15681791b822874ca54eaa8195f219e4fadcce81e7479de08a99c421d" },
+    "app": { "name": "lora-aprs-pager-v0.1.0-alpha.4-tlora-pager-sx1262-app-only.bin", "sha256": "3172373c994a95ae0b0b36c8d7281a66b07377c0d5cbedb161bae73c836dd0ce" }
+  }
+}
