@@ -62,20 +62,10 @@ sleep.
 
 ## The keyboard firmware
 
-The keys are read by a **second processor**, an ESP32-C3. LilyGO's example firmware for it scans the keys without ever sleeping. Ours
-(`src/tdeck_keyboard`, based on theirs) sleeps until a key is pressed.
-
-* **First install: wires, once.** The keyboard has a six-hole header beside the reset button: **TX, RX, BOOT, RST, GND, VCC**. You need a
-  **3.3 V USB-serial adapter**: adapter RXD to TX, TXD to RX, GND to ground; leave both power holes alone. Hold **BOOT to ground while
-  switching the T-Deck on** and the chip waits for a new program. The holes are bare: a soldered header is much easier than wires held in place.
-* **Save the original first**, so you can always go back:
-  `esptool.py --chip esp32c3 --port <adapter> --before no_reset --after no_reset read_flash 0 0x400000 keyboard-backup.bin`
-* **Build and write:** `pio run -e tdeck_keyboard`, then `esptool.py ... write_flash 0x0 bootloader.bin 0x8000 partitions.bin 0xe000
-  boot_app0.bin 0x10000 firmware.bin` (from `.pio/build/tdeck_keyboard/`; `boot_app0.bin` comes with the Arduino core).
-* **Later updates need no wires:** `python tools/kb_update.py <T-Deck's USB port>` sends the new keyboard firmware through the T-Deck.
-
-It is **new**: installed on one T-Deck and updated that way once; keys worked afterwards. It has not had long daily use. The main firmware works
-with either keyboard firmware.
+The keys are read by a **second processor**, an ESP32-C3. LilyGO's example firmware for it scans the keys without ever sleeping; ours
+(`src/tdeck_keyboard`, based on theirs) sleeps until a key is pressed, and saved **13 mA**. The first install needs a few wires, once; later
+updates go over the T-Deck's own USB. It is optional, and new. Everything about it, from the wiring to the code, is on
+**[the keyboard page](tdeck-keyboard.md)**.
 
 ## What did not help
 

@@ -582,7 +582,8 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 | `docs/disassembly.md`, `docs/disassembly/`, `docs/video/` | taking the pager apart, with photos; the video of the heading-up map |
 | `docs/benchmarks.md` | tile and vector measurements |
 | `docs/low-power.md` | where the power goes on this board, what was measured, how to save energy |
-| `docs/tdeck-low-power.md` | the same for the T-Deck, and its keyboard firmware |
+| `docs/tdeck-low-power.md` | the same for the T-Deck |
+| `docs/tdeck-keyboard.md` | the T-Deck's keyboard processor: our low-power firmware, how to install and update it |
 | `docs/power-tests.md` | what each power test ran and switched, and the long battery runs |
 
 ## Not done yet
