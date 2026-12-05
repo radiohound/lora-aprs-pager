@@ -23,7 +23,7 @@ on the device itself or from a phone.
   </tr>
 </table>
 
-*Both are in demo mode at Henry Coe State Park: the stations are simulated. **The shaded terrain on the pager comes from the author's own files and
+*Both are in demo mode: the stations are simulated. **The shaded terrain on the pager comes from the author's own files and
 is not included or offered for download**; maps from the web map maker have no terrain (you can [make your own](docs/map-files.md#making-your-own-terrain)).*
 
 > **[Install it from your browser](https://radiohound.github.io/lora-aprs-pager/install/)**, either device (Chrome or Edge on a computer)
@@ -43,7 +43,7 @@ is not included or offered for download**; maps from the web map maker have no t
 **Reading this page:** the sections below describe the **T-LoRa Pager** unless they say otherwise. What differs on the T-Deck Plus is in
 [its own section](#lilygo-t-deck-plus-alpha).
 
-*Screenshots showing `DEMO MODE` or `N0DEMO` call signs use **demo data**: simulated stations (`N0DEMO-1` to `-8`) in South San Francisco and at Henry Coe State Park, produced by the
+*Screenshots showing `DEMO MODE` or `N0DEMO` call signs use **demo data**: simulated stations (`N0DEMO-1` to `-8`) produced by the
 firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
 were replaced with sample values (the summit of Mount Diablo); the rest of it is a real reading. In the map credits picture the credits window was
 placed over a demo map.*
