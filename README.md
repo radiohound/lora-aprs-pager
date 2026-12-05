@@ -21,7 +21,9 @@ on the pager itself or from a phone.
 
 ![The T-LoRa Pager showing a close-up map with shaded terrain, named trails and a station list](docs/screenshots/pager-photo.jpg)
 
-*A photo of the pager showing a close-up vector map with shaded terrain at Henry Coe State Park, in demo mode: the stations are simulated.*
+*A photo of the pager showing a close-up vector map with shaded terrain at Henry Coe State Park, in demo mode: the stations are simulated.
+**The shaded terrain comes from the author's own files and is not included or offered for download**; maps from the web map maker have no terrain
+(you can [make your own](docs/map-files.md#making-your-own-terrain)).*
 
 *Screenshots showing `DEMO MODE` or `N0DEMO` call signs use **demo data**: simulated stations (`N0DEMO-1` to `-8`) in South San Francisco and at Henry Coe State Park, produced by the
 firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
@@ -70,7 +72,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
 
 - **Map.** Offline maps from your SD card, two kinds. The easiest: the **[web map maker](https://radiohound.github.io/lora-aprs-pager/)**, where you
   draw your area (United States or Europe) and it puts a free **public vector map** (OpenStreetMap, by Protomaps) on the card, drawn at every zoom
-  (Chrome or Edge on a computer). Or **raster tiles** in the standard `<z>/<x>/<y>.png|jpg` layout (the same layout the T-Deck LoRa APRS firmware
+  (Chrome or Edge on a computer). It has **no shaded terrain** (that takes [files you make yourself](docs/map-files.md#making-your-own-terrain)). Or **raster tiles** in the standard `<z>/<x>/<y>.png|jpg` layout (the same layout the T-Deck LoRa APRS firmware
   uses, so one card works in both). Knob to pan and zoom, GPS position, centre on me. Decoded tiles are cached in PSRAM.
 - **Works without an SD card (new).** With no card, or no maps on it, the pager starts as usual and shows **positions only**: you, the heard
   stations in their places relative to you, and a **scale bar** (metres and kilometres). Zoom, pan, heading-up, the station list, messages and
@@ -510,6 +512,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 | `src/app/vecmap.h`, `src/credits.h` | the close-up map and terrain in the application; fitting the credits on the screen |
 | `src/symbols24.bin`, `src/emoji18.bin`, `src/web/` | icon data built by the scripts in `tools/` |
 | `tools/` | icon builders, `screenshot.py`, `mockup/` (screenshot in a picture of the device), `count_vec.py`, `shard_map.py` (splits large maps), `make_vector_card.py`, `vt_preview.py` with `vt_preview.cpp` (the public map on a computer); checks of the map code on a PC: `vt_dump.cpp` with `check_vtiles.py`, `vt_bench.cpp`, `vt_names.cpp`; `analyze_powertest.py`, `analyze_leaktest.py`, `analyze_gyropower.py` (power recordings), `make_sound_samples.cpp`; `src/main.cpp` is the `pager` bring-up test |
+| `tools/make_terrain.py` | shaded terrain from elevation files you download |
 | `web/installer/`, `tools/make_site.py` | the web installer (ESP Web Tools) and what puts the web site together; `web/installer/release.json` names the release it installs |
 | `web/mapmaker/` | the map page (published with GitHub Pages by `.github/workflows/pages.yml`); its test is `node test/web/test_mapcore.mjs`; Leaflet is included under its own licence |
 | `docs/map-files.md` | the map files on the SD card: layout, format, credits |
