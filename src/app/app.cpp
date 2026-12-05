@@ -70,6 +70,7 @@ static void rxApply();
 #include "menuopts.h"
 #ifdef BOARD_TDECK
 #include "../menu.h"
+#include "../pocketlock.h"
 #endif
 #include "textedit.h"
 #include "chargercfg.h"
@@ -621,7 +622,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][40]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static int stEdit = -1; static TextEdit stText; static char stError[56] = "";   // "My station": the field being typed (stationedit.h), -1 none
@@ -1249,6 +1250,9 @@ static int batNotice = 0;                                 // a battery warning (
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
 static int screenState = 0;                               // 0 full, 1 dim, 2 off
 static uint32_t lastActivity = 0;
+#ifdef BOARD_TDECK
+static PocketLock pocket;                                    // engaged whenever the screen goes off, or from the menu (pocketlock.h)
+#endif
 static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool asleepHave = false; static int asleepMin = 0, asleepMax = -32768, asleepUsbSkipped = 0;   // battery current sampled while the backlight was off
 // Power items, switched while the screen is off. The P serial command turns each off or on to measure what it saves.
 static bool setupMode = false;
@@ -1595,15 +1599,35 @@ static void screenTick() {
   if (!(S.slow40 && screenState == 2)) { usbIn = true; usbAt = 0; }
   else if (!usbAt || millis() - usbAt > 2000) { usbAt = millis() | 1; usbIn = usbPresent(); }
   cpuSet(millis() - lastActivity <= 5000 ? 240 : ((S.slow40 && screenState == 2 && !setupMode && !demoMode && !usbIn) ? 40 : 80));
+#ifdef BOARD_TDECK
+  if (pocket.on) {                                            // locked: lit only for a while after something lit it, whatever the screen settings say
+    int w = millis() - lastActivity >= POCKET_LIT_MS ? 2 : 0;
+    if (w != screenState) { screenState = w; powerApply(); tft.setBrightness(w == 2 ? 0 : S.brightness); }
+    return;
+  }
+#endif
   if (chase.keepScreen) { if (screenState) { screenState = 0; powerApply(); tft.setBrightness(S.brightness); dirty = true; } return; }   // never dims or switches off
   if (!S.dimSec && !S.offSec) { if (screenState) { screenState = 0; tft.setBrightness(S.brightness); } return; }
   uint32_t idle = (millis() - lastActivity) / 1000;
   int want = (S.offSec && idle >= (uint32_t)S.offSec) ? 2 : ((S.dimSec && idle >= (uint32_t)S.dimSec) ? 1 : 0);
   if (want == 2 && screenState != 2) { asleepSum = 0; asleepN = 0; asleepMin = 0; asleepMax = -32768; asleepUsbSkipped = 0; }
   if (want == 2) { static uint32_t sampledAt = 0; if (millis() - sampledAt > 2000) { sampledAt = millis(); int ma; if (boardBatteryMilliamps(ma)) { if (sampledAt - lastActivity > 6000) { if (usbPresent()) asleepUsbSkipped++; else { asleepSum += ma; asleepN++; if (ma < asleepMin) asleepMin = ma; if (ma > asleepMax) asleepMax = ma; } } } } }
+#ifdef BOARD_TDECK
+  if (want == 2 && !setupMode) pocket.engage();
+#endif
   if (want != screenState) { screenState = want; powerApply(); tft.setBrightness(want == 2 ? 0 : (want == 1 ? std::min(S.brightness, 20) : S.brightness)); }
 }
-static uint8_t keyFiltered() { uint8_t e = keys.poll(); if (e) plog('k', e); if (e && screenTouch()) return 0; return e; }
+#ifdef BOARD_TDECK
+static void lockSay(const char *m) { if (ui.active()) ui.say(m); else say(m); }       // on the message screens their own banner, which clears itself
+static void lockedHint() { if (screenState != 2) lockSay("Locked: Space unlocks"); }  // nothing is shown while the screen is off
+#endif
+static uint8_t keyFiltered() {
+  uint8_t e = keys.poll(); if (e) plog('k', e);
+#ifdef BOARD_TDECK
+  if (e) { bool unlocked; if (pocket.key(e, unlocked)) { if (unlocked) { if (!screenTouch()) lockSay("Unlocked"); }          /* from dark, the screen coming on says it */ else if (e & 0x80) lockedHint(); return 0; } }
+#endif
+  if (e && screenTouch()) return 0; return e;
+}
 // Put the radio on the channel the settings give (spreading factor, bandwidth, frequency, and the preamble that goes with the spreading factor),
 // then listen again. If the radio refuses, it is set up from scratch.
 static void radioChannelApply() {
@@ -2093,6 +2117,9 @@ static void openMainMenu() {
     } else { strcpy(mainMenu.info1, "Battery current: no reading from the gauge"); } }
 #endif
   mmAdd("Messages", MA_MESSAGES); mmAdd("Phone setup", MA_SETUP); mmAdd("Beacon now", MA_BEACON);
+#ifdef BOARD_TDECK
+  mmAdd("Lock screen", MA_LOCK);
+#endif
   if (!chase.followingMe()) { char t[32]; snprintf(t, sizeof t, "Following %s: follow me", chase.call); mmAdd(t, MA_FOLLOW_ME); }
   else if (nOrd && selCall[0]) { char t[32]; snprintf(t, sizeof t, "Follow %s", selCall); mmAdd(t, MA_FOLLOW_STATION); }     // the station selected in the list
   mmAdd(chase.keepScreen ? "Screen is kept on: turn off" : "Keep screen on...", chase.keepScreen ? MA_KEEP_OFF : MA_KEEP_ASK);
@@ -2238,6 +2265,9 @@ static void mainMenuAct(MenuAct a) {
   mainMenu.on = false; dirty = true;
   switch (a) {
     case MA_MESSAGES: ui.open(); break;
+#ifdef BOARD_TDECK
+    case MA_LOCK: pocket.engage(); lastActivity = millis() - 3600000UL; break;      // screenTick turns the screen off at once
+#endif
     case MA_MAPOPTS: openMapMenu(0); break;
     case MA_RADIO: openRadioMenu(0); break;
     case MA_STATION: openStationMenu(0); break;
@@ -2412,6 +2442,7 @@ static void tdeckBall() {
   static BallSteps ball[BALL_DIRS];
   int up = ball[BALL_UP].take(ballEdges[BALL_UP]), down = ball[BALL_DOWN].take(ballEdges[BALL_DOWN]);
   int left = ball[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ball[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
+  if (pocket.on) { if (up || down || left || right) lockedHint(); return; }
   if ((up || down || left || right) && screenTouch()) return;              // the screen was off: this roll only wakes it
   bool plainMap = !helpOn && !mainMenu.on && !gpsScreen && !ui.active() && !creditsOn && stView != 3 && mode != M_LIST;
   if (!plainMap) { if (up != down) knobSteps += up - down; return; }      // up on the knob = up the list
@@ -2736,6 +2767,11 @@ void loop() {
   // knob press: short = next knob mode, long (>= 600 ms) = centre on my GPS position
   static bool wasPressed = false; static uint32_t pressedAt = 0; static bool longDone = false;
   bool pressed = digitalRead(PIN_ROT_PRESS) == LOW;
+#ifdef BOARD_TDECK
+  { static bool lockPress = false;                          // locked: the trackball press does nothing, until it is let go
+    if (pressed && pocket.on) { if (!lockPress) lockedHint(); lockPress = true; }
+    if (lockPress) { if (!pressed) lockPress = false; pressed = false; } }
+#endif
   { static bool stopPress = false;                         // while the pager talks, a press only stops it
     if (pressed && !wasPressed && speechOn) { stopPress = true; speechStop(); haptic.play(H_CLICK); }
     if (stopPress) { if (!pressed) stopPress = false; pressed = false; } }

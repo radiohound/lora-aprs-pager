@@ -433,6 +433,9 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   menus, rolling up and down chooses. Pressing it is the knob press (with the station list shown, it switches the ball between map and list);
   holding it centres the map on you.
 - **Enter** opens phone setup, **Backspace** the menu. The other letter keys are the pager's. The characters `{ | } ~` cannot be typed.
+- **Pocket lock:** when the screen goes off, by its timeout or from the menu (**Lock screen**), only **Space** or **Backspace** wakes it; the
+  trackball and the other keys do nothing. That first press only unlocks. A new message still lights the screen, and it stays locked.
+  With the screen set never to go off, it locks only from the menu.
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
 - **Power saving is only the screen:** it dims and turns off. The processor, radio and GPS keep running. Switch it off with its power switch.
