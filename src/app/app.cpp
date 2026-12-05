@@ -834,10 +834,32 @@ static const uint32_t BAT_BOX_MS = 30000;
 static void drawRefusalBox(lgfx::LovyanGFX &D);
 // A passing notice: large letters in a banner across the BOTTOM of the screen (the top of a heading-up map is the road ahead; small letters
 // could not be read). On the GPS screen it is at the top, because the signal bars are at the bottom.
+#if SCREEN_NARROW
+// The narrow screen's pop-ups: a rounded card whose border colour says what kind it is, with smoothed letters.
+static uint16_t cardPanel(lgfx::LovyanGFX &D) { return D.color565(24, 26, 32); }
+static void popCard(lgfx::LovyanGFX &D, int x, int y, int w, int h, uint16_t edge) {
+  D.fillRoundRect(x, y, w, h, 12, edge); D.fillRoundRect(x + 3, y + 3, w - 6, h - 6, 9, cardPanel(D));
+}
+static void cardFont(lgfx::LovyanGFX &D, const lgfx::IFont *f, uint16_t colour) { D.setTextSize(1); D.setFont(f); D.setTextColor(colour, cardPanel(D)); }
+static void cardCentred(lgfx::LovyanGFX &D, int y, const char *t) { D.setCursor((SCREEN_W - (int)D.textWidth(t)) / 2, y); D.print(t); }
+static std::vector<std::string> cardWrap(lgfx::LovyanGFX &D, const std::string &t, int most) {     // in the large letters
+  bigFont(D); std::vector<std::string> w = pixWrap(t, most, [&D](const std::string &s) { return richWidth(D, s); }); plainFont(D); return w;
+}
+#endif
 static void drawBanner(lgfx::LovyanGFX &D) {
   bool bad = false; const char *t = ui.active() ? ui.banner(bad) : nullptr;
   if (!t && notice && millis() < noticeUntil) t = notice;
   if (!t) return;
+#if SCREEN_NARROW
+  {
+    std::vector<std::string> lines = cardWrap(D, t, SCREEN_W - 30); if (lines.empty()) return;
+    if (lines.size() > 3) lines.resize(3);
+    const int h = 14 + 22 * (int)lines.size(), y = gpsScreen && !ui.active() ? 3 : SCREEN_H - h - 3;
+    popCard(D, 3, y, SCREEN_W - 6, h, bad ? TFT_RED : TFT_GREEN);
+    cardFont(D, smooth18(), TFT_WHITE); for (size_t i = 0; i < lines.size(); i++) cardCentred(D, y + 8 + 22 * (int)i, lines[i].c_str());
+    plainFont(D); return;
+  }
+#endif
   std::vector<std::string> lines; creditsWrap(t, (SCREEN_W - 24) / 12, SCREEN_NARROW ? 3 : 2, lines);
   if (lines.empty()) return;
   const int h = 8 + 20 * (int)lines.size();
@@ -855,6 +877,12 @@ static void drawBatBox(lgfx::LovyanGFX &D) {
   if (!batOff.counting() && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
   const int w = SCREEN_W - 20, h = 92, x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 3;
   uint16_t edge = batBoxLevel == 1 ? TFT_YELLOW : TFT_RED;
+#if SCREEN_NARROW
+  popCard(D, x - 3, y - 3, w + 6, h + 6, edge);
+  cardFont(D, smooth20b(), edge); cardCentred(D, y + 18, batBoxLevel == 1 ? "Battery low" : batBoxLevel == 2 ? "Battery very low" : "Battery empty");
+  char how[40]; if (batOff.counting()) snprintf(how, sizeof how, "Switching off in %d s", batOff.secondsLeft(now)); else snprintf(how, sizeof how, batBoxLevel == 1 ? "Charge soon" : "Charge now");
+  cardFont(D, smooth18(), TFT_WHITE); cardCentred(D, y + 52, how); plainFont(D);
+#else
   D.fillRect(x - 3, y - 3, w + 6, h + 6, edge); D.fillRect(x, y, w, h, TFT_BLACK);
   const char *title = batBoxLevel == 1 ? "BATTERY LOW" : batBoxLevel == 2 ? "BATTERY VERY LOW" : "BATTERY EMPTY";
   D.setTextSize(3); D.setTextColor(edge); D.setCursor(SCREEN_W / 2 - 9 * (int)strlen(title), y + 14); D.print(title);
@@ -863,10 +891,25 @@ static void drawBatBox(lgfx::LovyanGFX &D) {
   else snprintf(line, sizeof line, batBoxLevel == 1 ? "Charge soon" : "Charge now");
   D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(SCREEN_W / 2 - 6 * (int)strlen(line), y + 58); D.print(line);
   D.setTextSize(1);
+#endif
 }
 static void drawMailBox(lgfx::LovyanGFX &D) {
   if (!mailOn) return;
   if (millis() - mailAt >= MAIL_BOX_MS) { mailOn = false; return; }
+#if SCREEN_NARROW
+  {
+    const int w = SCREEN_W - 8, x = 4;
+    std::vector<std::string> text = cardWrap(D, mailText, w - 26);
+    if (text.size() > 4) { text.resize(4); std::string &l = text.back(); bigFont(D); while (!l.empty() && richWidth(D, l + "...") > w - 26) l.pop_back(); l += "..."; }
+    const int h = 56 + BIG_LINE * std::max(1, (int)text.size()), y = SCREEN_H - h - 3;      // at the bottom, below my marker
+    popCard(D, x, y, w, h, TFT_GREEN);
+    char who[32]; snprintf(who, sizeof who, "Message from %s", mailFrom);
+    cardFont(D, smooth20b(), TFT_GREEN); D.setCursor(x + 13, y + 9); D.print(who);
+    for (size_t i = 0; i < text.size(); i++) drawRichBig(D, x + 13, y + 34 + BIG_LINE * (int)i, text[i], TFT_WHITE, cardPanel(D));
+    cardFont(D, smooth11(), D.color565(180, 190, 205)); D.setCursor(x + 13, y + h - 18); D.print("M: open messages     any other key: close");
+    plainFont(D); return;
+  }
+#endif
   std::vector<std::string> lines; bool all = creditsWrap(mailText, (SCREEN_W - 36) / 12, SCREEN_NARROW ? 4 : 3, lines);
   if (!all && !lines.empty()) { std::string &l = lines.back(); if (l.size() > (SCREEN_W - 72) / 12) l.resize((SCREEN_W - 72) / 12); l += "..."; }
   const int w = SCREEN_W - 20, h = 40 + 20 * (int)(lines.empty() ? 1 : lines.size()), x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 1;   // at the bottom, below my marker
@@ -883,12 +926,13 @@ static void drawRefusalBox(lgfx::LovyanGFX &D) {
   if (millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; return; }
   RefusalText t = refusalText(refusalOn);
 #if SCREEN_NARROW
-  std::vector<std::string> words; creditsWrap(std::string(t.why) + "\n" + t.todo, (SCREEN_W - 24) / 12, 4, words);     // the sentences need two lines here
-  const int w = SCREEN_W - 12, h = 44 + 22 * (int)words.size(), x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 3;
-  D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_CYAN); D.fillRect(x, y, w, h, TFT_BLACK);
-  D.setTextSize(3); D.setTextColor(TFT_CYAN); D.setCursor(SCREEN_W / 2 - 9 * (int)strlen(t.title), y + 8); D.print(t.title);
-  D.setTextSize(2); D.setTextColor(TFT_WHITE);
-  for (size_t i = 0; i < words.size(); i++) { D.setCursor(SCREEN_W / 2 - 6 * (int)words[i].size(), y + 42 + 22 * (int)i); D.print(words[i].c_str()); }
+  std::vector<std::string> words = cardWrap(D, t.why, SCREEN_W - 34), todo = cardWrap(D, t.todo, SCREEN_W - 34);     // each sentence on lines of its own
+  words.insert(words.end(), todo.begin(), todo.end());
+  const int w = SCREEN_W - 8, h = 48 + 22 * (int)words.size(), x = 4, y = SCREEN_H - h - 3;
+  popCard(D, x, y, w, h, TFT_CYAN);
+  cardFont(D, smooth20b(), TFT_CYAN); cardCentred(D, y + 11, t.title);
+  cardFont(D, smooth18(), TFT_WHITE); for (size_t i = 0; i < words.size(); i++) cardCentred(D, y + 40 + 22 * (int)i, words[i].c_str());
+  plainFont(D);
 #else
   const int w = 460, h = 92, x = (480 - w) / 2, y = 222 - h - 3;
   D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_CYAN); D.fillRect(x, y, w, h, TFT_BLACK);
@@ -967,7 +1011,7 @@ static void render() {
   }
   if (vec) {                                                  // the close-up map, drawn before anything that goes on top of it
     std::vector<vt::Box> keep = {{W - x0 - ICON_COL_W, 0, W - x0, 178}, {0, H - 12, W - x0, H}, {(W - x0) / 2 - 7, H / 2 - 7, (W - x0) / 2 + 8, H / 2 + 8}};
-    if (notice && millis() < noticeUntil) keep.push_back({0, H - (SCREEN_NARROW ? 71 : 51), W - x0, H});  // the banner: no map names under it
+    if (notice && millis() < noticeUntil) keep.push_back({0, H - (SCREEN_NARROW ? 86 : 51), W - x0, H});  // the banner: no map names under it
     if (turned) keep.push_back({0, 12, 32, 52});                                     // the north arrow
     if (hasMe) { int sx = mx - x0, lw = 6 * (int)strlen(S.call) + 4; keep.push_back({sx - 16, my - 16, sx + 17, my + 17}); keep.push_back({sx + 16, my - 7, sx + 20 + lw, my + 7}); }
     if (stView != 2) for (auto &st : stations) {              // stations' icons and call signs: no map name under them either

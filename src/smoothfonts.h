@@ -14,5 +14,6 @@ struct SmoothFont {
 inline const lgfx::IFont *smooth18() { static SmoothFont f; return f.get(SMOOTH18_VLW, &lgfx::fonts::DejaVu18); }
 inline const lgfx::IFont *smooth13() { static SmoothFont f; return f.get(SMOOTH13_VLW, &lgfx::fonts::DejaVu12); }
 inline const lgfx::IFont *smooth15b() { static SmoothFont f; return f.get(SMOOTH15B_VLW, &lgfx::fonts::DejaVu18); }
+inline const lgfx::IFont *smooth20b() { static SmoothFont f; return f.get(SMOOTH20B_VLW, &lgfx::fonts::DejaVu18); }
 inline const lgfx::IFont *smooth12() { static SmoothFont f; return f.get(SMOOTH12_VLW, &lgfx::fonts::DejaVu12); }
 inline const lgfx::IFont *smooth11() { static SmoothFont f; return f.get(SMOOTH11_VLW, &lgfx::fonts::DejaVu9); }

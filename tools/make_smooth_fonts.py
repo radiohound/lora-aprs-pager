@@ -5,7 +5,7 @@ The font's licence is docs/DejaVu-LICENSE.txt."""
 import struct, sys, os
 from PIL import Image, ImageDraw, ImageFont
 
-SIZES = ((18, ""), (13, ""), (12, ""), (11, ""), (15, "-Bold"))     # (px, which face)
+SIZES = ((18, ""), (13, ""), (12, ""), (11, ""), (15, "-Bold"), (20, "-Bold"))     # (px, which face)
 CODES = range(0x21, 0x7F)      # printable ASCII; the space's width is worked out by the graphics library
 
 def vlw(path, size):
