@@ -32,7 +32,10 @@ The first rests on the 13 mA saved. The second is an estimate from the chip's da
   An ST-Link is not suitable.
 * A way to make contact with **six small bare holes**. **Soldering a header is strongly advised.** Wires held in place by hand worked in the end,
   but cost most of an afternoon.
-* [PlatformIO](https://platformio.org/install), which brings `esptool.py`.
+* `esptool.py` (`pip install esptool`; it also comes with PlatformIO).
+* The **ready-made firmware** from the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases), v0.1.0-alpha.8:
+  `lora-aprs-pager-v0.1.0-alpha.8-tdeck-keyboard-c3.bin` for the first install over the wires. Nothing needs to be built.
+  (To build it yourself instead you need [PlatformIO](https://platformio.org/install).)
 * A logic analyser helps if nothing comes through, but is not needed.
 
 **You do this at your own risk.** You are opening the T-Deck and reprogramming a chip. Save its firmware first (step 3) and you can go back.
@@ -77,6 +80,13 @@ It takes about three and a half minutes. Do it **twice and compare the two files
 
 ## 4. Write the new firmware
 
+With the ready-made file, downloaded from the release (**for the keyboard chip only**: never put the T-Deck's or the pager's files on it, or
+this one on them):
+
+    esptool.py --chip esp32c3 --port <port> --baud 230400 --before no_reset --after no_reset write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.8-tdeck-keyboard-c3.bin
+
+Or built from the source:
+
     pio run -e tdeck_keyboard
     cd .pio/build/tdeck_keyboard
     esptool.py --chip esp32c3 --port <port> --baud 230400 --before no_reset --after no_reset write_flash \
@@ -85,7 +95,7 @@ It takes about three and a half minutes. Do it **twice and compare the two files
         0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
         0x10000 firmware.bin
 
-Every part must report `Hash of data verified`. Switch off, **remove the BOOT jumper**, switch on. The chip should say
+It (every part, if built) must report `Hash of data verified`. Switch off, **remove the BOOT jumper**, switch on. The chip should say
 `Starting keyboard work! low power, version 1`. (You may see it twice: the T-Deck cycles the switched supply if the SD card does not answer.)
 
 ## 5. Close up and try the keys
@@ -96,8 +106,10 @@ Letters, Shift, symbols, Enter, Backspace. Leave it a minute and press a key.
 
 With the T-Deck running this repository's firmware, plugged in by its own USB:
 
-    pio run -e tdeck_keyboard
-    python tools/kb_update.py <T-Deck's port>
+    python tools/kb_update.py <T-Deck's port> lora-aprs-pager-v0.1.0-alpha.8-tdeck-keyboard-c3-app-only.bin
+
+(`tools/kb_update.py` is in this repository and needs `pip install pyserial`. Use the **app-only** file here, not the other. Without a file name
+it sends what `pio run -e tdeck_keyboard` built.)
 
 The computer sends the image to the main processor, which passes it to the keyboard processor over I2C (about 4,700 blocks of 64 bytes). The
 USB link was seen to hold blocks back (83 had to be sent again in the run that worked); each is numbered and checked, and asked for again. The
