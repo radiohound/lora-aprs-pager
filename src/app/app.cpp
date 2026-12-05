@@ -194,6 +194,9 @@ static int msgSoundDue = 0;                 // a message sound waiting to be pla
 static uint32_t speakNotBefore = 0;         // a received message is read aloud only after its acknowledgement has had time to go out
 static std::string speakDue;                // with MSND_READ: what is to be said (speechtext.h); empty = a sample sentence
 static const int SOUND_SAY = 101;           // in msgSoundDue: say speakDue whatever the setting (serial command Y)
+#ifdef BOARD_TDECK
+static const int SOUND_LOCKED = 102, SOUND_LOCK_SAY = 103;   // the pocket lock's answers (pocketlock.h)
+#endif
 static int refusalOn = 0; static uint32_t refusalAt = 0;   // the box that says why something asked for cannot be done (refusal.h)
 static void refuse(int why);
 // The box that announces a new message: who it is from and what it says. It stays 30 s, or until a key.
@@ -1618,13 +1621,15 @@ static void screenTick() {
   if (want != screenState) { screenState = want; powerApply(); tft.setBrightness(want == 2 ? 0 : (want == 1 ? std::min(S.brightness, 20) : S.brightness)); }
 }
 #ifdef BOARD_TDECK
-static void lockSay(const char *m) { if (ui.active()) ui.say(m); else say(m); }       // on the message screens their own banner, which clears itself
-static void lockedHint() { if (screenState != 2) lockSay("Locked: Space unlocks"); }  // nothing is shown while the screen is off
+static void lockedPress() {                       // a press the pocket lock refused: answered by sound, the screen is left as it is
+  PocketSound s = pocket.refused(millis());
+  if (s != POCKET_QUIET && !msgSoundDue && !speechOn) msgSoundDue = s == POCKET_SPEAK ? SOUND_LOCK_SAY : SOUND_LOCKED;     // a message's sound comes first
+}
 #endif
 static uint8_t keyFiltered() {
   uint8_t e = keys.poll(); if (e) plog('k', e);
 #ifdef BOARD_TDECK
-  if (e) { bool unlocked; if (pocket.key(e, unlocked)) { if (unlocked) { if (!screenTouch()) lockSay("Unlocked"); }          /* from dark, the screen coming on says it */ else if (e & 0x80) lockedHint(); return 0; } }
+  if (e) { bool unlocked; if (pocket.key(e, unlocked)) { if (unlocked) screenTouch(); else if (pocketCounts(e)) lockedPress(); return 0; } }
 #endif
   if (e && screenTouch()) return 0; return e;
 }
@@ -2037,6 +2042,11 @@ static void msgSoundTick() {
   }
   if (getCpuFrequencyMhz() < 80) cpuSet(80);                // the sound clock needs it; screenTick lowers the speed again
   spkVolume = volumeRegister(S.volume);
+#ifdef BOARD_TDECK
+  if (k == SOUND_LOCKED) { std::vector<int16_t> s; pocketDuh(s, SPK_PEAK); spkPlaySamples(xp, s.data(), s.size()); }
+  else if (k == SOUND_LOCK_SAY) { if (!speechBegin(xp, POCKET_HOW)) chirp(); }
+  else
+#endif
   if (k == MSND_READ || k == SOUND_SAY || k == SOUND_REFUSAL) {   // read aloud, and the spoken refusal: PicoTTS makes the speech now (tts.cpp), then it is played
     std::string text;
     if (k == SOUND_REFUSAL) text = refusalSpeech(refusalWas);               // what the box says; a message waiting to be read is left as it is
@@ -2442,7 +2452,7 @@ static void tdeckBall() {
   static BallSteps ball[BALL_DIRS];
   int up = ball[BALL_UP].take(ballEdges[BALL_UP]), down = ball[BALL_DOWN].take(ballEdges[BALL_DOWN]);
   int left = ball[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ball[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
-  if (pocket.on) { if (up || down || left || right) lockedHint(); return; }
+  if (pocket.on) return;                                      // locked: rolling does nothing, silently (a pocket rolls the ball all the time)
   if ((up || down || left || right) && screenTouch()) return;              // the screen was off: this roll only wakes it
   bool plainMap = !helpOn && !mainMenu.on && !gpsScreen && !ui.active() && !creditsOn && stView != 3 && mode != M_LIST;
   if (!plainMap) { if (up != down) knobSteps += up - down; return; }      // up on the knob = up the list
@@ -2769,7 +2779,7 @@ void loop() {
   bool pressed = digitalRead(PIN_ROT_PRESS) == LOW;
 #ifdef BOARD_TDECK
   { static bool lockPress = false;                          // locked: the trackball press does nothing, until it is let go
-    if (pressed && pocket.on) { if (!lockPress) lockedHint(); lockPress = true; }
+    if (pressed && pocket.on) { if (!lockPress) lockedPress(); lockPress = true; }
     if (lockPress) { if (!pressed) lockPress = false; pressed = false; } }
 #endif
   { static bool stopPress = false;                         // while the pager talks, a press only stops it

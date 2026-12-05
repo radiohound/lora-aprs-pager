@@ -434,7 +434,8 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   holding it centres the map on you.
 - **Enter** opens phone setup, **Backspace** the menu. The other letter keys are the pager's. The characters `{ | } ~` cannot be typed.
 - **Pocket lock:** when the screen goes off, by its timeout or from the menu (**Lock screen**), only **Space** or **Backspace** wakes it; the
-  trackball and the other keys do nothing. That first press only unlocks. A new message still lights the screen, and it stays locked.
+  trackball and the other keys do nothing. That first press only unlocks. Another key, or a trackball press, gets a two-note "DUH duh" with the
+  screen left as it is, and the third time the T-Deck says "Press space to unlock" (rolling the ball is silent). A new message still lights the screen, and it stays locked.
   With the screen set never to go off, it locks only from the menu.
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.

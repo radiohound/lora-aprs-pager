@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "boards/tdeck/pocketlock.h"
 #include "boards/tdeck/typedkeys.h"
 
@@ -19,5 +20,14 @@ int main() {
   p.engage();
   assert(through(p, '\b', u) == 0 && u && !p.on);                 // so does Backspace: no menu opens
   assert(through(p, '\b', u) == 2 && !u);                         // the next one is an ordinary Backspace
+  // the answers: DUH duh, DUH duh, then spoken; then round again
+  p.engage();
+  assert(p.refused(1000) == POCKET_DUH && p.refused(1200) == POCKET_QUIET);      // close on one another: one answer
+  assert(p.refused(2000) == POCKET_DUH && p.refused(3000) == POCKET_SPEAK && p.refused(4000) == POCKET_DUH);
+  assert(p.refused(5000) == POCKET_DUH && p.refused(5000 + POCKET_FORGET_MS) == POCKET_DUH);     // forgotten after a quiet while
+  // a capital or a symbol is one press, though it sends Shift or Alt too
+  for (char c : "aQ5!") if (c) { uint8_t ev[TYPED_MOST]; int n = typedKeys((uint8_t)c, ev), k = 0; for (int i = 0; i < n; i++) k += pocketCounts(ev[i]); assert(k == 1); }
+  std::vector<int16_t> s; pocketDuh(s, 20000); int top = 0; for (int16_t v : s) top = abs(v) > top ? abs(v) : top;
+  assert(s.size() == (150 + 60 + 190) * MSND_RATE / 1000 && top > 10000 && top <= 20000);
   puts("pocketlock ok");
 }
