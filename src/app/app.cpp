@@ -773,16 +773,48 @@ static void drawHelp(lgfx::LovyanGFX &D) {
   }
 }
 static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 11) { strncpy(mainMenu.label[mainMenu.n], t, 39); mainMenu.label[mainMenu.n][39] = 0; mainMenu.act[mainMenu.n++] = a; } }
+#if SCREEN_NARROW
+// The narrow screen's menus: a rounded panel over the darkened screen, smoothed letters, every choice visible at once.
+static void dimScreen(lgfx::LovyanGFX &D) {
+  static lgfx::rgb888_t line[SCREEN_W];
+  for (int y = 0; y < SCREEN_H; y++) {
+    D.readRect(0, y, SCREEN_W, 1, line);
+    for (auto &p : line) { p.r = p.r * 45 / 100; p.g = p.g * 45 / 100; p.b = p.b * 45 / 100; }
+    D.pushImage(0, y, SCREEN_W, 1, line);
+  }
+}
+static void drawMainMenu(lgfx::LovyanGFX &D) {
+  const uint16_t panel = D.color565(24, 26, 32), band = D.color565(22, 52, 110), pick = D.color565(30, 100, 215), edge = D.color565(90, 100, 120), soft = D.color565(180, 190, 205);
+  const char *info[3] = {mainMenu.info1, mainMenu.info2, mainMenu.info3};
+  const int ni = mainMenu.info3[0] ? 3 : mainMenu.info2[0] ? 2 : mainMenu.info1[0] ? 1 : 0;
+  char pct[8] = ""; if (!strcmp(mainMenu.title, "Menu") && batPct >= 0) snprintf(pct, sizeof pct, "%d %%", batPct);
+  D.setTextSize(1);
+  int wide = 268;                                              // wider only when a line needs it
+  D.setFont(smooth15b()); wide = std::max(wide, (int)D.textWidth(mainMenu.title) + (pct[0] ? 70 : 24));
+  D.setFont(smooth11()); for (int i = 0; i < ni; i++) wide = std::max(wide, (int)D.textWidth(info[i]) + 24);
+  D.setFont(smooth13()); for (int i = 0; i < mainMenu.n; i++) wide = std::max(wide, (int)D.textWidth(mainMenu.label[i]) + 28);
+  const int head = 22 + 13 * ni + (ni ? 3 : 0), rowH = mainMenu.n ? std::min(17, (SCREEN_H - 14 - head) / mainMenu.n) : 0;
+  const int w = std::min(wide, SCREEN_W - 8), h = head + (mainMenu.n ? mainMenu.n * rowH + 8 : 2), x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+  dimScreen(D);
+  D.fillRoundRect(x - 1, y - 1, w + 2, h + 2, 11, edge); D.fillRoundRect(x, y, w, h, 10, panel);
+  D.fillRoundRect(x, y, w, head, 10, band); if (mainMenu.n) D.fillRect(x, y + head - 10, w, 10, band);     // square where it meets the choices
+  D.setFont(smooth15b()); D.setTextColor(TFT_WHITE, band); D.setCursor(x + 12, y + 4); D.print(mainMenu.title);
+  D.setFont(smooth12()); if (pct[0]) { D.setCursor(x + w - 12 - D.textWidth(pct), y + 5); D.print(pct); }
+  D.setFont(smooth11()); D.setTextColor(soft, band);
+  for (int i = 0; i < ni; i++) { D.setCursor(x + 12, y + 22 + 13 * i); D.print(info[i]); }
+  D.setFont(smooth13());
+  for (int i = 0; i < mainMenu.n; i++) {
+    const int yy = y + head + 4 + i * rowH; const bool sel = i == mainMenu.sel;
+    if (sel) D.fillRoundRect(x + 5, yy, w - 10, rowH, 6, pick);
+    D.setTextColor(TFT_WHITE, sel ? pick : panel); D.setCursor(x + 14, yy + (rowH - 13) / 2); D.print(mainMenu.label[i]);
+  }
+  D.setFont(&lgfx::fonts::Font0); D.setTextSize(1);
+}
+#else
 static void drawMainMenu(lgfx::LovyanGFX &D) {
   bool info = mainMenu.info1[0] != 0; int top = info ? (mainMenu.info3[0] ? 58 : 48) : 22;
   int rowH = mainMenu.n > 10 ? 14 : mainMenu.n > 9 ? 16 : 17;   // eleven rows under the battery lines just fit the 222 px
-#if SCREEN_NARROW
-  int wide = 260;                                              // wider only when a line of text above the choices needs it
-  for (const char *line : {mainMenu.info1, mainMenu.info2, mainMenu.info3}) wide = std::max(wide, 6 * (int)strlen(line) + 16);
-  int h = top + 4 + mainMenu.n * rowH, w = std::min(wide, SCREEN_W - 8), x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
-#else
   int h = top + 4 + mainMenu.n * rowH, w = info ? 340 : 260, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
-#endif
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014);                          // the heading sits on a dark blue band, with a line under it before the choices
   D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
@@ -795,6 +827,7 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
     D.setTextColor(sel ? TFT_BLACK : TFT_WHITE); D.setCursor(x + 10, yy + 4); D.print(mainMenu.label[i]);
   }
 }
+#endif
 
 // The low battery warning: a box in the middle of whatever is on the screen. For "empty" it counts down to the switch-off.
 static const uint32_t BAT_BOX_MS = 30000;
@@ -2115,7 +2148,7 @@ static void openMainMenu() {
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;                // battery current from the fuel gauge, with words: negative = the battery is giving power
 #ifdef BOARD_TDECK
   if (tdBat.usb) strcpy(mainMenu.info1, "Battery: on USB power");
-  else if (tdBat.mv) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery: %d.%02d V, about %d %%", tdBat.mv / 1000, (tdBat.mv % 1000) / 10, tdBat.pct);
+  else if (tdBat.mv) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery %d.%02d V; the percentage is an estimate", tdBat.mv / 1000, (tdBat.mv % 1000) / 10);
   else strcpy(mainMenu.info1, "Battery: no reading");
 #else
   { int ma; if (boardBatteryMilliamps(ma)) {
