@@ -901,12 +901,12 @@ static void drawMailBox(lgfx::LovyanGFX &D) {
     const int w = SCREEN_W - 8, x = 4;
     std::vector<std::string> text = cardWrap(D, mailText, w - 26);
     if (text.size() > 4) { text.resize(4); std::string &l = text.back(); bigFont(D); while (!l.empty() && richWidth(D, l + "...") > w - 26) l.pop_back(); l += "..."; }
-    const int h = 56 + BIG_LINE * std::max(1, (int)text.size()), y = SCREEN_H - h - 3;      // at the bottom, below my marker
+    const int h = 50 + BIG_LINE * std::max(1, (int)text.size()), y = SCREEN_H - h - 3;      // at the bottom, below my marker
     popCard(D, x, y, w, h, TFT_GREEN);
     char who[32]; snprintf(who, sizeof who, "Message from %s", mailFrom);
-    cardFont(D, smooth20b(), TFT_GREEN); D.setCursor(x + 13, y + 9); D.print(who);
-    for (size_t i = 0; i < text.size(); i++) drawRichBig(D, x + 13, y + 34 + BIG_LINE * (int)i, text[i], TFT_WHITE, cardPanel(D));
-    cardFont(D, smooth11(), D.color565(180, 190, 205)); D.setCursor(x + 13, y + h - 18); D.print("M: open messages     any other key: close");
+    cardFont(D, smooth20b(), TFT_GREEN); D.setCursor(x + 13, y + 6); D.print(who);
+    for (size_t i = 0; i < text.size(); i++) drawRichBig(D, x + 13, y + 30 + BIG_LINE * (int)i, text[i], TFT_WHITE, cardPanel(D));
+    cardFont(D, smooth11(), D.color565(180, 190, 205)); D.setCursor(x + 13, y + h - 17); D.print("M: open messages     any other key: close");
     plainFont(D); return;
   }
 #endif
