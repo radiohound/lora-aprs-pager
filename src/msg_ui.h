@@ -51,6 +51,13 @@ static void drawRich(lgfx::LovyanGFX &D, int x, int y, const std::string &t, int
 #include "smoothfonts.h"
 // The narrow screen reads messages in a font drawn at its own size, with letters of different widths: widths are measured, not counted.
 static const int BIG_LINE = 21, EMOTE_W = 18;
+// A conversation: ours are white on blue at the right, theirs white on black at the left, and a yellow bar marks the chosen message.
+static const uint16_t C_MINE = 0x0234, C_META = 0xC618, C_PICK = TFT_YELLOW;
+static const int MINE_MOST = SCREEN_W - 44, BUBBLE_PAD = 6, BUBBLE_EDGE = 8;
+// The word for how far our message got, in a colour that reads on the blue.
+static uint16_t bubbleStateColor(uint8_t st) {
+  switch (st) { case msg::S_ACKED: return TFT_CYAN; case msg::S_FAILED: case msg::S_REJECTED: return 0xFC10; case msg::S_WAIT: return TFT_YELLOW; default: return C_META; }
+}
 static void bigFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(smooth18()); }
 static void midFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(smooth12()); }
 static void tinyFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(smooth11()); }
@@ -243,16 +250,29 @@ struct MsgUi {
 
   // ---------------------------------------------------------------- drawing
   void header(lgfx::LovyanGFX &D, const char *title, int unread) {
-    D.fillRect(0, 0, SCREEN_W, 16, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN, C_BAR); D.setCursor(4, 4); D.print(title);
-    D.setTextColor(M.callOk() ? C_GRAY : TFT_ORANGE, C_BAR); D.setCursor(SCREEN_NARROW ? 142 : 300, 4);
+    D.fillRect(0, 0, SCREEN_W, 16, C_BAR); D.setTextSize(1);
+#if SCREEN_NARROW
+    tinyFont(D); const int ty = 2;
+#else
+    const int ty = 4;
+#endif
+    D.setTextColor(TFT_CYAN, C_BAR); D.setCursor(4, ty); D.print(title);
+    D.setTextColor(M.callOk() ? C_GRAY : TFT_ORANGE, C_BAR); D.setCursor(SCREEN_NARROW ? 142 : 300, ty);
     if (M.callOk()) D.printf("as %s", M.myCall()); else D.print(SCREEN_NARROW ? "no call sign" : "set your call sign: Enter on the map");
-    if (unread > 0) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(SCREEN_NARROW ? 76 : 220, 4); D.printf("%d unread", unread); }
+    if (unread > 0) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(SCREEN_NARROW ? 76 : 220, ty); D.printf("%d unread", unread); }
+#if SCREEN_NARROW
+    plainFont(D);
+#endif
     drawClockBat(D, SCREEN_NARROW ? 236 : 372, 4, C_BAR, false); drawBatIcon(D, SCREEN_W);
   }
   void footer(lgfx::LovyanGFX &D, const char *hint) {
     D.fillRect(0, SCREEN_H - 12, SCREEN_W, 12, C_BAR); D.setTextSize(1);
     if (M.canUndo(millis())) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(4, SCREEN_H - 10); D.printf(SCREEN_NARROW ? "Deleted. Hold trackball: Undo (%us)" : "Deleted. Hold the knob for Undo (%us)", (unsigned)((M.trashSecondsLeft(millis())))); return; }
+    #if SCREEN_NARROW
+    tinyFont(D); D.setTextColor(C_META, C_BAR); D.setCursor(4, SCREEN_H - 12); D.print(hint); plainFont(D);
+#else
     D.setTextColor(C_GRAY, C_BAR); D.setCursor(4, SCREEN_H - 10); D.print(hint);
+#endif
   }
   void drawConvs(lgfx::LovyanGFX &D) {
     auto cv = M.conversations(); const int rowH = 30, top = 18, rows = (SCREEN_H - 12 - top) / rowH;
@@ -281,7 +301,9 @@ struct MsgUi {
       std::string pv = (last.out ? "> " : "") + std::string(last.text);
       midFont(D);
       if (D.textWidth(pv.c_str()) > SCREEN_W - 42) { while (!pv.empty() && D.textWidth((pv + "...").c_str()) > SCREEN_W - 42) pv.pop_back(); pv += "..."; }
-      D.setTextColor(last.out ? stateColor(last.state) : TFT_WHITE, bg); D.setCursor(36, y + 18); D.print(pv.c_str()); plainFont(D);
+      D.setTextColor(last.out ? C_META : (uint16_t)TFT_WHITE, bg); D.setCursor(36, y + 18); D.print(pv.c_str());
+      if (last.out) { D.setTextColor(bubbleStateColor(last.state), bg); D.setCursor(36, y + 18); D.print(">"); }
+      plainFont(D);
 #else
       std::string pv = (last.out ? "> " : "") + std::string(last.text); if (pv.size() > (SCREEN_W - 48) / 6) pv = pv.substr(0, (SCREEN_W - 48) / 6 - 1) + "~";
       D.setTextColor(last.out ? stateColor(last.state) : TFT_WHITE, bg); D.setCursor(36, y + 19); D.print(pv.c_str());
@@ -303,15 +325,19 @@ struct MsgUi {
 #endif
     if (const Station *st = stationFor(peer.c_str())) if (gps.fix.valid) {
       double b = geoBearing(gps.fix.lat, gps.fix.lon, st->lat, st->lon); char ds[10]; geoFmtDist(ds, sizeof ds, geoDistKm(gps.fix.lat, gps.fix.lon, st->lat, st->lon));
-      D.setTextColor(C_GRAY, C_BAR); D.setCursor(SCREEN_NARROW ? 200 : 300, 9); D.printf("%s  %.0f %s", ds, b, geoCompass(b));
+      #if SCREEN_NARROW
+      tinyFont(D); D.setTextColor(C_META, C_BAR); char far[40]; snprintf(far, sizeof far, "%s  %.0f %s", ds, b, geoCompass(b)); D.setCursor(SCREEN_W - 6 - D.textWidth(far), 7); D.print(far); plainFont(D);
+#else
+      D.setTextColor(C_GRAY, C_BAR); D.setCursor(300, 9); D.printf("%s  %.0f %s", ds, b, geoCompass(b));
+#endif
     }
     // build the lines: each message = its text lines (big) + one status line (small)
-    struct Ln { std::string t; uint16_t col; bool right; int msgPos; bool meta; int h; };
+    struct Ln { std::string t; uint16_t col; bool right; int msgPos; bool meta; int h; std::string tail; uint16_t tailCol; int wide; };   // tail, tailCol, wide: the narrow screen's
     std::vector<Ln> ln; std::vector<int> firstLine(th.size()), lastLine(th.size());
     for (size_t i = 0; i < th.size(); i++) {
       const msg::Msg &x = M.m[th[i]];
 #if SCREEN_NARROW
-      bigFont(D); std::vector<std::string> w = pixWrap(x.text, SCREEN_W - 16, [&D](const std::string &s) { return richWidth(D, s); }); plainFont(D);
+      bigFont(D); std::vector<std::string> w = pixWrap(x.text, x.out ? MINE_MOST : SCREEN_W - 16, [&D](const std::string &s) { return richWidth(D, s); }); plainFont(D);
       if (w.empty()) w.push_back("");
       const int lineH = BIG_LINE;
 #else
@@ -319,11 +345,29 @@ struct MsgUi {
       const int lineH = 18;
 #endif
       firstLine[i] = (int)ln.size();
-      for (auto &s : w) ln.push_back({s, x.out ? (uint16_t)TFT_GREEN : (uint16_t)TFT_WHITE, x.out, (int)i, false, lineH});
+      #if SCREEN_NARROW
+      for (auto &s : w) ln.push_back({s, TFT_WHITE, x.out, (int)i, false, lineH, "", 0, 0});
+#else
+      for (auto &s : w) ln.push_back({s, x.out ? (uint16_t)TFT_GREEN : (uint16_t)TFT_WHITE, x.out, (int)i, false, lineH, "", 0, 0});
+#endif
       std::string meta;
       if (x.out) { meta = stampText(x.epoch) + stateText(x, now); if (x.state == msg::S_QUEUED && heldBehind(th, i)) meta = "waiting for the earlier message"; }
       else { std::string a = stampText(x.epoch) + ageText(x.epoch), sig; if (x.rssi) { char b[40]; if (x.snr4) snprintf(b, sizeof b, "%d dBm  SNR %+.1f", x.rssi, x.snr4 / 4.0); else snprintf(b, sizeof b, "%d dBm", x.rssi); sig = b; } meta = a + (!a.empty() && !sig.empty() ? "  " : "") + sig; }
-      ln.push_back({meta, x.out ? stateColor(x.state) : (uint16_t)0xC618, x.out, (int)i, true, SCREEN_NARROW ? 14 : 13});
+      #if SCREEN_NARROW
+      if (x.out) {                                            // the time, then how far it got in its own colour; the bubble as wide as its widest line
+        const bool held = x.state == msg::S_QUEUED && heldBehind(th, i);
+        std::string when = held ? "" : stampText(x.epoch), how = held ? "waiting for the earlier message" : stateText(x, now);
+        ln.push_back({when, C_META, true, (int)i, true, 17, how, bubbleStateColor(x.state), 0});
+        int wide = 0; for (int k = firstLine[i]; k < (int)ln.size(); k++) {
+          if (ln[k].meta) { tinyFont(D); wide = std::max(wide, (int)(D.textWidth(ln[k].t.c_str()) + D.textWidth(ln[k].tail.c_str()))); }
+          else { bigFont(D); wide = std::max(wide, richWidth(D, ln[k].t)); }
+        }
+        plainFont(D);
+        for (int k = firstLine[i]; k < (int)ln.size(); k++) ln[k].wide = wide + 2 * BUBBLE_PAD;
+      } else ln.push_back({meta, C_META, false, (int)i, true, 17, "", 0, 0});
+#else
+      ln.push_back({meta, x.out ? stateColor(x.state) : (uint16_t)0xC618, x.out, (int)i, true, 13, "", 0, 0});
+#endif
       lastLine[i] = (int)ln.size() - 1;
     }
     const int top = 28, visH = SCREEN_H - 14 - top;
@@ -336,12 +380,20 @@ struct MsgUi {
     int y = top;
     for (int k = thrTop; k < (int)ln.size() && y + ln[k].h <= SCREEN_H - 14; k++) {
       const Ln &l = ln[k]; bool sel = l.msgPos == thrSel;
-      if (sel) D.fillRect(0, y, SCREEN_W, l.h, C_SEL);
 #if SCREEN_NARROW
-      uint16_t bg = sel ? C_SEL : C_BG;
-      if (l.meta) { tinyFont(D); D.setTextColor(l.col, bg); D.setCursor(l.right ? SCREEN_W - D.textWidth(l.t.c_str()) - 8 : 8, y + 1); D.print(l.t.c_str()); plainFont(D); }
-      else { bigFont(D); const int x = l.right ? SCREEN_W - richWidth(D, l.t) - 8 : 8; drawRichBig(D, x, y, l.t, l.col, bg); }
+      const int tall = l.meta ? l.h - 3 : l.h;                     // a gap below each message
+      const int left = l.right ? SCREEN_W - BUBBLE_EDGE - l.wide : 0;
+      const uint16_t bg = l.right ? C_MINE : C_BG;
+      if (l.right) D.fillRect(left, y, l.wide, tall, C_MINE);
+      if (sel) D.fillRect(l.right ? left - 5 : 0, y, 3, tall, C_PICK);
+      const int x = l.right ? left + BUBBLE_PAD : 8;
+      if (l.meta) {
+        tinyFont(D); D.setTextColor(l.col, bg); D.setCursor(x, y + 1); D.print(l.t.c_str());
+        if (!l.tail.empty()) { D.setTextColor(l.tailCol, bg); D.setCursor(x + D.textWidth(l.t.c_str()), y + 1); D.print(l.tail.c_str()); }
+        plainFont(D);
+      } else { bigFont(D); drawRichBig(D, x, y, l.t, l.col, bg); }
 #else
+      if (sel) D.fillRect(0, y, SCREEN_W, l.h, C_SEL);
       uint16_t bg = sel ? C_SEL : C_BG; D.setTextColor(l.col, bg); D.setTextSize(l.meta ? 1 : 2);
       int cw = l.meta ? 6 : 12, x = l.right ? SCREEN_W - cw * (int)l.t.size() - 8 : 8;
       if (l.meta) { D.setCursor(x, y + 3); D.print(l.t.c_str()); } else drawRich(D, x, y, l.t, 2, l.col, bg);
