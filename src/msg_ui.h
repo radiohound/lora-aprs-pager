@@ -48,10 +48,12 @@ static void drawRich(lgfx::LovyanGFX &D, int x, int y, const std::string &t, int
   flush();
 }
 #if SCREEN_NARROW
+#include "smoothfonts.h"
 // The narrow screen reads messages in a font drawn at its own size, with letters of different widths: widths are measured, not counted.
 static const int BIG_LINE = 21, EMOTE_W = 18;
-static void bigFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(&lgfx::fonts::DejaVu18); }
-static void tinyFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(&lgfx::fonts::DejaVu9); }
+static void bigFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(smooth18()); }
+static void midFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(smooth12()); }
+static void tinyFont(lgfx::LovyanGFX &D) { D.setTextSize(1); D.setFont(smooth11()); }
 static void plainFont(lgfx::LovyanGFX &D) { D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); }
 // How wide t is in the big font (set by the caller), counting an emoticon as at least its picture.
 static int richWidth(lgfx::LovyanGFX &D, const std::string &t) {
@@ -277,7 +279,7 @@ struct MsgUi {
       std::string age = ageText(last.epoch); D.setTextColor(C_GRAY, bg); D.setCursor(SCREEN_W - 6 * (int)age.size() - 6, y + 4); D.print(age.c_str());
 #if SCREEN_NARROW
       std::string pv = (last.out ? "> " : "") + std::string(last.text);
-      D.setFont(&lgfx::fonts::DejaVu12);
+      midFont(D);
       if (D.textWidth(pv.c_str()) > SCREEN_W - 42) { while (!pv.empty() && D.textWidth((pv + "...").c_str()) > SCREEN_W - 42) pv.pop_back(); pv += "..."; }
       D.setTextColor(last.out ? stateColor(last.state) : TFT_WHITE, bg); D.setCursor(36, y + 18); D.print(pv.c_str()); plainFont(D);
 #else
@@ -321,7 +323,7 @@ struct MsgUi {
       std::string meta;
       if (x.out) { meta = stampText(x.epoch) + stateText(x, now); if (x.state == msg::S_QUEUED && heldBehind(th, i)) meta = "waiting for the earlier message"; }
       else { std::string a = stampText(x.epoch) + ageText(x.epoch), sig; if (x.rssi) { char b[40]; if (x.snr4) snprintf(b, sizeof b, "%d dBm  SNR %+.1f", x.rssi, x.snr4 / 4.0); else snprintf(b, sizeof b, "%d dBm", x.rssi); sig = b; } meta = a + (!a.empty() && !sig.empty() ? "  " : "") + sig; }
-      ln.push_back({meta, x.out ? stateColor(x.state) : (uint16_t)0xC618, x.out, (int)i, true, 13});
+      ln.push_back({meta, x.out ? stateColor(x.state) : (uint16_t)0xC618, x.out, (int)i, true, SCREEN_NARROW ? 14 : 13});
       lastLine[i] = (int)ln.size() - 1;
     }
     const int top = 28, visH = SCREEN_H - 14 - top;
@@ -337,7 +339,7 @@ struct MsgUi {
       if (sel) D.fillRect(0, y, SCREEN_W, l.h, C_SEL);
 #if SCREEN_NARROW
       uint16_t bg = sel ? C_SEL : C_BG;
-      if (l.meta) { tinyFont(D); D.setTextColor(l.col, bg); D.setCursor(l.right ? SCREEN_W - D.textWidth(l.t.c_str()) - 8 : 8, y + 2); D.print(l.t.c_str()); plainFont(D); }
+      if (l.meta) { tinyFont(D); D.setTextColor(l.col, bg); D.setCursor(l.right ? SCREEN_W - D.textWidth(l.t.c_str()) - 8 : 8, y + 1); D.print(l.t.c_str()); plainFont(D); }
       else { bigFont(D); const int x = l.right ? SCREEN_W - richWidth(D, l.t) - 8 : 8; drawRichBig(D, x, y, l.t, l.col, bg); }
 #else
       uint16_t bg = sel ? C_SEL : C_BG; D.setTextColor(l.col, bg); D.setTextSize(l.meta ? 1 : 2);
@@ -359,10 +361,10 @@ struct MsgUi {
     header(D, "New message", 0);
     // To: call sign, big
 #if SCREEN_NARROW
-    D.setTextSize(1); D.setFont(&lgfx::fonts::DejaVu12); D.setTextColor(C_GRAY, C_BG); D.setCursor(8, 31); D.print("To");
+    midFont(D); D.setTextColor(C_GRAY, C_BG); D.setCursor(8, 31); D.print("To");
     uint16_t toBg = focus == 0 ? C_SEL : C_BAR;
     D.fillRect(36, 20, 214, 34, toBg);
-    D.setFont(&lgfx::fonts::DejaVu18); D.setTextColor(TFT_CYAN, toBg); D.setCursor(42, 28); D.print(to.buf);
+    bigFont(D); D.setTextColor(TFT_CYAN, toBg); D.setCursor(42, 28); D.print(to.buf);
     if (focus == 0 && (millis() / 500) % 2) D.print("_");
     D.setFont(&lgfx::fonts::Font0);
 #else
@@ -377,14 +379,14 @@ struct MsgUi {
     // the message text, in a font drawn at its own size (the small built-in one looks blocky when enlarged): six lines
     uint16_t bBg = focus == 1 ? C_SEL : C_BAR;
     D.fillRect(6, 60, SCREEN_W - 12, 130, bBg);
-    D.setTextSize(1); D.setFont(&lgfx::fonts::DejaVu18); D.setTextColor(TFT_WHITE, bBg);
+    bigFont(D); D.setTextColor(TFT_WHITE, bBg);
     std::string t = body.buf; if (focus == 1 && (millis() / 500) % 2) t += "_";
     std::vector<std::string> w = pixWrap(t, SCREEN_W - 24, [&D](const std::string &x) { return (int)D.textWidth(x.c_str()); });
     const size_t from = w.size() > 6 ? w.size() - 6 : 0;                          // very wide letters can need more: show where the typing is
     for (size_t i = from; i < w.size(); i++) { D.setCursor(12, 65 + (int)(i - from) * 21); D.print(w[i].c_str()); }
     std::string info = msg::messageInfo(to.len ? to.buf : "N0CALL", body.buf, "12345");
     int frame = 3 + (int)msg::tnc2(S.call, TOCALL, S.path, info).size();
-    D.setFont(&lgfx::fonts::DejaVu12); D.setTextColor(body.len > 60 ? TFT_ORANGE : C_GRAY, C_BG); D.setCursor(8, 196);
+    midFont(D); D.setTextColor(body.len > 60 ? TFT_ORANGE : C_GRAY, C_BG); D.setCursor(8, 196);
     D.printf("%d/%d  %.1f s on air", body.len, msg::MAX_TEXT, loraAirtimeMs(radioSf, radioBw, frame) / 1000.0);
     D.setFont(&lgfx::fonts::Font0); D.setCursor(8, 215); D.setTextColor(canned >= 0 ? TFT_YELLOW : C_GRAY, C_BG);
     D.printf("Roll for quick replies: %.24s", canned >= 0 ? CANNED[canned] : "(none)");
