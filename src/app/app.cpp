@@ -52,6 +52,9 @@ static void rxApply();
 #include <WebServer.h>
 #include <DNSServer.h>
 #include "webui.h"
+#ifdef BOARD_TDECK
+#include "../webextra.h"
+#endif
 #include <LittleFS.h>
 #include "messaging.h"
 #include "clock.h"
@@ -710,7 +713,7 @@ static void drawHelp(lgfx::LovyanGFX &D) {
 #ifdef BOARD_TDECK
     static const char *L[] = {
       "Backspace   menu: follow, keep on, settings",
-      "M  messages           Enter  settings",
+      "M  messages           Enter  phone setup",
       "L  next view: list+map, map, map only, full list",
       "S  list order         G  GPS satellites",
       "C  centre on me       H  heading up / north up",
@@ -1104,15 +1107,21 @@ static CardFormat probeCard() {
   if (!(ff_sd_initialize(drv) & 0x01)) f = cardFormat([drv](uint32_t sector, uint8_t *b) { return sd_read_raw(drv, b, sector); });   // 0x01: not initialised
   sdcard_uninit(drv); return f;
 }
+#ifdef BOARD_TDECK
+// Off on the T-Deck, whatever is saved or sent from the phone page: parts it lacks (motion sensor, vibration motor) and power saving that is
+// not built for it yet (the screen dims and goes off; nothing else sleeps).
+static void tdeckLimits() {
+  S.gyroHeading = false; S.haptic = false;
+  S.slow40 = false; S.gpsSleep = false; S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false;
+}
+#endif
 void setup() {
   Serial.begin(115200); delay(500);
   plogInit();
   esp_task_wdt_deinit(); esp_task_wdt_init(30, true); esp_task_wdt_add(NULL);     // if the main loop stops for 30 s the pager resets itself (and the log survives)
   S = loadSettings();
 #ifdef BOARD_TDECK
-  S.dimSec = 0; S.offSec = 0;                              // the screen stays on (sleep: stage 4)
-  S.gyroHeading = false; S.haptic = false;                 // no motion sensor, no vibration motor
-  S.slow40 = false; S.gpsSleep = false; S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false;
+  tdeckLimits();
 #endif
 #if defined(POWER_TEST) || defined(LEAK_TEST)
   S.slow40 = false; S.gpsPowerOff = false;  // these measurement builds set speeds and the GPS themselves, starting as they did before the two were on by default
@@ -1243,8 +1252,13 @@ static uint32_t lastActivity = 0;
 static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool asleepHave = false; static int asleepMin = 0, asleepMax = -32768, asleepUsbSkipped = 0;   // battery current sampled while the backlight was off
 // Power items, switched while the screen is off. The P serial command turns each off or on to measure what it saves.
 static bool setupMode = false;
+#ifdef BOARD_TDECK
+static bool pwrPanel = false, pwrSd = false;                 // the T-Deck only turns the backlight off: the panel, the card and the processor stay awake
+static bool pwrGps = true, pwrSleep = false;
+#else
 static bool pwrPanel = true, pwrSd = true;                  // true = this saving is active
 static bool pwrGps = true, pwrSleep = true;                 // pwrSleep: light sleep between events while the screen is off
+#endif
 static uint32_t nmeaOk[2] = {0, 0}, nmeaBad[2] = {0, 0};           // GPS lines read, [0] at 80 MHz or more, [1] below (PW prints them)
 static uint32_t gpsWinBytes = 0;                                       // characters the GPS has sent during this wake-up (for the GPS window log)
 static uint32_t lastGpsByte = 0;                                  // when the GPS last sent a character (light sleep waits until it has been quiet a moment)
@@ -1604,6 +1618,9 @@ static void radioChannelApply() {
   Serial.printf("radio now %.4f MHz, SF%d, %g kHz%s\n", radioFreq, radioSf, (double)radioBw, st == RADIOLIB_ERR_NONE ? "" : " (set up again)");
 }
 static void applySettings() {
+#ifdef BOARD_TDECK
+  tdeckLimits();
+#endif
   screenState = 0; powerApply(); lastActivity = millis();
   tft.setBrightness(S.brightness);
   haptic.enabled = S.haptic; M.setCall(S.call);
@@ -1638,15 +1655,9 @@ static void handleSave() {
   if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
   webReply(200, "application/json", "{\"ok\":true}");
 }
-#ifdef BOARD_TDECK
-static void openMapMenu(int sel);
-#endif
 static void startSetup() {
-#ifdef BOARD_TDECK
-  openMapMenu(0); say("No phone setup yet: use these"); return;       // stage 2; the pager's own settings menus work here
-#endif
   uint8_t mac[6]; WiFi.macAddress(mac);
-  snprintf(apSsid, sizeof apSsid, "Pager-%02X%02X", mac[4], mac[5]);
+  snprintf(apSsid, sizeof apSsid, SCREEN_NARROW ? "TDeck-%02X%02X" : "Pager-%02X%02X", mac[4], mac[5]);
   static const char alpha[] = "abcdefghjkmnpqrstuvwxyz23456789";             // no look-alike characters
   for (int i = 0; i < 8; i++) apPass[i] = alpha[esp_random() % (sizeof alpha - 1)];
   apPass[8] = 0;
@@ -1660,7 +1671,12 @@ static void startSetup() {
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
   WiFi.softAP(apSsid, apPass);
   WiFi.setSleep(false);                                    // WiFi power saving makes phones drop or stall on a soft AP
-  web.on("/", HTTP_GET, []() { noteReq(); web.sendHeader("Cache-Control", "no-store"); web.send_P(200, "text/html", SETUP_PAGE); });
+  web.on("/", HTTP_GET, []() { noteReq(); web.sendHeader("Cache-Control", "no-store");
+#ifdef BOARD_TDECK
+    web.setContentLength(CONTENT_LENGTH_UNKNOWN); web.send(200, "text/html", ""); web.sendContent_P(SETUP_PAGE); web.sendContent_P(TDECK_PAGE_EXTRA); web.sendContent(""); });
+#else
+    web.send_P(200, "text/html", SETUP_PAGE); });
+#endif
   web.on("/settings.json", HTTP_GET, []() { noteReq(); webReply(200, "application/json", settingsToJson(S).c_str()); });
   web.on("/save", HTTP_POST, []() { noteReq(); handleSave(); });
   web.on("/sym0.png", HTTP_GET, []() { noteReq(); web.send_P(200, "image/png", (const char *)sym0Start, sym0End - sym0Start); });
@@ -1675,11 +1691,21 @@ static void stopSetup() {
   setupMode = false; dirty = true;
 }
 static void drawSetup() {
-#ifdef BOARD_TDECK
-  if (!setupMode) return;
-#endif
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;
   D.fillScreen(TFT_BLACK);
+#if SCREEN_NARROW
+  D.fillRect(0, 0, SCREEN_W, 15, C_BAR); D.setTextSize(1);
+  D.setTextColor(TFT_CYAN); D.setCursor(4, 4); D.print("1  JOIN THE WIFI");
+  D.setCursor(202, 4); D.print("2  OPEN THE PAGE");
+  char pay[64]; snprintf(pay, sizeof pay, "WIFI:T:WPA;S:%s;P:%s;;", apSsid, apPass);
+  D.fillRect(4, 18, 138, 138, TFT_WHITE);   D.qrcode(pay, 7, 21, 132, 4);                       // version 4 = 33 modules, 4 px each
+  D.fillRect(178, 18, 138, 138, TFT_WHITE); D.qrcode("http://192.168.4.1", 184, 24, 125, 2);    // version 2 = 25 modules, 5 px each
+  D.setTextSize(1); D.setTextColor(C_GRAY); D.setCursor(4, 165); D.print("WiFi name"); D.setCursor(4, 184); D.print("Password"); D.setCursor(4, 203); D.print("Page");
+  D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(70, 161); D.print(apSsid); D.setCursor(70, 180); D.print(apPass); D.setCursor(70, 199); D.print("192.168.4.1");
+  D.setTextSize(1); D.setTextColor(TFT_WHITE); D.setCursor(4, 218); D.printf("Phones joined: %d   pages: %d", WiFi.softAPgetStationNum(), evReq);
+  if (savedAt && millis() - savedAt < 6000) { D.setTextColor(TFT_GREEN); D.setCursor(224, 218); D.print("Settings saved"); }
+  D.setTextColor(C_GRAY); D.setCursor(4, 230); D.print("Exit: Enter, Backspace or a trackball press");
+#else
   D.fillRect(0, 0, 480, 15, C_BAR); D.setTextSize(1);
   D.setTextColor(TFT_CYAN); D.setCursor(4, 4); D.print("1  JOIN THE WIFI");
   D.setCursor(194, 4); D.print("PHONE SETUP");
@@ -1707,6 +1733,7 @@ static void drawSetup() {
   if (savedAt && millis() - savedAt < 6000) { D.setTextColor(TFT_GREEN); D.setCursor(x, 183); D.print("Settings saved"); }
   D.setTextColor(C_GRAY); D.setCursor(x, 203); D.print("Exit: Enter, Backspace");
   D.setCursor(x, 212); D.print("or a knob press");
+#endif
   if (batBoxLevel) drawBatBox(D);                            // a battery warning covers the setup screen too
   if (fbOk) fb.pushSprite(0, 0);
 }
@@ -2031,7 +2058,11 @@ static void batteryWatchTick() {
     return;
   }
   static uint32_t seen = 0; if (batReads == seen) return; seen = batReads;
+#ifdef BOARD_TDECK
+  int pct = batPct, mv = 0; bool external = batCharging;     // warnings only, from the estimated percentage: with no voltage given, "empty" is never reached
+#else
   int pct = batPct, mv = batMv; bool external = batCharging || usbPresent();
+#endif
 #ifdef BATTERY_TEST
   // TEST BUILD ONLY (env:battest): on battery the readings are made up, to hear every warning and see the real switch-off in a few minutes.
   static uint32_t unpluggedAt = 0;
@@ -2061,11 +2092,7 @@ static void openMainMenu() {
       else snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  USB was plugged in");
     } else { strcpy(mainMenu.info1, "Battery current: no reading from the gauge"); } }
 #endif
-#ifdef BOARD_TDECK
-  mmAdd("Messages", MA_MESSAGES); mmAdd("Beacon now", MA_BEACON);      // no phone setup yet
-#else
   mmAdd("Messages", MA_MESSAGES); mmAdd("Phone setup", MA_SETUP); mmAdd("Beacon now", MA_BEACON);
-#endif
   if (!chase.followingMe()) { char t[32]; snprintf(t, sizeof t, "Following %s: follow me", chase.call); mmAdd(t, MA_FOLLOW_ME); }
   else if (nOrd && selCall[0]) { char t[32]; snprintf(t, sizeof t, "Follow %s", selCall); mmAdd(t, MA_FOLLOW_STATION); }     // the station selected in the list
   mmAdd(chase.keepScreen ? "Screen is kept on: turn off" : "Keep screen on...", chase.keepScreen ? MA_KEEP_OFF : MA_KEEP_ASK);
@@ -2379,6 +2406,7 @@ static void tdeckBall() {
   static BallSteps ball[BALL_DIRS];
   int up = ball[BALL_UP].take(ballEdges[BALL_UP]), down = ball[BALL_DOWN].take(ballEdges[BALL_DOWN]);
   int left = ball[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ball[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
+  if ((up || down || left || right) && screenTouch()) return;              // the screen was off: this roll only wakes it
   bool plainMap = !helpOn && !mainMenu.on && !gpsScreen && !ui.active() && !creditsOn && stView != 3 && mode != M_LIST;
   if (!plainMap) { if (up != down) knobSteps += up - down; return; }      // up on the knob = up the list
   if (up == down && left == right) return;

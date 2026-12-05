@@ -1,6 +1,6 @@
 // The T-Deck has no clock chip the application uses (the time comes from the GPS) and no fuel gauge: the battery figure is estimated from its
-// voltage (../battery.h). usbPresent() still answers yes always, so there is no light sleep, no power off and no low battery warning or
-// switch-off on an estimate that has not been checked.
+// voltage (../battery.h). usbPresent() still answers yes always, so there is no light sleep and no power off. Low battery warnings
+// come from the estimate; there is never a switch-off.
 #pragma once
 #include <Arduino.h>
 #include "pins.h"
