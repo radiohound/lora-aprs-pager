@@ -2,6 +2,7 @@
 // Included by app.cpp AFTER the stations table, drawSymbol(), the haptic object and the Messenger `M` exist; it uses them directly.
 // Knob rule (docs/messaging.md): everything works with the knob alone: turn = move, press = open/select, long press = menu.
 #pragma once
+#include "pixwrap.h"
 #include <string>
 #include <vector>
 #include "textedit.h"
@@ -296,10 +297,10 @@ struct MsgUi {
     header(D, "New message", 0);
     // To: call sign, big
 #if SCREEN_NARROW
-    D.setTextSize(1); D.setFont(&lgfx::fonts::FreeMonoBold12pt7b); D.setTextColor(C_GRAY, C_BG); D.setCursor(4, 27); D.print("To");
+    D.setTextSize(1); D.setFont(&lgfx::fonts::DejaVu18); D.setTextColor(C_GRAY, C_BG); D.setCursor(4, 28); D.print("To");
     uint16_t toBg = focus == 0 ? C_SEL : C_BAR;
     D.fillRect(36, 20, 214, 34, toBg);
-    D.setFont(&lgfx::fonts::FreeMonoBold18pt7b); D.setTextColor(TFT_CYAN, toBg); D.setCursor(40, 23); D.print(to.buf);
+    D.setFont(&lgfx::fonts::DejaVu24); D.setTextColor(TFT_CYAN, toBg); D.setCursor(42, 25); D.print(to.buf);
     if (focus == 0 && (millis() / 500) % 2) D.print("_");
     D.setFont(&lgfx::fonts::Font0);
 #else
@@ -311,15 +312,17 @@ struct MsgUi {
 #endif
     drawPeerIcon(D, 270, 37, to.buf);
 #if SCREEN_NARROW
-    // message text, big, in a font drawn at its own size (the small built-in one looks blocky when enlarged): 14 letters a line, five lines
+    // message text, big, in a font drawn at its own size (the small built-in one looks blocky when enlarged): five lines
     uint16_t bBg = focus == 1 ? C_SEL : C_BAR;
     D.fillRect(6, 60, SCREEN_W - 12, 130, bBg);
-    std::vector<std::string> w; std::string t = body.buf; if (focus == 1 && (millis() / 500) % 2) t += "_"; wrapInto(w, t, 14);
-    D.setTextSize(1); D.setFont(&lgfx::fonts::FreeMonoBold18pt7b); D.setTextColor(TFT_WHITE, bBg);
-    for (size_t i = 0; i < w.size() && i < 5; i++) { D.setCursor(12, 61 + (int)i * 26); D.print(w[i].c_str()); }
+    D.setTextSize(1); D.setFont(&lgfx::fonts::DejaVu24); D.setTextColor(TFT_WHITE, bBg);
+    std::string t = body.buf; if (focus == 1 && (millis() / 500) % 2) t += "_";
+    std::vector<std::string> w = pixWrap(t, SCREEN_W - 24, [&D](const std::string &x) { return (int)D.textWidth(x.c_str()); });
+    const size_t from = w.size() > 5 ? w.size() - 5 : 0;                          // very wide letters can need more: show where the typing is
+    for (size_t i = from; i < w.size(); i++) { D.setCursor(12, 63 + (int)(i - from) * 25); D.print(w[i].c_str()); }
     std::string info = msg::messageInfo(to.len ? to.buf : "N0CALL", body.buf, "12345");
     int frame = 3 + (int)msg::tnc2(S.call, TOCALL, S.path, info).size();
-    D.setFont(&lgfx::fonts::FreeMonoBold9pt7b); D.setTextColor(body.len > 60 ? TFT_ORANGE : C_GRAY, C_BG); D.setCursor(8, 194);
+    D.setFont(&lgfx::fonts::DejaVu18); D.setTextColor(body.len > 60 ? TFT_ORANGE : C_GRAY, C_BG); D.setCursor(8, 194);
     D.printf("%d/%d  %.1f s on air", body.len, msg::MAX_TEXT, loraAirtimeMs(radioSf, radioBw, frame) / 1000.0);
     D.setFont(&lgfx::fonts::Font0); D.setCursor(8, 215); D.setTextColor(canned >= 0 ? TFT_YELLOW : C_GRAY, C_BG);
     D.printf("Roll for quick replies: %.24s", canned >= 0 ? CANNED[canned] : "(none)");
