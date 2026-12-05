@@ -45,7 +45,9 @@ the adapter, the cable, the driver and a misread pin before the T-Deck is involv
 ## 2. Wire the header
 
 The keyboard's header is a row of **six holes** at the board's edge, near the speaker and the small square ESP32-C3, beside the reset button.
-LilyGO's order, from the reset button end (their README and its picture `images/c3_boot.jpg`):
+LilyGO's order, from the reset button end (their README, and [their photograph of it](https://github.com/Xinyuan-LilyGO/T-Deck/blob/master/images/c3_boot.jpg)):
+
+![The six holes and how the adapter connects to them](tdeck-keyboard/header.png)
 
 | Hole | 1 | 2 | 3 | 4 | 5 | 6 |
 |---|---|---|---|---|---|---|
