@@ -5,6 +5,7 @@ hall echo.  Needs numpy.  Usage:  python3 tools/make_startup_sound.py"""
 import math, os, random
 import numpy as np
 R = 16000
+PEAK = 3750          # a quarter of full strength (12 dB down) below the other sounds: at their level it grated, heard at every start
 random.seed(7)
 
 def env(n, attack, release):
@@ -55,7 +56,7 @@ def main():
         i = int(at*R); mix[i:i+len(sig)] += level*sig[:len(mix)-i]
     mix = hall(mix, .6); mix = np.tanh(1.4*mix/np.max(np.abs(mix)))
     mix *= np.minimum(1, (len(mix)-np.arange(len(mix)))/(0.3*R))
-    data = (mix/np.max(np.abs(mix))*15000).astype("<i2").tobytes()
+    data = (mix/np.max(np.abs(mix))*PEAK).astype("<i2").tobytes()
     open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "boards", "tdeck", "startup.pcm"), "wb").write(data)
     print(len(data), "bytes,", len(data)/2/R, "s")
 
