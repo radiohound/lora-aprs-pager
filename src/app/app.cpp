@@ -68,10 +68,6 @@ static void rxApply();
 #ifdef BOARD_TDECK
 #include "../menu.h"
 #endif
-#ifdef BOARD_TX_BEACONS_ONLY
-#include "../beacontx.h"
-static BeaconTx beaconTx;
-#endif
 #include "textedit.h"
 #include "chargercfg.h"
 #include <sd_diskio.h>
@@ -1827,9 +1823,6 @@ static void gpsRead() {
 // moving (fixhold.h); the radio needs nothing from the processor meanwhile, and the display and card can use the bus. With the screen off it
 // is the library's plain blocking send, as before.
 static int radioSend(const unsigned char *f, size_t len) {
-#ifdef BOARD_TX_BEACONS_ONLY
-  if (!beaconTx.open) { (void)f; (void)len; return RADIOLIB_ERR_TX_TIMEOUT; }   // only beacons and status reports are sent
-#endif
 #ifdef NO_TRANSMIT
   // TEST BUILD for a pager without a LoRa antenna (env:notx): nothing is ever sent. Every transmission in this firmware goes through here.
   (void)f; Serial.printf("NO TRANSMIT build: %u bytes not sent\n", (unsigned)len); return -1;
@@ -1864,9 +1857,6 @@ static int radioSend(const unsigned char *f, size_t len) {
 // Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12, far less at a lower spreading factor.
 static int txFrame(const unsigned char *f, size_t len) {
   if (demoMode) return 1;                              // demo mode never transmits
-#ifdef BOARD_TX_BEACONS_ONLY
-  if (!beaconTx.open) return 1;                          // nothing sent, and the radio goes on receiving
-#endif
   bool free = false;
   for (int tries = 0; tries < 3 && !free; tries++) {
     pstage(20); int c = scanChannelBounded(); pstage(21);
@@ -1929,9 +1919,6 @@ static bool sendBeacon(bool automatic = false) {
   if (!len) { say("Beacon too long"); return false; }
   say("Sending beacon..."); if (!ui.active() && screenState != 2) render();   // never draw while the screen is off: the panel is asleep and its bus was just woken from light sleep
   double sentLat = gps.fix.lat, sentLon = gps.fix.lon;          // newer reports may be read while it is being sent
-#ifdef BOARD_TX_BEACONS_ONLY
-  BeaconTx::Permit permit(beaconTx);                // for this beacon, until this function returns
-#endif
   int r = txFrame(f, len);
   blogBeacon('B', r);
   if (r == 1) { say("Channel busy: beacon skipped"); return false; }
@@ -1949,9 +1936,6 @@ static void sendStatus() {
   unsigned char f[200];
   size_t len = aprsBuildStatus(f, sizeof f, S.call, TOCALL, S.path, S.status);
   if (!len) { statusPlan.cancel(); return; }
-#ifdef BOARD_TX_BEACONS_ONLY
-  BeaconTx::Permit permit(beaconTx);
-#endif
   int r = txFrame(f, len);
   blogBeacon('S', r);
   if (r == 0) statusPlan.sent(millis()); else statusPlan.notSent(millis());
@@ -2077,7 +2061,7 @@ static void openMainMenu() {
       else snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  USB was plugged in");
     } else { strcpy(mainMenu.info1, "Battery current: no reading from the gauge"); } }
 #endif
-#ifdef BOARD_TX_BEACONS_ONLY
+#ifdef BOARD_TDECK
   mmAdd("Messages", MA_MESSAGES); mmAdd("Beacon now", MA_BEACON);      // no phone setup yet
 #else
   mmAdd("Messages", MA_MESSAGES); mmAdd("Phone setup", MA_SETUP); mmAdd("Beacon now", MA_BEACON);
