@@ -1407,6 +1407,9 @@ static void ubxSend(const uint8_t *f, size_t n) { Serial1.write(f, n); }
 #define GPS_HINT_CHECK 1
 #if GPS_HINT_CHECK
 struct HintRes { int tries = 0; int type = -1, info = -1; uint32_t ms = 0; };      // type: -1 no answer, 0 not used, 1 accepted
+#ifdef BOARD_TDECK
+static uint32_t tdWakeHints = 0, tdWakeTimeOk = 0, tdWakePosOk = 0;     // the hints given after wakes (gpsWakeHint)
+#endif
 static HintRes hintPos, hintTime; static int hintAckOn = -1; static bool hintHavePos = false, hintHaveTime = false;
 // Send one message and read the receiver's output until the wanted answer arrives or 1.5 s pass.
 template <class F> static bool gpsAsk(const uint8_t *f, size_t n, F wanted) {
@@ -1432,6 +1435,9 @@ static void gpsHintLine(const char *name, bool have, const HintRes &r) {
 static void gpsHintReport() {
   Serial.printf("GPS acknowledgments: %s\n", hintAckOn == 1 ? "switched on" : (hintAckOn == 0 ? "REFUSED" : "no answer"));
   gpsHintLine("position", hintHavePos, hintPos); gpsHintLine("time", hintHaveTime, hintTime);
+#ifdef BOARD_TDECK
+  Serial.printf("GPS hints after wakes: %lu given; time accepted %lu, position accepted %lu\n", (unsigned long)tdWakeHints, (unsigned long)tdWakeTimeOk, (unsigned long)tdWakePosOk);
+#endif
 }
 #endif
 static void gpsHint() {
@@ -1451,6 +1457,23 @@ static void gpsHint() {
   if (t > 1700000000UL) ubxSend(f, ubxMgaTime(t, 5, f));    // the RTC time, good to a few seconds
 #endif
 }
+#ifdef BOARD_TDECK
+// After a sleep the T-Deck tells the GPS the time and about where it is: the module has no clock crystal here, so it is not expected to keep
+// time while asleep, and the processor's clock (set from the GPS, running since) does. By a window, with this missing, wakes that should have taken
+// seconds took 13 to 180 s or found nothing (that this is the reason is not yet shown). PW prints how the last hints were received.
+static double wakeLat = 999, wakeLon = 999;
+static void gpsWakeHint() {
+  if (demoMode || wakeLat > 900 || utcNow() < 1700000000UL) return;
+  uint8_t f[40]; ubxSend(f, ubxAckAidingOn(f)); tdWakeHints++;
+  auto ask = [&](size_t n, uint8_t type, HintRes &r) {                       // one try each: a lost answer must not hold the loop for long
+    uint32_t t0 = millis(); r = HintRes(); r.tries = 1;
+    gpsAsk(f, n, [&](const UbxScan &s) { if (!ubxIsMgaAck(s, type)) return false; r.type = s.pl[0]; r.info = s.pl[2]; return true; });
+    r.ms = millis() - t0; esp_task_wdt_reset(); return r.type == 1;
+  };
+  hintHaveTime = true; if (ask(ubxMgaTime(utcNow(), 3, f), 0x10, hintTime)) tdWakeTimeOk++;
+  hintHavePos = true; if (ask(ubxMgaPos((int32_t)lround(wakeLat * 1e7), (int32_t)lround(wakeLon * 1e7), 1000000UL, f), 0x01, hintPos)) tdWakePosOk++;      // good to 10 km
+}
+#endif
 static void gpsPosSave() {                                  // remember where we are, but rarely: after a move of 3 km or more, never more often than every 10 minutes
   static double sLat = 999, sLon = 999; static uint32_t at = 0;
   if (demoMode || !gps.fix.valid || gps.fix.sats < 4) return;
@@ -1613,7 +1636,13 @@ static void gpsWake() {
 static void gpsWakeCheck() {                                // every pass, screen on or off: did the receiver hear the wake-up? (gpsduty.h)
   if (!gpsAwaiting || gpsSleeping) return;
   uint32_t now = millis();
-  if (gpsWinBytes >= GPS_ANSWER_BYTES) { gpsAwaiting = false; gpsFirstDataMs = std::max<uint32_t>(now - gpsOnAt, 1); return; }
+  if (gpsWinBytes >= GPS_ANSWER_BYTES) {
+    gpsAwaiting = false; gpsFirstDataMs = std::max<uint32_t>(now - gpsOnAt, 1);
+#ifdef BOARD_TDECK
+    gpsWakeHint();                                            // it is listening now
+#endif
+    return;
+  }
   GpsRewake r = gpsRewakeStep(now - gpsSentAt, gpsWinBytes, gpsRewakes);
   if (r == GPS_WAIT) return;
   if (r == GPS_REOPEN_AND_SEND) { Serial1.end(); delay(5); Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX); }
@@ -1995,6 +2024,9 @@ static void gpsRead() {
     if (!gpsUpdate) continue;
     gateFix();
     if (gps.fix.valid) gpsEverFix = true;
+#ifdef BOARD_TDECK
+    if (gps.fix.valid) { wakeLat = gps.fix.lat; wakeLon = gps.fix.lon; }
+#endif
     myFix.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis(), utcNow());
     pred.fix(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, gps.fix.courseDeg, millis());
     // only redraw when my dot would move at least a pixel at this zoom, or the fix appeared/vanished
