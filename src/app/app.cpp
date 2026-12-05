@@ -663,13 +663,24 @@ static bool gpsEverFix = false;                                      // any GPS 
 #include "gpsscreen.h"
 static bool helpOn = false; static int helpPage = 0;       // Help screen: page 0 = keys, page 1 = QR code for the SD card guide
 static const char *HELP_URL = "https://github.com/radiohound/lora-aprs-pager";
+#ifdef BOARD_TDECK
+// The start-up picture (the top half of the screen), with the version under it.
+static void drawSplash(lgfx::LovyanGFX &D) {
+  D.drawPng(splashStart, (uint32_t)(splashEnd - splashStart), 0, 0);
+  D.setTextSize(1); D.setFont(smooth11()); D.setTextColor(D.color565(120, 140, 165), D.color565(6, 14, 28));
+  D.setCursor((SCREEN_W - (int)D.textWidth(FW_VERSION)) / 2, 105); D.print(FW_VERSION);
+  D.setFont(&lgfx::fonts::Font0);
+}
+#endif
 // ---- Map credits: the credits.txt files that come with the maps (/LoRa_Tracker/Vector/ and the raster region's folder). Shown at start-up
 // for at least 5 s, until there is a GPS fix (60 s at most) or any key or the knob closes it; again in Help.
 static std::vector<std::string> creditLines, creditHelp;                // wrapped for the small window, and for the Help page
 static bool creditsOn = false; static uint32_t creditsAt = 0;
-static const size_t CREDIT_COLS = SCREEN_NARROW ? 50 : 60, CREDIT_ROWS = 60;                 // the window is narrow and scrolls
+static const size_t CREDIT_COLS = SCREEN_NARROW ? 46 : 60, CREDIT_ROWS = 60;                 // the window is narrow and scrolls
 static const int CREDIT_SHOWN = 8, CREDIT_LINE = 10;                   // lines in view, pixels a line
 static int creditScrollShown = -1;            // fits the window drawn over the map
+static bool creditsOnSplash = false;          // T-Deck, at start-up: the window sits under the start-up picture instead of over the map
+static int creditShown() { return creditsOnSplash ? 6 : CREDIT_SHOWN; }
 static std::string readText(const String &path) {
   std::string t; File f = SD.open(path);
   if (f && !f.isDirectory()) { char b[128]; int n; while (t.size() < 2000 && (n = f.read((uint8_t *)b, sizeof b)) > 0) t.append(b, n); }
@@ -686,17 +697,21 @@ static void creditsLoad() {
   creditHelp.clear(); if (!creditsWrap(all, (SCREEN_W - 16) / 6, (SCREEN_H - 28) / 11, creditHelp)) creditHelp.back() = "(more in the credits.txt files on the card)";
 }
 static int creditTextPx() { return (int)creditLines.size() * CREDIT_LINE; }
-static int creditViewPx() { int n = (int)creditLines.size(); return (n < CREDIT_SHOWN ? n : CREDIT_SHOWN) * CREDIT_LINE; }
+static int creditViewPx() { int n = (int)creditLines.size(); return (n < creditShown() ? n : creditShown()) * CREDIT_LINE; }
 static void drawCreditLines(lgfx::LovyanGFX &D, int top) {
   D.setTextColor(TFT_WHITE); for (size_t i = 0; i < creditHelp.size(); i++) { D.setCursor(8, top + (int)i * 11); D.print(creditHelp[i].c_str()); }
 }
 // A small window over the map, in the style of the menu; the text scrolls by itself (credits.h).
 static void drawCredits(lgfx::LovyanGFX &D) {
   const int w = (int)CREDIT_COLS * 6 + 12, top = 20, foot = 28, view = creditViewPx();
-  int h = top + 6 + view + foot, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+  int h = top + 6 + view + foot, x = (SCREEN_W - w) / 2, y = creditsOnSplash ? SCREEN_H - 3 - h : (SCREEN_H - h) / 2;
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014); D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
-  D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(x + 8, y + 5); D.print("Map credits");
+  D.setTextSize(1);
+#ifdef BOARD_TDECK
+  D.setFont(smooth11());
+#endif
+  D.setTextColor(TFT_CYAN); D.setCursor(x + 8, y + 5); D.print("Map credits");
   int off = creditsScroll(millis() - creditsAt, creditTextPx(), view); creditScrollShown = off;
   D.setClipRect(x, y + top + 2, w, view);
   D.setTextColor(TFT_WHITE); for (size_t i = 0; i < creditLines.size(); i++) { int ly = y + top + 3 + (int)i * CREDIT_LINE - off; if (ly > y + top - CREDIT_LINE && ly < y + top + 2 + view) { D.setCursor(x + 6, ly); D.print(creditLines[i].c_str()); } }
@@ -704,14 +719,18 @@ static void drawCredits(lgfx::LovyanGFX &D) {
   int fy = y + h - foot + 3; D.drawFastHLine(x + 4, fy - 2, w - 8, 0x4208);
   D.setTextColor(TFT_YELLOW); D.setCursor(x + 8, fy + 3);
   if (gps.fix.valid) D.print("GPS: position found"); else { uint32_t t = millis() / 1000; D.printf("GPS: searching %lu:%02lu", (unsigned long)(t / 60), (unsigned long)(t % 60)); }
-  D.setTextColor(0xC618); D.setCursor(x + w - 8 - 6 * 22, fy + 3); D.print("any key or knob: close");
+  D.setTextColor(0xC618); const char *how = SCREEN_NARROW ? "any key: close" : "any key or knob: close";
+  D.setCursor(x + w - 8 - (int)D.textWidth(how), fy + 3); D.print(how);
   D.setCursor(x + 8, fy + 14); D.print("Licences: github.com/radiohound/lora-aprs-pager");
+#ifdef BOARD_TDECK
+  D.setFont(&lgfx::fonts::Font0);
+#endif
 }
-static void creditsClose() { if (creditsOn) { creditsOn = false; dirty = true; } }
+static void creditsClose() { if (creditsOn) { creditsOn = creditsOnSplash = false; dirty = true; } }
 static void creditsTick(bool visible) {
   if (!creditsOn) return;
   uint32_t open = millis() - creditsAt;
-  if (creditsMayClose(open, creditTextPx(), creditViewPx(), gps.fix.valid)) { creditsClose(); return; }
+  if (creditsMayClose(open, creditTextPx(), creditViewPx(), creditsOnSplash || gps.fix.valid)) { creditsClose(); return; }     // the start-up screen does not wait for GPS: 5 s, longer only to finish scrolling
   static uint32_t at = 0;                          // only the window is drawn again, over the map already in the buffer: smooth, and cheap
   bool moved = creditsScroll(open, creditTextPx(), creditViewPx()) != creditScrollShown;
   if (fbOk && visible && !mainMenu.on && !helpOn && (moved || millis() - at >= 1000) && millis() - at >= 80) { at = millis(); drawCredits(fb); fb.pushSprite(0, 0); }
@@ -1179,6 +1198,9 @@ static void render() {
     D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(cx - 6 * (int)strlen(a), 146); D.print(a);
     D.setTextColor(TFT_WHITE); D.setCursor(cx - 6 * (int)strlen(b), 168); D.print(b); D.setTextSize(1);
   }
+#ifdef BOARD_TDECK
+  if (creditsOn && creditsOnSplash) drawSplash(D);
+#endif
   if (creditsOn) drawCredits(D);
   if (mainMenu.on) drawMainMenu(D);
   if (helpOn) drawHelp(D);
@@ -1211,7 +1233,10 @@ static CardFormat probeCard() {
 // not built for it yet (the screen dims and goes off; nothing else sleeps).
 static void tdeckLimits() {
   S.gyroHeading = false; S.haptic = false;
-  S.slow40 = false; S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false;     // the GPS may sleep (it is the pager's module)
+  S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false;     // the GPS may sleep (it is the pager's module); the processor may slow to 40 MHz
+#ifdef TDECK_MEASURE
+  S.slow40 = false;                                                 // the measuring build sets speeds itself
+#endif
 }
 #endif
 void setup() {
@@ -1246,10 +1271,8 @@ void setup() {
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
 #ifdef BOARD_TDECK
   // the start-up picture, with the version under it: reading the card takes a moment
-  tft.drawPng(splashStart, (uint32_t)(splashEnd - splashStart), 0, 0);
-  tft.setFont(smooth11()); tft.setTextColor(tft.color565(120, 140, 165), tft.color565(6, 14, 28));
-  tft.setCursor((SCREEN_W - (int)tft.textWidth(FW_VERSION)) / 2, 222); tft.print(FW_VERSION);
-  tft.setFont(&lgfx::fonts::Font0); tft.setTextColor(TFT_GREEN, TFT_BLACK);
+  drawSplash(tft);
+  tft.setTextColor(TFT_GREEN, TFT_BLACK);
 #endif
   if (xpOk) { haptic.begin(xp); haptic.enabled = S.haptic; }
   fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr;
@@ -1305,6 +1328,10 @@ void setup() {
   say("TEST BUILD: transmitting is OFF");
 #endif
   creditsLoad(); creditsOn = !noMaps || haveVector; creditsAt = millis();
+#ifdef BOARD_TDECK
+  creditsOnSplash = creditsOn;
+  if (creditsOn) drawCredits(tft);                            // under the start-up picture already on the screen
+#endif
   if (noMaps && !haveVector && !rstIsCrash((int)esp_reset_reason())) say(noCard ? "No SD card: positions only, no maps" : "No maps on the card: positions only");
   if (noCard && cardWhy != CARD_NO_ANSWER) { say(cardFormatMessage(cardWhy)); noticeUntil = millis() + 20000; }     // a card is there: say what is wrong, long enough to read
 #ifdef BOARD_TDECK
@@ -1350,7 +1377,7 @@ static void saveSettings(const PagerSettings &x) {
   p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("startsnd", x.startSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   
 #ifdef BOARD_TDECK
-  p.putString("tdgps", "1");
+  p.putString("tdgps", "1"); p.putString("tdlp", "1");
 #endif
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
@@ -1365,8 +1392,12 @@ static PagerSettings loadSettings() {
   if (ok) { settingsUpgradeMove(x, p.isKey("move200")); settingsUpgradePower(x, p.isKey("pwron")); }
 #ifdef BOARD_TDECK
   if (ok && !p.isKey("tdgps")) x.gpsSleep = true;           // saved while the T-Deck could not command its GPS, and so with this off: on, once
+  if (ok && !p.isKey("tdlp")) { x.slow40 = true; if (x.dimSec == 60 && x.offSec == 300) { x.dimSec = 30; x.offSec = 60; } }   // once: 40 MHz on; the old default screen times become the T-Deck's
 #endif
   p.end();
+#ifdef BOARD_TDECK
+  if (!ok) { PagerSettings d; d.dimSec = 30; d.offSec = 60; return d; }     // the T-Deck's dimmed screen draws 22 mA more than its dark one
+#endif
   return ok ? x : PagerSettings();            // nothing saved yet, or damaged: the defaults
 }
 #ifdef BOARD_TDECK
@@ -1782,7 +1813,11 @@ static void screenTick() {
   // but not with USB power (the USB port) or in phone setup (WiFi). Measured with the GPS on: 52 mA at 80, 42 at 40; at 20 MHz GPS data broke.
   static bool usbIn = true; static uint32_t usbAt = 0;
   if (!(S.slow40 && screenState == 2)) { usbIn = true; usbAt = 0; }
+#ifdef BOARD_TDECK
+  else if (!usbAt || millis() - usbAt > 2000) { usbAt = millis() | 1; usbIn = tdBat.usb; }     // usbPresent() always says yes here
+#else
   else if (!usbAt || millis() - usbAt > 2000) { usbAt = millis() | 1; usbIn = usbPresent(); }
+#endif
   cpuSet(millis() - lastActivity <= 5000 ? 240 : ((S.slow40 && screenState == 2 && !setupMode && !demoMode && !usbIn) ? 40 : 80));
 #ifdef BOARD_TDECK
   if (pocket.on) {                                            // locked: lit only for a while after something lit it, whatever the screen settings say
@@ -2623,6 +2658,9 @@ static void pxRun() {
   Serial.println("PX done");
 }
 
+#ifdef TDECK_MEASURE
+#include "tdeckmeasure.h"
+#endif
 #ifdef POWER_TEST
 #include "powertest.h"
 #endif
@@ -2655,6 +2693,9 @@ static void tdeckBall() {
 void loop() {
   esp_task_wdt_reset(); pstage(5);
   rstHistAlive();
+#ifdef TDECK_MEASURE
+  tdMeasureTick();
+#endif
 #ifdef POWER_TEST
   powerTestTick();
 #endif
@@ -3090,5 +3131,5 @@ void loop() {
   else if (notice && millis() > noticeUntil && !dirty) { notice = nullptr; dirty = true; }
   // once, with the first screen (the map credits) up: list the map files, so that the first map that needs them does not wait. The credits'
   // clock starts again afterwards, so that none of the text goes by unseen.
-  { static bool listed = false; if (!listed && lastDraw && haveVector) { listed = true; vmListFiles(); if (creditsOn) creditsAt = millis(); } }
+  { static bool listed = false; if (!listed && lastDraw && haveVector) { listed = true; vmListFiles(); if (creditsOn && (!creditsOnSplash || creditTextPx() > creditViewPx())) creditsAt = millis(); } }
 }

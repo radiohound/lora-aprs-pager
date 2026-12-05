@@ -109,7 +109,8 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
   took 4.8 s; redraws took 0.2 to 0.3 s, and 0.7 s for a city at zoom 14. How, and the file formats, are in
   [docs/map-files.md](docs/map-files.md).
 - **Map credits.** At start-up a small window over the map scrolls through the `credits.txt` files that come with the maps. It closes once all of
-  it has been in view (5 s at least) and there is a GPS position, after 60 s at most, or at any key or the knob; the credits are also in Help,
+  it has been in view (5 s at least) and there is a GPS position, after 60 s at most, or at any key or the knob (on the T-Deck the window sits under the
+  start-up picture and does not wait for GPS: 5 s, longer only to finish scrolling); the credits are also in Help,
   page 4.
 - **It talks (new; in release v0.1.0-alpha.4 and later).** Choose the message sound **Text to Speech (read aloud)** and a message for you is read
   out: who it is from (the call sign in groups, "K 6, A T V, 7") and the text, with emoticons said by name. The voice is **PicoTTS** (American
@@ -441,10 +442,12 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   It stays silent after a crash or a restart of its own.
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
-- **Power saving so far:** the screen dims and turns off, its panel then sleeps (the unused touch controller sleeps all the time), and while the
-  screen is off the **GPS sleeps**, waking for a fix every minute while you move
-  and every few minutes once you stand still (the pager's schedule, without its motion sensor, so after standing still it can take that long to
-  notice you have set off). The processor and radio keep running. What it saves has not been measured. Switch it off with its power switch.
+- **Power saving so far:** the screen dims (after 30 s) and turns off (after 1 minute), the processor then runs at 40 MHz on battery, its panel then
+  sleeps (the unused touch controller sleeps all the time), and while the screen is off the **GPS sleeps**, waking for a fix every minute while you
+  move and every few minutes once you stand still (the pager's schedule, without its motion sensor, so after standing still it can take that long to
+  notice you have set off). The processor and radio keep running. Measured at the battery connector (3.95 V): about 106 mA with the screen full, 75 mA
+  dimmed, and 53 mA dark with the GPS asleep (60 mA awake), before the 40 MHz step, whose saving is not yet measured. Switch it off with its power
+  switch.
 - **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's light sleep and other savings. The GPS's power cannot be switched
   off on its own. The touchscreen is not used.
 
