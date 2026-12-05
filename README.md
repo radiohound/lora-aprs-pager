@@ -32,7 +32,7 @@ placed over a demo map.*
 Newest first, one line for each addition, with the date it was built. All releases are testing releases; what has and has not been tried is said
 under [What it does](#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
-### v0.1.0-alpha.4 (December 2026, *not yet released*): the pager talks, and can be set up without a phone
+### v0.1.0-alpha.4 (2026-12-04): the pager talks, and can be set up without a phone
 
 - 2026-12-04 The path chosen with the knob; "WIDE-1", which nobody repeats, is refused with a hint
 - 2026-12-04 **Settings menus on the pager**: Beacons, Beacon contents, Map, Screen and sound, GPS, power and clock
@@ -155,17 +155,17 @@ Written from scratch for the pager: everything on its own screen, rotary knob an
   out: who it is from (the call sign in groups, "K 6, A T V, 7") and the text, with emoticons said by name. The voice is **PicoTTS** (American
   English), made on the pager. A message is cut at 100 characters and the speech at 20 seconds; **a press of the wheel stops it**; it is read
   about 6 seconds after the message arrives, so that the acknowledgement goes first. Speech starts after about 1 to 2 seconds and **plays in the
-  background**, so the map, GPS, radio and keys go on. When the pager cannot do what you ask, it also says why in a few words. **Tried:** on
-  two pagers with speech started over USB: sample messages, long digit strings (cut at the limit), and zooming the map while it talked. **Not
-  yet tried: a message received over the air, stopping it with the wheel while it plays in the background, a drive, a long battery run.**
+  background**, so the map, GPS, radio and keys go on. When the pager cannot do what you ask, it also says why in a few words. **Tried** on two pagers: sample messages, long digit strings (cut at the limit), a received message read aloud, stopping it with
+  the wheel, zooming the map while it talked, and a spoken refusal. **Not yet tried:** speech during a long drive, and its effect on battery life.
   It uses about 1.6 MB of flash and about 2.5 MB of the extra memory.
 - **All settings on the pager (new).** Menu, **Settings**: **My station** (call sign, comment, status text, symbol, path, typed on the keyboard;
   the symbol also chosen by name with the knob, the path from the usual ones), **Beacons** and **Beacon contents**, **Radio**, **Map**, **Screen and sound**, and **GPS, power
   and clock**. A press moves a setting to its next usual value; an unusual value can still be set from the phone page. The rules are the phone
-  page's. **Checked by tests on a computer; the menus have hardly been walked through on a pager yet.**
+  page's. **Checked by tests on a computer and partly used on a pager** (path, sound, volume); not every setting has been walked through.
 - **Predicted position (new; off by default).** A GPS fix is always a moment old, so while moving, your marker can be drawn ahead of the last fix
   by the time since it arrived plus a quarter second, **never more than 1.25 s of travel**. Only the picture changes: beacons and distances use the
-  real fix. Needs about 8 km/h. Tested on a computer; switched on during one parked run; **not yet judged on a drive.**
+  real fix. Needs about 8 km/h. Tested on a computer and switched on for a day with a drive;
+  **how much it helps has not been judged by itself.**
 - **Battery gauge and charger (new).** The gauge chip forgets the battery's capacity when the battery is disconnected and then assumes 3000 mAh
   instead of **1500 mAh**: the pager now writes it back at start-up. The charger was left at its own default, a 2048 mA limit: the pager now sets
   **704 mA** (LilyGO's figure) and leaves the charge voltage at 4.208 V. Seen working on one pager. A charge from low takes about 3 hours
@@ -252,8 +252,8 @@ Written from scratch for the pager: everything on its own screen, rotary knob an
   that disagrees by more than 35 degrees three readings in a row wins at once (the pager moved on its mount, or the gyro drifted), and the GPS course is not
   used to correct while the gyro says it is turning (it lags a turn). Without the gyro it is the GPS alone, as before. **Tried:** the pager's own code was replayed on
   a recording of one 12 minute drive (screen on, GPS awake), with a transmission simulated every minute that pulled the GPS course off by 35 to 80 degrees:
-  the error inside the transmissions fell from a median of 59 degrees to 0.7, and jumps of 20 degrees or more between redraws from 23 to 3 (of 1,661). **Driven once** (a short town drive, setting on): the author found the direction steadier and more reliable. The pager's own records of that drive did
-  not include the direction the screen showed, so this is an impression, not a measurement; the USB command `Y` now prints a record of it for the next drive. The gyro runs
+  the error inside the transmissions fell from a median of 59 degrees to 0.7, and jumps of 20 degrees or more between redraws from 23 to 3 (of 1,661). **Driven** (setting on): the author found the direction steadier and the map rotation smooth. In the record of one hour of a later day, with 499
+  readings at 15 km/h or more, the shown direction was typically within 1 degree of a good GPS course, and at worst 15 degrees from it while transmitting. The USB command `Y` prints that record. The gyro runs
   only with the screen on, as before.
 - **Smart beaconing (new; off by default; turns tried on two short drives, speed timing not yet; in release v0.1.0-alpha.4 and later).** Switch it on on the phone setup
   page. The **While moving** time (60 s by default) is then used at 90 km/h (56 mph) and faster; slower, it is longer in proportion, up to 3
