@@ -240,7 +240,7 @@ struct MsgUi {
       std::string pv = (last.out ? "> " : "") + std::string(last.text); if (pv.size() > (SCREEN_W - 48) / 6) pv = pv.substr(0, (SCREEN_W - 48) / 6 - 1) + "~";
       D.setTextColor(last.out ? stateColor(last.state) : TFT_WHITE, bg); D.setCursor(36, y + 19); D.print(pv.c_str());
     }
-    footer(D, SCREEN_NARROW ? "roll: select  press: open  hold: menu  N: new  M" : "turn: select  press: open  hold: menu   N: new  M: map");
+    footer(D, SCREEN_NARROW ? "roll: pick  press: open  hold: menu  N: new  M: map" : "turn: select  press: open  hold: menu   N: new  M: map");
   }
   void drawThread(lgfx::LovyanGFX &D) {
     auto th = M.thread(peer); uint32_t now = millis();

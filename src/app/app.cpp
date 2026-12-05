@@ -616,8 +616,14 @@ static void drawRestarts(lgfx::LovyanGFX &D) {
     const RstRec &e = rstGet(rstHist, i); char when[20] = "time not set";
     if (e.utc) { LocalTime t = clockLocal(e.utc, S.utcOffset, S.usDst); snprintf(when, sizeof when, "%02d/%02d %02d:%02d", t.month, t.day, t.hour, t.min); }
     D.setTextColor(rstIsCrash(e.reason) ? TFT_RED : (e.reason == 9 ? TFT_YELLOW : TFT_WHITE));
+#if SCREEN_NARROW
+    const int ry = 42 + i * 22; if (ry + 18 > SCREEN_H) break;                       // two lines each: as many as fit
+    D.setCursor(8, ry); D.printf("%-12s  %s", when, rstName(e.reason));
+    D.setTextColor(0xC618); D.setCursor(92, ry + 10);
+#else
     D.setCursor(8, 44 + i * 15); D.printf("%-12s  %s", when, rstName(e.reason));
-    D.setTextColor(0xC618); D.setCursor(SCREEN_NARROW ? 200 : 290, 44 + i * 15);
+    D.setTextColor(0xC618); D.setCursor(290, 44 + i * 15);
+#endif
     if (i < rstHist.count - 1 || rstHist.starts > 1) D.printf("ran %s%uh %02um", rstIsCrash(e.reason) ? "" : "at least ", e.ranMin / 60, e.ranMin % 60);
     if (rstIsCrash(e.reason)) D.printf("  stage %u", e.stage);
   }
@@ -681,7 +687,7 @@ static void creditsTick(bool visible) {
 }
 static void drawHelp(lgfx::LovyanGFX &D) {
   D.fillRect(0, 0, SCREEN_W, SCREEN_H, 0x0014); D.drawFastHLine(0, 20, SCREEN_W, TFT_CYAN);
-  D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(6, 6); D.print(helpPage == 0 ? "HELP  1: keys" : helpPage == 1 ? "HELP  2: building the map SD card" : helpPage == 2 ? "HELP  3: restart history" : "HELP  4: map credits");
+  D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(6, 6); D.print(helpPage == 0 ? "HELP  1: keys" : helpPage == 1 ? (SCREEN_NARROW ? "HELP  2: map SD card" : "HELP  2: building the map SD card") : helpPage == 2 ? "HELP  3: restart history" : "HELP  4: map credits");
   D.setTextColor(0xC618); D.setCursor(SCREEN_W - 144, 6); D.print(SCREEN_NARROW ? "roll=page press=close" : "turn=page press=close");
   D.setTextColor(TFT_WHITE);
   if (helpPage == 3) drawCreditLines(D, 28);
