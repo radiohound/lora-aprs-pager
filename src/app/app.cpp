@@ -1115,6 +1115,9 @@ void setup() {
   bool xpOk = boardPowerOn(xp);
   tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
+#ifdef BOARD_TDECK
+  tft.setTextSize(3); tft.setCursor(88, 108); tft.print("Starting"); tft.setTextSize(1);   // reading the card takes a moment: not a black screen
+#endif
   if (xpOk) { haptic.begin(xp); haptic.enabled = S.haptic; }
   fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr;
 
@@ -1150,7 +1153,9 @@ void setup() {
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   gpsSendWake();   // wake the GPS if a restart caught it in backup mode (harmless if it is awake)
   delay(300);
+#ifndef BOARD_RX_ONLY
   gpsHint();
+#endif                // listen only: nothing reaches the GPS, so waiting 4.5 s for it to answer would only hold up the start
   keys.begin();
   radio = boardNewRadio();
   if (radioSetup()) radioOk = true;
