@@ -12,7 +12,9 @@ public:
   }
   bool ok() const { return _ok; }
   uint8_t poll() {                    // the next typed character, or 0
-    if (!_ok || Wire.requestFrom((uint8_t)ADDR_KEYBOARD, (uint8_t)1) != 1) return 0;
+    // asked even if it did not answer at the start: our low-power keyboard firmware does not answer while it sleeps
+    if (Wire.requestFrom((uint8_t)ADDR_KEYBOARD, (uint8_t)1) != 1) return 0;
+    _ok = true;
     return Wire.read();
   }
 private:

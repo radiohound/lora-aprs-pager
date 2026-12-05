@@ -81,6 +81,7 @@ static void rxApply();
 #include "../menu.h"
 #include "../pocketlock.h"
 #include "../sleeprule.h"
+#include "kbtalk.h"
 #include <driver/gpio.h>
 #endif
 #include "textedit.h"
@@ -2927,6 +2928,8 @@ void loop() {
       }
       if (c == 'S') sendScreenshot();
 #ifdef BOARD_TDECK
+      else if (c == '&') kbInfo();                             // what is the keyboard's firmware?
+      else if (c == '^') kbUpdate();                           // new keyboard firmware (tools/kb_update.py)
       else if (c == '?') { if (!gpsSleeping) gpsIdentify(); else Serial.println("gps: asleep; wake the screen first"); }   // what is the GPS?
 #endif
       else if (c == 'B') boardGaugeDump();
