@@ -10,6 +10,10 @@
 static const char *CANNED[] = {"OK", "QSL", "On my way", "Where are you?", "Running late", "73"};
 static const int NCANNED = 6;
 static const uint16_t C_BG = TFT_BLACK, C_SEL = 0x0010, C_GRAY = 0x8410, C_BAR = 0x2104;
+#if !SCREEN_NARROW
+#define NC_HEAD_OR C_BAR
+#define C_SOFT_OR C_GRAY
+#endif
 
 static uint32_t epochNow() { return utcNow(); }          // the RTC-backed clock: right at power-on and with no GPS
 static const Station *stationFor(const char *call) {
@@ -49,6 +53,9 @@ static void drawRich(lgfx::LovyanGFX &D, int x, int y, const std::string &t, int
 }
 #if SCREEN_NARROW
 #include "smoothfonts.h"
+#include "narrowui.h"
+#define NC_HEAD_OR NC_HEAD
+#define C_SOFT_OR NC_SOFT
 // The narrow screen reads messages in a font drawn at its own size, with letters of different widths: widths are measured, not counted.
 static const int BIG_LINE = 21, EMOTE_W = 18;
 // A conversation: rounded bubbles, ours white on blue at the right, theirs white on dark grey at the left; a yellow bar marks the chosen one.
@@ -251,20 +258,21 @@ struct MsgUi {
 
   // ---------------------------------------------------------------- drawing
   void header(lgfx::LovyanGFX &D, const char *title, int unread) {
-    D.fillRect(0, 0, SCREEN_W, 16, C_BAR); D.setTextSize(1);
+    const uint16_t top = SCREEN_NARROW ? NC_HEAD_OR : C_BAR;
+    D.fillRect(0, 0, SCREEN_W, 16, top); D.setTextSize(1);
 #if SCREEN_NARROW
     tinyFont(D); const int ty = 2;
 #else
     const int ty = 4;
 #endif
-    D.setTextColor(TFT_CYAN, C_BAR); D.setCursor(4, ty); D.print(title);
-    D.setTextColor(M.callOk() ? C_GRAY : TFT_ORANGE, C_BAR); D.setCursor(SCREEN_NARROW ? 142 : 300, ty);
+    D.setTextColor(TFT_CYAN, top); D.setCursor(4, ty); D.print(title);
+    D.setTextColor(M.callOk() ? (SCREEN_NARROW ? C_SOFT_OR : C_GRAY) : TFT_ORANGE, top); D.setCursor(SCREEN_NARROW ? 142 : 300, ty);
     if (M.callOk()) D.printf("as %s", M.myCall()); else D.print(SCREEN_NARROW ? "no call sign" : "set your call sign: Enter on the map");
-    if (unread > 0) { D.setTextColor(TFT_YELLOW, C_BAR); D.setCursor(SCREEN_NARROW ? 76 : 220, ty); D.printf("%d unread", unread); }
+    if (unread > 0) { D.setTextColor(TFT_YELLOW, top); D.setCursor(SCREEN_NARROW ? 76 : 220, ty); D.printf("%d unread", unread); }
 #if SCREEN_NARROW
     plainFont(D);
 #endif
-    drawClockBat(D, SCREEN_NARROW ? 236 : 372, 4, C_BAR, false); drawBatIcon(D, SCREEN_W);
+    drawClockBat(D, SCREEN_NARROW ? 236 : 372, 4, top, false); drawBatIcon(D, SCREEN_W);
   }
   void footer(lgfx::LovyanGFX &D, const char *hint) {
     D.fillRect(0, SCREEN_H - 12, SCREEN_W, 12, C_BAR); D.setTextSize(1);
@@ -275,6 +283,31 @@ struct MsgUi {
     D.setTextColor(C_GRAY, C_BAR); D.setCursor(4, SCREEN_H - 10); D.print(hint);
 #endif
   }
+#if SCREEN_NARROW
+  void drawConvs(lgfx::LovyanGFX &D) {
+    auto cv = M.conversations(); const int rowH = 34, top = 19, rows = (SCREEN_H - 13 - top) / rowH;
+    D.fillRect(0, 16, SCREEN_W, SCREEN_H - 16, NC_PAGE);
+    header(D, "Messages", M.unreadTotal());
+    convSel = constrain(convSel, 0, std::max(0, (int)cv.size() - 1));
+    if (cv.empty()) { ncText(D, smooth18(), 20, 80, NC_SOFT, NC_PAGE, "No messages yet."); ncText(D, smooth18(), 20, 106, NC_SOFT, NC_PAGE, "Press N to write one."); }
+    const int first = constrain(convSel - rows / 2, 0, std::max(0, (int)cv.size() - rows));
+    for (int r = 0; r < rows && first + r < (int)cv.size(); r++) {
+      const msg::Conv &c = cv[first + r]; const msg::Msg &last = M.m[c.lastIdx]; const bool sel = first + r == convSel;
+      const int y = top + r * rowH; const uint16_t bg = sel ? NC_PICK : NC_CARD;
+      D.fillRoundRect(4, y, SCREEN_W - 8, rowH - 2, 9, bg);
+      drawPeerIcon(D, 20, y + (rowH - 2) / 2, c.peer.c_str());                                  // in the middle of its row
+      ncText(D, smooth15b(), 38, y + 1, c.unread ? NC_NOTE : (uint16_t)TFT_WHITE, bg, c.peer.c_str());
+      if (c.unread) { D.fillCircle(204, y + 10, 8, NC_NOTE); char u[8]; snprintf(u, sizeof u, "%d", (int)c.unread); ncMiddle(D, smooth10(), 204, y + 5, TFT_BLACK, NC_NOTE, u); }
+      const std::string age = ageText(last.epoch); if (!age.empty()) ncRight(D, smooth10(), SCREEN_W - 12, y + 4, sel ? (uint16_t)TFT_WHITE : NC_SOFT, bg, age.c_str());
+      std::string pv = (last.out ? "> " : "") + std::string(last.text);
+      const int room = SCREEN_W - 38 - 14;
+      if (ncWidth(D, smooth11(), pv.c_str()) > room) { while (!pv.empty() && ncWidth(D, smooth11(), (pv + "...").c_str()) > room) pv.pop_back(); pv += "..."; }
+      ncText(D, smooth11(), 38, y + 18, sel ? (uint16_t)TFT_WHITE : NC_SOFT, bg, pv.c_str());
+      if (last.out) ncText(D, smooth11(), 38, y + 18, bubbleStateColor(last.state), bg, ">");
+    }
+    footer(D, "roll: pick  press: open  hold: menu  N: new  M: map");
+  }
+#else
   void drawConvs(lgfx::LovyanGFX &D) {
     auto cv = M.conversations(); const int rowH = 30, top = 18, rows = (SCREEN_H - 12 - top) / rowH;
     header(D, "Messages", M.unreadTotal());
@@ -312,6 +345,7 @@ struct MsgUi {
     }
     footer(D, SCREEN_NARROW ? "roll: pick  press: open  hold: menu  N: new  M: map" : "turn: select  press: open  hold: menu   N: new  M: map");
   }
+#endif
   void drawThread(lgfx::LovyanGFX &D) {
     auto th = M.thread(peer); uint32_t now = millis();
     thrSel = constrain(thrSel, 0, std::max(0, (int)th.size() - 1));
@@ -421,7 +455,7 @@ struct MsgUi {
 #if SCREEN_NARROW
     midFont(D); D.setTextColor(C_GRAY, C_BG); D.setCursor(8, 31); D.print("To");
     uint16_t toBg = focus == 0 ? C_SEL : C_BAR;
-    D.fillRect(36, 20, 214, 34, toBg);
+    D.fillRoundRect(36, 20, 214, 34, 8, toBg);
     bigFont(D); D.setTextColor(TFT_CYAN, toBg); D.setCursor(42, 28); D.print(to.buf);
     if (focus == 0 && (millis() / 500) % 2) D.print("_");
     D.setFont(&lgfx::fonts::Font0);
@@ -436,7 +470,7 @@ struct MsgUi {
 #if SCREEN_NARROW
     // the message text, in a font drawn at its own size (the small built-in one looks blocky when enlarged): six lines
     uint16_t bBg = focus == 1 ? C_SEL : C_BAR;
-    D.fillRect(6, 60, SCREEN_W - 12, 130, bBg);
+    D.fillRoundRect(6, 60, SCREEN_W - 12, 130, 8, bBg);
     bigFont(D); D.setTextColor(TFT_WHITE, bBg);
     std::string t = body.buf; if (focus == 1 && (millis() / 500) % 2) t += "_";
     std::vector<std::string> w = pixWrap(t, SCREEN_W - 24, [&D](const std::string &x) { return (int)D.textWidth(x.c_str()); });

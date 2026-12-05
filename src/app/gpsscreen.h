@@ -28,7 +28,7 @@ static uint16_t sysInk(char letter) { return letter == 'G' ? TFT_WHITE : letter 
 static uint16_t satColour(uint8_t cno) { return cno == 0 ? 0x8410 : cno < 25 ? TFT_RED : cno < 35 ? TFT_YELLOW : TFT_GREEN; }
 static void drawGpsScreen(lgfx::LovyanGFX &D) {
   uint32_t now = millis(); GsvSummary sum = gsvSummary(satTable, now);
-  D.fillRect(0, 0, SCREEN_W, SCREEN_H, TFT_BLACK); D.setTextSize(1);
+  D.fillRect(0, 0, SCREEN_W, SCREEN_H, TFT_BLACK); D.setTextSize(1);       // black throughout: the sky map's labels are shaded on it
   // ---- sky map: north up, the horizon on the rim, straight overhead in the middle ----
   const int cx = SCREEN_NARROW ? 72 : 109, cy = SCREEN_NARROW ? 78 : 111, R = SCREEN_NARROW ? 62 : 98;
   D.drawCircle(cx, cy, R, 0xC618); D.drawCircle(cx, cy, R * 2 / 3, 0x4208); D.drawCircle(cx, cy, R / 3, 0x4208);     // horizon, 30 and 60 degrees up
@@ -42,6 +42,34 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
     char lab[6]; snprintf(lab, sizeof lab, "%c%02d", gsvLetter(s.sys), s.id);
     D.setTextColor(s.cno ? TFT_WHITE : 0x8410); D.setCursor(x > cx + R - 24 ? x - 23 : x + 6, y - 3); D.print(lab);
   }
+#if SCREEN_NARROW
+  {
+    const int X = 150, W = SCREEN_W - X - 3; char t[48];
+    uint16_t bar = NC_AMBER;
+    if (gps.fix.valid) { bar = NC_GREEN; snprintf(t, sizeof t, "%s", gsvFixMode(satTable, now) == 3 ? "3D fix" : gsvFixMode(satTable, now) == 2 ? "2D fix" : "Fix"); }
+    else if (fixGate.bad) snprintf(t, sizeof t, "Untrusted fix");
+    else if (fixGate.held) snprintf(t, sizeof t, "Checking a jump");
+    else { uint32_t s = (now - gpsLostAt) / 1000; snprintf(t, sizeof t, "Searching %lu:%02lu", (unsigned long)(s / 60), (unsigned long)(s % 60)); }
+    D.fillRoundRect(X, 2, W, 23, 7, bar); ncMiddle(D, smooth15b(), X + W / 2, 5, TFT_WHITE, bar, t);
+    snprintf(t, sizeof t, "%d in view \xC2\xB7 %d heard", sum.inView, sum.heard); ncText(D, smooth11(), X + 4, 29, TFT_WHITE, TFT_BLACK, t);
+    if (!gps.fix.valid && fixGate.bad) { if (fixGate.bad == FG_LOG_ALT) snprintf(t, sizeof t, "Impossible altitude"); else snprintf(t, sizeof t, "Weak: %d strong, %d needed", fixGate.strongNow < 0 ? 0 : fixGate.strongNow, FG_STRONG_SATS); ncText(D, smooth11(), X + 4, 43, NC_NOTE, TFT_BLACK, t); }
+    else if (gps.fix.valid) { int used = gsvUsedCount(satTable, now); int n = snprintf(t, sizeof t, "%d used", used ? used : gps.fix.sats); if (gps.fix.hdop > 0) { n += snprintf(t + n, sizeof t - n, " \xC2\xB7 HDOP %.1f", gps.fix.hdop); const int bare = n; snprintf(t + n, sizeof t - n, " %s", gsvDopWord(gps.fix.hdop)); if (ncWidth(D, smooth11(), t) > W - 6) t[bare] = 0; } ncText(D, smooth11(), X + 4, 43, TFT_WHITE, TFT_BLACK, t); }      // the word only if it fits
+    if (gpsEverFix) {
+      const uint16_t ink = gps.fix.valid ? (uint16_t)TFT_WHITE : NC_SOFT;                // without a fix the last known position, softer
+      D.fillRoundRect(X, 58, W, 79, 8, NC_CARD);
+      snprintf(t, sizeof t, "%.5f %c", fabs(gps.fix.lat), gps.fix.lat >= 0 ? 'N' : 'S'); ncText(D, smooth15b(), X + 7, 61, ink, NC_CARD, t);
+      snprintf(t, sizeof t, "%.5f %c", fabs(gps.fix.lon), gps.fix.lon >= 0 ? 'E' : 'W'); ncText(D, smooth15b(), X + 7, 79, ink, NC_CARD, t);
+      if (!gps.fix.valid) ncText(D, smooth10(), X + 7, 99, NC_DIM, NC_CARD, "last known position");
+      else {
+        if (gps.fix.haveAlt) { snprintf(t, sizeof t, "Altitude %.0f m \xC2\xB7 %.0f ft", gps.fix.altM, gps.fix.altM * 3.28084); ncText(D, smooth10(), X + 7, 99, ink, NC_CARD, t); }
+        snprintf(t, sizeof t, "Speed %.0f km/h \xC2\xB7 %.0f mph", gps.fix.speedKmh, gps.fix.speedKmh * 0.621371); ncText(D, smooth10(), X + 7, 111, ink, NC_CARD, t);
+        if (gps.fix.speedKmh >= HU_MIN_KMH && gps.fix.courseDeg >= 0) snprintf(t, sizeof t, "Course %.0f\xC2\xB0 %s", gps.fix.courseDeg, geoCompass(gps.fix.courseDeg)); else snprintf(t, sizeof t, "Course - (not moving)");
+        ncText(D, smooth10(), X + 7, 123, ink, NC_CARD, t);
+      }
+    }
+    ncRight(D, smooth10(), SCREEN_W - 4, 140, NC_DIM, TFT_BLACK, "G: close");
+  }
+#else
   // ---- fix, position, altitude, speed ----
   const int X = SCREEN_NARROW ? 146 : 228;
   D.setTextSize(2); D.setCursor(X, 2);
@@ -68,9 +96,15 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
       D.setCursor(X, 101); if (gps.fix.speedKmh >= HU_MIN_KMH && gps.fix.courseDeg >= 0) D.printf("Course    %.0f deg  %s", gps.fix.courseDeg, geoCompass(gps.fix.courseDeg)); else D.print("Course    -  (not moving)");
     }
   }
+#endif
   // ---- signal bars: up to 16 satellites heard, the strongest, shown in order of system and number. The scale is on the left of the bars
   // (text that runs past the right edge of the screen wraps round to the left), and 15 px a bar keeps the two-digit numbers apart ----
-  const int BASE = SCREEN_NARROW ? 214 : 199, H = SCREEN_NARROW ? 52 : 74, W = 15, NB = 16, SX = SCREEN_NARROW ? 40 : X, BX = SX + 14;     // SX: where the scale begins
+  #if SCREEN_NARROW
+  const int SX = 40;
+#else
+  const int SX = X;
+#endif
+  const int BASE = SCREEN_NARROW ? 213 : 199, H = SCREEN_NARROW ? 48 : 74, W = 15, NB = 16, BX = SX + 14;     // SX: where the scale begins
   int idx[GSV_MAX], n = 0;
   for (int k = 0; k < GSV_MAX; k++) if (gsvLive(satTable.s[k], now) && satTable.s[k].cno) idx[n++] = k;
   std::sort(idx, idx + n, [](int a, int b) { return satTable.s[a].cno > satTable.s[b].cno; });
@@ -81,10 +115,16 @@ static void drawGpsScreen(lgfx::LovyanGFX &D) {
   D.drawFastHLine(BX, BASE + 1, NB * W, 0xC618);
   for (int i = 0; i < n; i++) {
     const GsvSat &s = satTable.s[idx[i]]; int x = BX + i * W, h = (s.cno > 55 ? 55 : s.cno) * H / 55;
-    if (gsvInFix(s, now)) D.fillRect(x + 1, BASE - h, W - 2, h, satColour(s.cno)); else D.drawRect(x + 1, BASE - h, W - 2, h, satColour(s.cno));
+    if (SCREEN_NARROW) { const int r = h > 6 ? 3 : 0; if (gsvInFix(s, now)) D.fillRoundRect(x + 1, BASE - h, W - 2, h, r, satColour(s.cno)); else D.drawRoundRect(x + 1, BASE - h, W - 2, h, r, satColour(s.cno)); }
+    else if (gsvInFix(s, now)) D.fillRect(x + 1, BASE - h, W - 2, h, satColour(s.cno)); else D.drawRect(x + 1, BASE - h, W - 2, h, satColour(s.cno));
     D.setTextColor(sysInk(gsvLetter(s.sys))); D.setCursor(x + 1, BASE + 4); D.printf("%02d", s.id % 100);       // x + 1: the 16th number then ends exactly at the edge
   }
-  D.setTextColor(0x8410, TFT_BLACK); D.setCursor(SX, SCREEN_NARROW ? 149 : 113); D.print("signal, dB-Hz        filled = in use");
   { static const char *const LEG[4] = {"G GPS", "E Galileo", "C BeiDou", "R GLONASS"};           // J = QZSS (grey), rarely seen outside Asia
+#if SCREEN_NARROW
+    ncText(D, smooth10(), 4, 150, NC_DIM, TFT_BLACK, "signal, dB-Hz \xC2\xB7 filled = in use");
+    int x = SX; for (int i = 0; i < 4; i++) x += ncText(D, smooth10(), x, SCREEN_H - 12, sysInk(LEG[i][0]), TFT_BLACK, LEG[i]) + 14; }
+#else
+    D.setTextColor(0x8410, TFT_BLACK); D.setCursor(SX, 113); D.print("signal, dB-Hz        filled = in use");
     int x = SX; for (int i = 0; i < 4; i++) { D.setTextColor(sysInk(LEG[i][0])); D.setCursor(x, SCREEN_H - 9); D.print(LEG[i]); x += 6 * (int)strlen(LEG[i]) + 12; } }
+#endif
 }
