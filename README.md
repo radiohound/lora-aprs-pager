@@ -44,7 +44,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
 
 ### v0.1.0-alpha.3 (2026-11-30): days of battery, maps for anyone, and ready for the road
 
-- 2026-11-30 **[Web page that makes your map](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
+- 2026-11-30 **[Web map maker](https://radiohound.github.io/lora-aprs-pager/)**: draw your area (United States or Europe) and it puts a public map on the card
 - 2026-11-29 **Doubtful GPS positions held back**, and your marker kept sensible while transmitting
 - 2026-11-29 **New message box and sounds**, low battery warnings, speaker volume, larger notices
 - 2026-11-28 **Vector maps**: public maps at every zoom, close-up streets and trails with shaded terrain; works without an SD card
@@ -67,8 +67,10 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
 
 ## What it does
 
-- **Map.** Reads the standard `<z>/<x>/<y>.png|jpg` raster tile layout from the SD card (the same layout the T-Deck LoRa APRS
-  firmware uses, so one card works in both). Knob to pan and zoom, GPS position, centre on me. Decoded tiles are cached in PSRAM.
+- **Map.** Offline maps from your SD card, two kinds. The easiest: the **[web map maker](https://radiohound.github.io/lora-aprs-pager/)**, where you
+  draw your area (United States or Europe) and it puts a free **public vector map** (OpenStreetMap, by Protomaps) on the card, drawn at every zoom
+  (Chrome or Edge on a computer). Or **raster tiles** in the standard `<z>/<x>/<y>.png|jpg` layout (the same layout the T-Deck LoRa APRS firmware
+  uses, so one card works in both). Knob to pan and zoom, GPS position, centre on me. Decoded tiles are cached in PSRAM.
 - **Works without an SD card (new).** With no card, or no maps on it, the pager starts as usual and shows **positions only**: you, the heard
   stations in their places relative to you, and a **scale bar** (metres and kilometres). Zoom, pan, heading-up, the station list, messages and
   beacons are used as with a map. The card is looked for **at start-up only**: after putting one in, restart the pager.
