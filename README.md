@@ -1,31 +1,47 @@
 # lora-aprs-pager
 
-A LoRa APRS tracker, station map and messenger for the **LilyGO T-LoRa Pager (433 MHz)**, written from scratch.
+## For the LilyGO T-LoRa Pager and the LilyGO T-Deck Plus
+
+A LoRa APRS tracker, station map and messenger for **two devices**, both **433 MHz**, written from scratch.
 It listens on 433.775 MHz, draws the stations it hears on a map from your own SD card, beacons your position, and sends and receives
-APRS messages with acknowledgements, all on the pager's own screen, rotary knob and keyboard. The map can turn so the way you are moving is at
+APRS messages with acknowledgements, all on the device's own screen and keyboard. The map can turn so the way you are moving is at
 the top (heading-up), a GPS screen shows the satellites in the sky and their signals, and it can **read messages aloud**. Settings are changed
-on the pager itself or from a phone.
+on the device itself or from a phone.
 
-**New:** it now also runs on the **[LilyGO T-Deck Plus](#lilygo-t-deck-plus-alpha)** (alpha). The rest of this page describes the pager unless it says otherwise.
+<table>
+  <tr>
+    <th>LilyGO T-LoRa Pager</th>
+    <th>LilyGO T-Deck Plus</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/pager-photo.jpg" alt="The T-LoRa Pager showing a close-up map with shaded terrain, named trails and a station list" width="440"></td>
+    <td align="center"><img src="docs/screenshots/tdeck-photo.jpg" alt="The T-Deck Plus showing a trail map" width="270"></td>
+  </tr>
+  <tr>
+    <td align="center">Wide screen and a rotary knob<br><a href="#what-it-does">What it does</a> · <a href="#controls">Controls</a> · <a href="#power">Power</a></td>
+    <td align="center">Keyboard and trackball (alpha, newer)<br><a href="#lilygo-t-deck-plus-alpha">About the T-Deck Plus</a> · <a href="docs/tdeck-low-power.md">Power</a> · <a href="docs/tdeck-keyboard.md">Keyboard firmware</a></td>
+  </tr>
+</table>
 
-> **[Install it from your browser](https://radiohound.github.io/lora-aprs-pager/install/)** (Chrome or Edge on a computer)
+*Both are in demo mode at Henry Coe State Park: the stations are simulated. **The shaded terrain on the pager comes from the author's own files and
+is not included or offered for download**; maps from the web map maker have no terrain (you can [make your own](docs/map-files.md#making-your-own-terrain)).*
+
+> **[Install it from your browser](https://radiohound.github.io/lora-aprs-pager/install/)**, either device (Chrome or Edge on a computer)
 > **· [Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)** (how to install it by hand: [Build and flash](#build-and-flash))
 > **· [What is new in each version](#timeline-versions)**
 > **· [Make your map in the browser](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
-> **· [Watch it driving](https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4)** (43 seconds)
+> **· [Watch it driving](https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4)** (the pager, 43 seconds)
 
-> **Status: an alpha, working and in active development.** It has been tried by its author on their own T-LoRa Pagers (**433 MHz, SX1262
-> version**), mostly on one. Offline maps, heard stations, beaconing, two-way messaging and low-power operation with the screen off are among
-> what has been used. Still being tested: motion wake while driving, following a station that is moving, and battery runs longer than a day.
+> **Status: an alpha, working and in active development**, tried by its author on their own devices (**433 MHz, SX1262**). The **pager** has had
+> the most use, mostly one unit: offline maps, heard stations, beaconing, two-way messaging and low-power operation with the screen off are among
+> what has been used; motion wake while driving, following a station that is moving, and battery runs longer than a day are still being tested.
+> The **T-Deck Plus** is newer and has been tried on one unit ([what has and has not been tried](#lilygo-t-deck-plus-alpha)).
 > **Testers and bug reports are welcome** ([open an issue](https://github.com/radiohound/lora-aprs-pager/issues)), especially from people with
-> another pager.
-> **It transmits.** You need an amateur radio licence and your own call sign. The pager will not transmit until a call sign is saved.
+> another unit of either one.
+> **It transmits.** You need an amateur radio licence and your own call sign. Neither device transmits until a call sign is saved.
 
-![The T-LoRa Pager showing a close-up map with shaded terrain, named trails and a station list](docs/screenshots/pager-photo.jpg)
-
-*A photo of the pager showing a close-up vector map with shaded terrain at Henry Coe State Park, in demo mode: the stations are simulated.
-**The shaded terrain comes from the author's own files and is not included or offered for download**; maps from the web map maker have no terrain
-(you can [make your own](docs/map-files.md#making-your-own-terrain)).*
+**Reading this page:** the sections below describe the **T-LoRa Pager** unless they say otherwise. What differs on the T-Deck Plus is in
+[its own section](#lilygo-t-deck-plus-alpha).
 
 *Screenshots showing `DEMO MODE` or `N0DEMO` call signs use **demo data**: simulated stations (`N0DEMO-1` to `-8`) in South San Francisco and at Henry Coe State Park, produced by the
 firmware's demo mode (`DEMO MODE` is shown on the screen, and nothing is transmitted while it is on). In the GPS screen picture the position and altitude
@@ -427,10 +443,6 @@ background playing of it and the charger and gauge changes; speech's effect on b
 each test ran is in [power tests](docs/power-tests.md).*
 
 ## LilyGO T-Deck Plus (alpha)
-
-<img src="docs/screenshots/tdeck-photo.jpg" alt="A T-Deck Plus showing a trail map" width="300">
-
-*A T-Deck Plus in demo mode, at Henry Coe State Park: the stations are simulated.*
 
 The same application also runs on a **LilyGO T-Deck Plus (433 MHz, SX1262, u-blox GPS)**, released as an alpha from v0.1.0-alpha.8: install it from the
 **[web installer](https://radiohound.github.io/lora-aprs-pager/install/)** (choose T-Deck Plus). It is **new and has had little use**: it has been tried
