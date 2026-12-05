@@ -844,8 +844,17 @@ static uint16_t cardPanel(lgfx::LovyanGFX &D) { return D.color565(24, 26, 32); }
 static void popCard(lgfx::LovyanGFX &D, int x, int y, int w, int h, uint16_t edge) {
   D.fillRoundRect(x, y, w, h, 12, edge); D.fillRoundRect(x + 3, y + 3, w - 6, h - 6, 9, cardPanel(D));
 }
-static void cardFont(lgfx::LovyanGFX &D, const lgfx::IFont *f, uint16_t colour) { D.setTextSize(1); D.setFont(f); D.setTextColor(colour, cardPanel(D)); }
+static uint16_t cardBg = 0;                              // what the letters of the card being drawn are shaded toward
+static void cardFont(lgfx::LovyanGFX &D, const lgfx::IFont *f, uint16_t colour) { D.setTextSize(1); D.setFont(f); D.setTextColor(colour, cardBg); }
 static void cardCentred(lgfx::LovyanGFX &D, int y, const char *t) { D.setCursor((SCREEN_W - (int)D.textWidth(t)) / 2, y); D.print(t); }
+// A pop-up with a title bar in the colour of its kind over a black body. Leaves the body's colour set for the text below.
+static const int CARD_TITLE = 31;                         // from the card's top edge to the foot of the title bar
+static void titledCard(lgfx::LovyanGFX &D, int x, int y, int w, int h, uint16_t edge, uint16_t bar, const char *title) {
+  D.fillRoundRect(x, y, w, h, 12, edge); D.fillRoundRect(x + 3, y + 3, w - 6, h - 6, 9, TFT_BLACK);
+  D.fillRoundRect(x + 3, y + 3, w - 6, CARD_TITLE - 3, 9, bar); D.fillRect(x + 3, y + CARD_TITLE - 10, w - 6, 10, bar);   // square at the foot
+  D.setTextSize(1); D.setFont(smooth20b()); D.setTextColor(TFT_WHITE, bar); D.setCursor(x + (w - (int)D.textWidth(title)) / 2, y + 7); D.print(title);
+  cardBg = TFT_BLACK;
+}
 static std::vector<std::string> cardWrap(lgfx::LovyanGFX &D, const std::string &t, int most) {     // in the large letters
   bigFont(D); std::vector<std::string> w = pixWrap(t, most, [&D](const std::string &s) { return richWidth(D, s); }); plainFont(D); return w;
 }
@@ -859,7 +868,7 @@ static void drawBanner(lgfx::LovyanGFX &D) {
     std::vector<std::string> lines = cardWrap(D, t, SCREEN_W - 30); if (lines.empty()) return;
     if (lines.size() > 3) lines.resize(3);
     const int h = 14 + 22 * (int)lines.size(), y = gpsScreen && !ui.active() ? 3 : SCREEN_H - h - 3;
-    popCard(D, 3, y, SCREEN_W - 6, h, bad ? TFT_RED : TFT_GREEN);
+    popCard(D, 3, y, SCREEN_W - 6, h, bad ? TFT_RED : TFT_GREEN); cardBg = cardPanel(D);
     cardFont(D, smooth18(), TFT_WHITE); for (size_t i = 0; i < lines.size(); i++) cardCentred(D, y + 8 + 22 * (int)i, lines[i].c_str());
     plainFont(D); return;
   }
@@ -882,10 +891,10 @@ static void drawBatBox(lgfx::LovyanGFX &D) {
   const int w = SCREEN_W - 20, h = 92, x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 3;
   uint16_t edge = batBoxLevel == 1 ? TFT_YELLOW : TFT_RED;
 #if SCREEN_NARROW
-  popCard(D, x - 3, y - 3, w + 6, h + 6, edge);
-  cardFont(D, smooth20b(), edge); cardCentred(D, y + 18, batBoxLevel == 1 ? "Battery low" : batBoxLevel == 2 ? "Battery very low" : "Battery empty");
+  titledCard(D, x - 3, y - 3, w + 6, h + 6, edge, batBoxLevel == 1 ? D.color565(150, 104, 0) : D.color565(150, 26, 26),
+             batBoxLevel == 1 ? "Battery low" : batBoxLevel == 2 ? "Battery very low" : "Battery empty");
   char how[40]; if (batOff.counting()) snprintf(how, sizeof how, "Switching off in %d s", batOff.secondsLeft(now)); else snprintf(how, sizeof how, batBoxLevel == 1 ? "Charge soon" : "Charge now");
-  cardFont(D, smooth18(), TFT_WHITE); cardCentred(D, y + 52, how); plainFont(D);
+  cardFont(D, smooth18(), TFT_WHITE); cardCentred(D, y + CARD_TITLE + 18, how); plainFont(D);
 #else
   D.fillRect(x - 3, y - 3, w + 6, h + 6, edge); D.fillRect(x, y, w, h, TFT_BLACK);
   const char *title = batBoxLevel == 1 ? "BATTERY LOW" : batBoxLevel == 2 ? "BATTERY VERY LOW" : "BATTERY EMPTY";
@@ -905,11 +914,10 @@ static void drawMailBox(lgfx::LovyanGFX &D) {
     const int w = SCREEN_W - 8, x = 4;
     std::vector<std::string> text = cardWrap(D, mailText, w - 26);
     if (text.size() > 4) { text.resize(4); std::string &l = text.back(); bigFont(D); while (!l.empty() && richWidth(D, l + "...") > w - 26) l.pop_back(); l += "..."; }
-    const int h = 50 + BIG_LINE * std::max(1, (int)text.size()), y = SCREEN_H - h - 3;      // at the bottom, below my marker
-    popCard(D, x, y, w, h, TFT_GREEN);
+    const int step = 20, h = CARD_TITLE + 24 + step * std::max(1, (int)text.size()), y = SCREEN_H - h - 3;      // at the bottom, below my marker
     char who[32]; snprintf(who, sizeof who, "Message from %s", mailFrom);
-    cardFont(D, smooth20b(), TFT_GREEN); D.setCursor(x + 13, y + 6); D.print(who);
-    for (size_t i = 0; i < text.size(); i++) drawRichBig(D, x + 13, y + 30 + BIG_LINE * (int)i, text[i], TFT_WHITE, cardPanel(D));
+    titledCard(D, x, y, w, h, TFT_GREEN, D.color565(16, 104, 40), who);
+    for (size_t i = 0; i < text.size(); i++) drawRichBig(D, x + 13, y + CARD_TITLE + 3 + step * (int)i, text[i], TFT_WHITE, cardBg);
     cardFont(D, smooth11(), D.color565(180, 190, 205)); D.setCursor(x + 13, y + h - 17); D.print("M: open messages     any other key: close");
     plainFont(D); return;
   }
@@ -932,10 +940,9 @@ static void drawRefusalBox(lgfx::LovyanGFX &D) {
 #if SCREEN_NARROW
   std::vector<std::string> words = cardWrap(D, t.why, SCREEN_W - 34), todo = cardWrap(D, t.todo, SCREEN_W - 34);     // each sentence on lines of its own
   words.insert(words.end(), todo.begin(), todo.end());
-  const int w = SCREEN_W - 8, h = 48 + 22 * (int)words.size(), x = 4, y = SCREEN_H - h - 3;
-  popCard(D, x, y, w, h, TFT_CYAN);
-  cardFont(D, smooth20b(), TFT_CYAN); cardCentred(D, y + 11, t.title);
-  cardFont(D, smooth18(), TFT_WHITE); for (size_t i = 0; i < words.size(); i++) cardCentred(D, y + 40 + 22 * (int)i, words[i].c_str());
+  const int w = SCREEN_W - 8, h = CARD_TITLE + 14 + 22 * (int)words.size(), x = 4, y = SCREEN_H - h - 3;
+  titledCard(D, x, y, w, h, TFT_CYAN, D.color565(10, 96, 112), t.title);
+  cardFont(D, smooth18(), TFT_WHITE); for (size_t i = 0; i < words.size(); i++) cardCentred(D, y + CARD_TITLE + 6 + 22 * (int)i, words[i].c_str());
   plainFont(D);
 #else
   const int w = 460, h = 92, x = (480 - w) / 2, y = 222 - h - 3;
