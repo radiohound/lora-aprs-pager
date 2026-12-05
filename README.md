@@ -416,6 +416,39 @@ background playing of it and the charger and gauge changes; speech's effect on b
 *How each figure was obtained, and the power use of the parts we measured, are in the [power notes](docs/low-power.md#what-we-ended-up-with); what
 each test ran is in [power tests](docs/power-tests.md).*
 
+## LilyGO T-Deck (in progress, not released)
+
+The same application also builds for a **LilyGO T-Deck (433 MHz, SX1262, with GPS)**. There is **no release or web installer for it yet**, and
+it has had little use: it has been tried on the author's one T-Deck.
+
+**Tried on it:** the vector map, GPS position, hearing stations and showing their symbols, a beacon heard by another station, messages and their
+acknowledgements, setting up from a phone, the screen dimming and going off, and the message sounds and read-aloud, also from a dark screen.
+
+**Not tried yet, or not known:** automatic beacons on the road, the low battery warnings, how close the battery percentage is, how long the
+battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been used with a vector map card; raster tiles have not been tried on it.
+
+**Different from the pager:**
+
+- The **trackball** takes the knob's place. On the map, rolling moves the map in any direction and **I** / **O** zoom in and out; in lists and
+  menus, rolling up and down chooses. Pressing it is the knob press (with the station list shown, it switches the ball between map and list);
+  holding it centres the map on you.
+- **Enter** opens phone setup, **Backspace** the menu. The other letter keys are the pager's. The characters `{ | } ~` cannot be typed.
+- The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
+  battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
+- **Power saving is only the screen:** it dims and turns off. The processor, radio and GPS keep running. Switch it off with its power switch.
+- **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's GPS sleep and other savings. The GPS is only listened
+  to, so it gets no saved position or time at start-up. The touchscreen is not used.
+
+**Installing it replaces whatever is on the T-Deck.** To be able to go back, save the whole flash first. Put the T-Deck in download mode (hold
+the trackball down, tap reset, let go), then, with `esptool.py` (it comes with PlatformIO):
+
+    esptool.py --chip esp32s3 --port <port> read_flash 0 0x1000000 tdeck-backup.bin
+    pio run -e tdeck_app -t upload --upload-port <port>
+
+That backup holds your old settings, passwords included: keep it to yourself. Tap reset after flashing if the screen stays dark. The SD card is
+laid out as for the pager ([SD card](#sd-card)). `pio run -e tdeck_test` builds a separate hardware test (screen, card, keyboard, trackball,
+battery, map, GPS, receive only).
+
 ## Hardware
 
 ESP32-S3, 16 MB flash, 8 MB QSPI PSRAM; ST7796 480x222 colour display; **SX1262** radio (the unit it was developed on; an LR1121 version
@@ -572,6 +605,9 @@ These pictures are **not** covered by this project's own licence:
 **Speech:** PicoTTS by SVOX AG, with its American English voice, Apache License 2.0; the engine, voice data, licence text and the changes made
 to it are in [`lib/picotts`](lib/picotts) (from https://github.com/DiUS/esp-picotts, whose ESP32 resource loading is Apache 2.0, (c) 2024 DiUS
 Computing). The voice data files carry no notice of their own and are distributed as part of that engine.
+
+**T-Deck:** its pin numbers, speaker pins, radio voltage and GPS settings were checked against the board files of CA2RXU's LoRa APRS Tracker and
+LilyGO's LilyGoLib.
 
 Libraries: LovyanGFX (display), RadioLib (radio), SensorLib (motion sensor; the firmware also contains the Bosch BHI260AP firmware image that
 comes with it), and the Arduino-ESP32 core; see each project for its licence. Pin numbers, the board's start-up order, and the charger current
