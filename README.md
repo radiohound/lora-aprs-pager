@@ -427,10 +427,13 @@ The same application also builds for a **LilyGO T-Deck Plus (433 MHz, SX1262, u-
 it has had little use: it has been tried on the author's one T-Deck Plus.
 
 **Tried on it:** the vector map, GPS position, hearing stations and showing their symbols, a beacon heard by another station, messages and their
-acknowledgements, setting up from a phone, the screen dimming and going off, and the message sounds and read-aloud, also from a dark screen.
+acknowledgements, setting up from a phone, the screen dimming and going off, and the message sounds and read-aloud, also from a dark screen. **On a
+drive** (one, on 2026-12-05): automatic and turn beacons were sent as expected, all those compared with APRS-IS had arrived there through nearby
+iGates, and there were no restarts.
 
-**Not tried yet, or not known:** automatic beacons on the road, the low battery warnings, how close the battery percentage is, how long the
-battery lasts, and the plain T-Deck or other variants (the GPS is expected to talk at 38400 baud, as the Plus's u-blox one does). It has been used with a vector map card; raster tiles have not been tried on it.
+**Not tried yet, or not known:** the low battery warnings, how close the battery percentage is, how long the battery lasts, how soon it notices you
+have set off again after a long stop, and the plain T-Deck or other variants (the GPS is expected to talk at 38400 baud, as the Plus's u-blox one
+does). It has been used with a vector map card; raster tiles have not been tried on it.
 
 **Different from the pager:**
 
