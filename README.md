@@ -442,13 +442,14 @@ battery lasts, and the T-Deck Plus or other T-Deck variants as such. It has been
   It stays silent after a crash or a restart of its own.
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
-- **Power saving so far:** the screen dims (after 30 s) and turns off (after 1 minute), the processor then runs at 40 MHz on battery, its panel then
-  sleeps (the unused touch controller sleeps all the time), and while the screen is off the **GPS sleeps**, waking for a fix every minute while you
-  move and every few minutes once you stand still (the pager's schedule, without its motion sensor, so after standing still it can take that long to
-  notice you have set off). The processor and radio keep running. Measured at the battery connector (3.95 V): about 106 mA with the screen full, 75 mA
-  dimmed, and 53 mA dark with the GPS asleep (60 mA awake), before the 40 MHz step, whose saving is not yet measured. Switch it off with its power
-  switch.
-- **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's light sleep and other savings. The GPS's power cannot be switched
+- **Power saving so far:** the screen dims (after 30 s) and turns off (after 1 minute), the processor then runs at 40 MHz on battery and light-sleeps
+  while the GPS is asleep (waking for a packet, the trackball press and twice a second for the keyboard), its panel then sleeps (the unused touch
+  controller sleeps all the time), and while the screen is off the **GPS sleeps**, waking for a fix every minute while you move and every few minutes
+  once you stand still (the pager's schedule, without its motion sensor, so after standing still it can take that long to notice you have set off).
+  The radio keeps listening. Measured at the battery connector (3.95 V): about 106 mA with the screen full, 75 mA dimmed; dark with the GPS asleep, 53
+  mA at 80 MHz, 44 mA at 40 MHz, and 32 mA in light sleep in a test run (the light sleep in the application itself is not yet measured). Switch it off
+  with its power switch.
+- **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's other savings. The GPS's power cannot be switched
   off on its own. The touchscreen is not used.
 
 **Installing it replaces whatever is on the T-Deck.** To be able to go back, save the whole flash first. Put the T-Deck in download mode (hold

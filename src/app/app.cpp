@@ -80,6 +80,8 @@ static void rxApply();
 #ifdef BOARD_TDECK
 #include "../menu.h"
 #include "../pocketlock.h"
+#include "../sleeprule.h"
+#include <driver/gpio.h>
 #endif
 #include "textedit.h"
 #include "chargercfg.h"
@@ -1445,7 +1447,7 @@ static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool as
 static bool setupMode = false;
 #ifdef BOARD_TDECK
 static bool pwrPanel = true, pwrSd = false;                  // the T-Deck sleeps the panel with the screen off; the card and the processor stay awake
-static bool pwrGps = true, pwrSleep = false;
+static bool pwrGps = true, pwrSleep = true;                  // pwrSleep: the T-Deck's own light sleep (tdeckSleepOnce)
 #else
 static bool pwrPanel = true, pwrSd = true;                  // true = this saving is active
 static bool pwrGps = true, pwrSleep = true;                 // pwrSleep: light sleep between events while the screen is off
@@ -2549,6 +2551,43 @@ static void centerOnGps() {
 // Light sleep while the screen is off: the processor stops until the radio hears a packet (DIO1), a key or the knob moves, the GPS starts talking,
 // or one second passes for the timers. Never with USB connected (the serial port would vanish) or in phone setup.
 extern volatile int32_t knobSteps; extern volatile uint8_t kLast;
+#ifdef BOARD_TDECK
+// The T-Deck's light sleep: the processor stops with the screen dark and wakes for a received packet (the radio's line goes high), the
+// trackball's press, or every half second to ask the keyboard, which holds a typed key until asked, and to look after the GPS schedule and
+// beacons. The rules for when are in ../sleeprule.h. Everything else keeps its state: the lines into the other parts are held as they are.
+static const uint32_t TD_NAP_US = 500000;
+static uint32_t tdNaps = 0, tdNapRadio = 0, tdNapBall = 0, tdNapMs = 0;
+static void tdeckSleepHoldPins() {                          // once: without this, sleep can change pins, and the switched supply or the GPS would notice
+  for (int p : {PIN_POWERON, PIN_LORA_CS, PIN_SD_CS, PIN_DISP_CS, PIN_DISP_DC, PIN_DISP_BL, PIN_SCK, PIN_MOSI, PIN_MISO, PIN_LORA_RST, PIN_LORA_BUSY,
+                PIN_LORA_IRQ, PIN_SDA, PIN_SCL, PIN_GPS_TX, PIN_GPS_RX, PIN_TOUCH_INT, PIN_BALL_PRESS}) gpio_sleep_sel_dis((gpio_num_t)p);
+}
+static void tdeckSleepOnce() {
+  static bool held = false; if (!held) { held = true; tdeckSleepHoldPins(); detachInterrupt(PIN_BALL_PRESS); }   // the press is polled; a level wake and a handler on one pin do not mix
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+  gpio_intr_disable((gpio_num_t)PIN_LORA_IRQ); gpio_intr_disable((gpio_num_t)PIN_BALL_PRESS);
+  gpio_wakeup_enable((gpio_num_t)PIN_LORA_IRQ, GPIO_INTR_HIGH_LEVEL);
+  gpio_wakeup_enable((gpio_num_t)PIN_BALL_PRESS, GPIO_INTR_LOW_LEVEL);
+  esp_sleep_enable_gpio_wakeup();
+  esp_sleep_enable_timer_wakeup(TD_NAP_US);
+  const bool slowClock = getCpuFrequencyMhz() < 80;           // asleep from 40 MHz, the pager's memory stayed slow afterwards: sleep from 80
+  if (slowClock) cpuSet(80);
+  const uint32_t t0 = millis();
+  esp_light_sleep_start();
+  tdNapMs += millis() - t0; tdNaps++;
+  // the level wake had made these pins level-triggered interrupts: undone at once, or a pin still at its level fires without end
+  gpio_wakeup_disable((gpio_num_t)PIN_LORA_IRQ); gpio_wakeup_disable((gpio_num_t)PIN_BALL_PRESS);
+  gpio_set_intr_type((gpio_num_t)PIN_BALL_PRESS, GPIO_INTR_DISABLE);
+  gpio_set_intr_type((gpio_num_t)PIN_LORA_IRQ, GPIO_INTR_POSEDGE); gpio_intr_enable((gpio_num_t)PIN_LORA_IRQ);       // the radio library uses a rising edge
+  if (digitalRead(PIN_LORA_IRQ)) { rxFlag = true; tdNapRadio++; }                          // the edge interrupt may not have run during sleep
+  if (ballPressed()) tdNapBall++;
+  if (slowClock) cpuSet(40);
+}
+static bool tdeckMaySleepNow() {
+  SleepFacts f = {screenState == 2, !tdBat.usb && tdBat.mv > 0, radioOk, gpsSleeping, speechOn, msgSoundDue != 0, setupMode, demoMode, txOnAir,
+                  digitalRead(PIN_LORA_IRQ) == HIGH || rxFlag, keys.queued(), ballPressed()};
+  return tdeckMaySleep(f);
+}
+#endif
 static void lightSleepOnce() {
   if (!boardMayLightSleep()) { delay(10); return; }                                                     // charger unreadable or power on VBUS: stay awake
   if (digitalRead(PIN_LORA_IRQ)) { rxFlag = true; delay(1); return; }                                  // a packet is already waiting
@@ -2707,7 +2746,11 @@ void loop() {
 #endif
   plogRtc.autoOn = autoBeacon ? 1 : 0; if (millis() > 1800000UL) plogRtc.autoRestores = 0;
   if (!appReady) { delay(1000); return; }
+#ifdef BOARD_TDECK
+  if (pwrSleep && tdeckMaySleepNow()) tdeckSleepOnce();
+#else
   if (pwrSleep && !speechOn && screenState == 2 && !setupMode && !demoMode && radioOk && millis() - lastGpsByte > 400 && (gpsSleeping || !S.gpsSleep || !pwrGps)) lightSleepOnce();
+#endif
   else delay(screenState ? 10 : 2);                  // let the processor idle between passes (the radio, GPS and knob are interrupt or buffer driven)
 
   // GPS characters
@@ -2874,6 +2917,7 @@ void loop() {
           else if (cmd[1] == 'T') { cadForceTimeout = true; Serial.println("the next channel check will act stuck"); }
           else if (cmd[1] == 'L') { pwrSleep = cmd[2] == '1'; }
 #ifdef BOARD_TDECK
+            Serial.printf("light sleep: %lu naps, %lu ms asleep in all; woken with a packet waiting %lu times, with the trackball pressed %lu\n", (unsigned long)tdNaps, (unsigned long)tdNapMs, (unsigned long)tdNapRadio, (unsigned long)tdNapBall);
             Serial.printf("touch controller: %s (address 0x%02x)\n", boardTouchSlept ? "put to sleep" : (boardTouchAt ? "did NOT take the sleep command" : "not found"), boardTouchAt);
 #endif
           Serial.printf("power: panel sleep %s, SD rail %s, GPS sleep %s, light sleep %s, screen %d, cpu %d MHz\n", pwrPanel ? "on" : "off", pwrSd ? "on" : "off", pwrGps ? "on" : "off", pwrSleep ? "on" : "off", screenState, getCpuFrequencyMhz());

@@ -8,6 +8,7 @@ class Keys {
 public:
   bool begin() { return _kb.ok() || _kb.begin(); }
   bool ok() const { return _kb.ok(); }
+  bool queued() const { return _at < _n; }            // events of a typed character still to be handed out
   bool configured() { return true; }                  // the keyboard has its own controller: nothing to set up again
   uint8_t poll() {                                    // one event a call (bit 7 = pressed), 0 = none
     if (_at == _n) { _at = 0; _n = typedKeys(_kb.poll(), _q); }
