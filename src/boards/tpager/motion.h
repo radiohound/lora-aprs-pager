@@ -8,7 +8,7 @@
 #define BOSCH_APP30_SHUTTLE_BHI260_FW
 #include <SensorBHI260AP.hpp>
 #include <BoschFirmware.h>
-#include "../pins.h"
+#include "pins.h"
 
 #define PIN_MOTION_INT 8
 // Which of these catches walking and driving is not known yet; the counts are logged so a test can tell.

@@ -7,8 +7,8 @@
 #include <Wire.h>
 #include <driver/i2s.h>
 #include <esp_task_wdt.h>
-#include "../tones.h"
-#include "../pins.h"
+#include "../../tones.h"
+#include "pins.h"
 
 static const int SPK_MCLK = 10, SPK_BCLK = 11, SPK_WS = 18, SPK_DOUT = 45, SPK_DIN = 17;   // LilyGO's pin map
 static uint8_t spkVolume = 0xBF;                            // the sound chip's volume register (levels.h): 0xBF = 0 dB, each count 0.5 dB
@@ -35,25 +35,6 @@ static int spkCodecOff() {                                  // LilyGoLib's es831
                                    {0x00, 0x00}, {0x00, 0x1F}, {0x01, 0x30}, {0x01, 0x00}, {0x45, 0x00}, {0x0D, 0xFC}, {0x02, 0x00}};
   return spkWriteAll(SEQ, sizeof SEQ / sizeof SEQ[0]);
 }
-// Plays 16 kHz 16 bit mono samples. The processor must be at 80 MHz or more (the sound clock needs it). false = something did not answer.
-// Hands samples to the sound hardware, a piece at a time (left and right together); from == nullptr: n samples of silence.
-struct SpkSend {
-  bool &ok; bool (*stop)() = nullptr; bool feedDog = true;      // feedDog: false on a task the watchdog does not watch
-  SpkSend(bool &okRef) : ok(okRef) {}
-  void operator()(const int16_t *from, size_t n) {
-    static int16_t both[512];
-      while (ok && n) {
-        if (feedDog) esp_task_wdt_reset();                     // long sounds must not look like a stuck pager
-        if (from && stop && stop()) return;
-        size_t k = n < 256 ? n : 256;
-        for (size_t i = 0; i < k; i++) both[2 * i] = both[2 * i + 1] = from ? from[i] : 0;
-        size_t done = 0; ok = i2s_write(I2S_NUM_0, both, k * 4, &done, pdMS_TO_TICKS(2000)) == ESP_OK && done == k * 4;
-        if (from) from += k;
-        n -= k;
-      }
-  }
-};
-static void (*spkBeforeUse)() = nullptr;          // called before any other sound takes the speaker (speech playing in the background stops)
 // Brings the speaker up (16 kHz); false: it did not start or did not answer. spkEnd must follow a spkBegin that returned true.
 template <class Expander> static bool spkEnd(Expander &xp, bool ok) {
   xp.output(XP_AMP_EN, LOW); xp.input(XP_AMP_EN);               // back as the application otherwise leaves it: pulled down by the board, off
@@ -76,25 +57,5 @@ template <class Expander> static bool spkBegin(Expander &xp) {
   xp.output(XP_AMP_EN, HIGH); delay(30);
   return true;
 }
-template <class Expander, class Body> static bool spkSession(Expander &xp, Body body, bool (*stop)()) {
-  if (spkBeforeUse) spkBeforeUse();
-  if (!spkBegin(xp)) return false;
-  bool ok = true; SpkSend send(ok); send.stop = stop;
-  send(nullptr, 960); body(send); send(nullptr, 960);           // a little silence before and after, so nothing is cut off
-  delay(120);                                                   // let the last of it out of the buffers
-  return spkEnd(xp, ok);
-}
-template <class Expander> static bool spkPlaySamples(Expander &xp, const int16_t *samples, size_t count, bool (*stop)() = nullptr) {
-  if (!samples || !count) return false;
-  return spkSession(xp, [&](SpkSend &send) { send(samples, count); }, stop);
-}
-// Plays sound that is still being made: `next(send)` sends what is ready and returns false when there is no more (it may wait a little).
-template <class Expander, class Next> static bool spkPlayStream(Expander &xp, Next next, bool (*stop)() = nullptr) {
-  return spkSession(xp, [&](SpkSend &send) { while (!(stop && stop()) && next(send)) {} }, stop);
-}
-// Warning sound `kind` (tones.h).
-template <class Expander> static bool spkPlay(Expander &xp, int kind) {
-  int n = 0; const Tone *t = warningTones(kind, n); if (!n) return false;
-  std::vector<int16_t> s; for (int i = 0; i < n; i++) makeTone(t[i], SPK_PEAK, s);
-  return spkPlaySamples(xp, s.data(), s.size());
-}
+#define SPK_SAMPLE(v) (v)                                   // the volume is set in the sound chip
+#include "../../spkplay.h"

@@ -31,6 +31,8 @@ static void rxApply();
 #include "pins.h"
 #include "xl9555.h"
 #include "display.h"
+#include "board.h"
+#include "board_chips.h"
 #include "haptic.h"
 #include <RadioLib.h>
 #include "aprs.h"
@@ -50,13 +52,14 @@ static void rxApply();
 #include <WebServer.h>
 #include <DNSServer.h>
 #include "webui.h"
+#ifdef BOARD_TDECK
+#include "../webextra.h"
+#endif
 #include <LittleFS.h>
 #include "messaging.h"
 #include "clock.h"
 #include "ubx.h"
 #include "ui_icons.h"
-#include <soc/gpio_struct.h>
-#include <soc/gpio_sig_map.h>
 #include "chase.h"
 #include "headingup.h"
 #include "headingfilter.h"
@@ -65,6 +68,9 @@ static void rxApply();
 #include "gaugefix.h"
 #include "stationedit.h"
 #include "menuopts.h"
+#ifdef BOARD_TDECK
+#include "../menu.h"
+#endif
 #include "textedit.h"
 #include "chargercfg.h"
 #include <sd_diskio.h>
@@ -88,29 +94,6 @@ static bool fbOk = false;
 // ---- LoRa APRS receive (433.775 MHz, SF12 unless set otherwise, BW125, CR4/5, private sync 0x12). It also transmits beacons and messages once a call sign is saved. ----
 static SX1262 *radio = nullptr;
 static TxBackoff txBack;                             // radio failures in a row: automatic sends wait longer, one buzz
-// The SD card shares the SPI bus with the radio. With the card's power off and its chip-select (CS) not driven high, the radio stops working
-// (shown by serial command PX: floating, pulled up or low all fail; high works). Driving CS high all the time costs about 14 mA (it leaks into
-// the unpowered card), so it is driven only while the radio is being talked to, and floats the rest of the time.
-static bool sdUnpowered = false;
-// The pause after driving CS high matters: with none the radio failed. In the PX test 0, 20 and 100 us failed; 500 us, 2 ms and 10 ms passed
-// every check and reset (one pager, indoors). 2 ms leaves a margin.
-static const uint32_t SD_SETTLE_US = 2000;
-static uint32_t sdSettleUs = SD_SETTLE_US;           // PX tries other values and puts this one back
-static bool sdParkLines = false;                    // test only (PX): also hold SCK and MOSI low between radio exchanges
-static uint32_t busSaved[2];                        // their pin routing, put back before each exchange
-static void busPark(bool park) {
-  const int pins[2] = {PIN_SCK, PIN_MOSI};
-  for (int i = 0; i < 2; i++) {
-    if (park) { busSaved[i] = GPIO.func_out_sel_cfg[pins[i]].val; ::pinMode(pins[i], OUTPUT); ::digitalWrite(pins[i], LOW); GPIO.func_out_sel_cfg[pins[i]].func_sel = SIG_GPIO_OUT_IDX; }
-    else GPIO.func_out_sel_cfg[pins[i]].val = busSaved[i];
-  }
-}
-class RadioBusHal : public ArduinoHal {
-public:
-  explicit RadioBusHal(SPIClass &spi) : ArduinoHal(spi) {}
-  void spiBeginTransaction() override { if (sdParkLines) busPark(false); if (sdUnpowered) { ::pinMode(PIN_SD_CS, OUTPUT); ::digitalWrite(PIN_SD_CS, HIGH); if (sdSettleUs) delayMicroseconds(sdSettleUs); } ArduinoHal::spiBeginTransaction(); }
-  void spiEndTransaction() override { ArduinoHal::spiEndTransaction(); if (sdUnpowered) ::pinMode(PIN_SD_CS, INPUT); if (sdParkLines) busPark(true); }
-};
 static volatile bool rxFlag = false;
 static void IRAM_ATTR onRx() { rxFlag = true; }
 static bool radioOk = false;
@@ -262,46 +245,27 @@ static int batLastMv = 0, batLastTc10 = 0;   // the last gauge voltage and tempe
 static int batPct = -1, batMv = 0; static bool batCharging = false;
 static uint32_t batReads = 0;                              // counts the battery readings, for the low battery watch
 static bool chargerOk = false; static unsigned chargerWrites = 0;      // the charger is set as wanted (chargercfg.h); registers written since the start
-static void chargerTick();
-static int i2cRead(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n) {
-  Wire.beginTransmission(addr); Wire.write(reg); if (Wire.endTransmission(false) != 0) return -1;
-  if (Wire.requestFrom(addr, n) != n) return -1;
-  for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
-  return 0;
-}
 static void chargerTick() {
   int w = 0;
-  chargerOk = chargerApply([](uint8_t reg, uint8_t &v) { return i2cRead(ADDR_BQ25896, reg, &v, 1) == 0; },
-                           [](uint8_t reg, uint8_t v) { Wire.beginTransmission(ADDR_BQ25896); Wire.write(reg); Wire.write(v); return Wire.endTransmission() == 0; }, &w);
+  chargerOk = boardChargerApply(w);
   if (w) { chargerWrites += w; Serial.printf("charger: set to %d mA with its watchdog off (%s)\n", CHARGE_MA, chargerOk ? "ok" : "NOT held"); }
 }
-static void rtcRead() {                                  // seconds, minutes, hours, days, weekday, months, years (BCD); bit 7 of seconds = the clock stopped
-  uint8_t r[7]; if (i2cRead(ADDR_PCF85063, 0x04, r, 7) != 0 || (r[0] & 0x80)) return;
-  int y = 2000 + clockFromBcd(r[6]), mo = clockFromBcd(r[5] & 0x1F), d = clockFromBcd(r[3] & 0x3F);
-  if (y < 2024 || mo < 1 || mo > 12 || d < 1 || d > 31) return;
-  clkEpoch = (uint32_t)(clockDays(y, mo, d) * 86400 + clockFromBcd(r[2] & 0x3F) * 3600 + clockFromBcd(r[1] & 0x7F) * 60 + clockFromBcd(r[0] & 0x7F)); clkAt = millis();
-}
-static void rtcWrite(uint32_t utc) {
-  LocalTime t = clockBreak(utc);
-  Wire.beginTransmission(ADDR_PCF85063); Wire.write(0x04);
-  Wire.write(clockToBcd(t.sec)); Wire.write(clockToBcd(t.min)); Wire.write(clockToBcd(t.hour)); Wire.write(clockToBcd(t.day));
-  Wire.write((uint8_t)t.wday); Wire.write(clockToBcd(t.month)); Wire.write(clockToBcd(t.year % 100)); Wire.endTransmission();
-}
+static void rtcRead() { uint32_t e; if (boardRtcRead(e)) { clkEpoch = e; clkAt = millis(); } }
 static uint32_t lastBeaconUtc = 0;                         // when we last transmitted a beacon (0 = none since power-on, or clock not set)
 static uint32_t utcNow() { return clkEpoch ? clkEpoch + (millis() - clkAt) / 1000 : 0; }
 static void clockTick() {                                // once a second: take new GPS time, save it to the RTC now and then, read the battery
   if (gps.fix.epoch && gps.fix.epoch != clkGpsSeen && gps.fix.epoch > 1700000000UL) {
     clkGpsSeen = gps.fix.epoch; clkEpoch = gps.fix.epoch; clkAt = millis();
-    if (!rtcWritten || millis() - rtcWrittenAt > 600000UL) { rtcWrite(clkEpoch); rtcWritten = true; rtcWrittenAt = millis(); }
+    if (!rtcWritten || millis() - rtcWrittenAt > 600000UL) { boardRtcWrite(clkEpoch); rtcWritten = true; rtcWrittenAt = millis(); }
   }
   static uint32_t batAt = 0;
   if (!batAt || millis() - batAt > 5000) {
-    batAt = millis(); uint8_t b[2];
+    batAt = millis();
     chargerTick();                                          // set at start-up, and put back if anything has changed it
-    if (i2cRead(ADDR_BQ27220, 0x2C, b, 2) == 0) { int p = b[0] | (b[1] << 8); batPct = p > 100 ? 100 : p; }
-    batMv = i2cRead(ADDR_BQ27220, 0x08, b, 2) == 0 ? (b[0] | (b[1] << 8)) : 0; batReads++;
-    batLastMv = batMv; if (i2cRead(ADDR_BQ27220, 0x06, b, 2) == 0) batLastTc10 = (b[0] | (b[1] << 8)) - 2731;   // the gauge reports tenths of a kelvin; kept for the restart record
-    uint8_t st; if (i2cRead(ADDR_BQ25896, 0x0B, &st, 1) == 0) { int cs = (st >> 3) & 3; batCharging = cs >= 1; }   // 1 = pre-charge, 2 = fast charge, 3 = charge done (still on USB: the bolt stays, as on a phone)
+    boardBatteryPercent(batPct);
+    batMv = boardBatteryMillivolts(); batReads++;
+    batLastMv = batMv; boardBatteryTempC10(batLastTc10);    // kept for the restart record
+    boardCharging(batCharging);
   }
 }
 // Battery shape for the top right corner: white outline, green fill for the charge (yellow below 30%, red below 15%), black for the empty part,
@@ -345,6 +309,20 @@ static void drawUiIcon(lgfx::LovyanGFX &D, const UiIcon &ic, int cx, int cy) {  
     D.drawPixel(x0 + x, y0 + y, c);
   }
 }
+#ifdef BOARD_TDECK
+// Arrows pointing all four ways, white with a black edge like the other icons: the trackball moves the map in any direction.
+static void drawMoveIcon(lgfx::LovyanGFX &D, int cx, int cy) {
+  static const int DIR[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+  for (int pass = 0; pass < 2; pass++) {                     // the edge first, a pixel larger all round, then the white on it
+    const int g = pass ? 0 : 1; const uint16_t c = pass ? TFT_WHITE : TFT_BLACK;
+    D.fillRect(cx - 1 - g, cy - 8, 3 + 2 * g, 17, c); D.fillRect(cx - 8, cy - 1 - g, 17, 3 + 2 * g, c);
+    for (auto &d : DIR) {
+      const int ux = d[0], uy = d[1], tip = 13 + 2 * g, back = 7 - g, half = 5 + 2 * g;
+      D.fillTriangle(cx + ux * tip, cy + uy * tip, cx + ux * back - uy * half, cy + uy * back + ux * half, cx + ux * back + uy * half, cy + uy * back - ux * half, c);
+    }
+  }
+}
+#endif
 // "Mon 23 Nov 14:05  87%+" (or just the time) drawn with its left edge at x; returns the width in pixels
 static int drawClockBat(lgfx::LovyanGFX &D, int x, int y, uint16_t bg, bool withDate, bool rightEdge = false) {   // rightEdge: x is where the text ends
   char t[24] = "--:--", b[10] = "";
@@ -399,6 +377,9 @@ static const uint32_t FRESH_MS = 8000;            // a station heard this recent
 static const char *VIEW_TAG[] = {"LIST+MAP", "MAP+STATIONS", "MAP ONLY", "FULL LIST"};
 static const char *VIEW_NAME[] = {"View: LIST + MAP", "View: MAP + STATIONS (no list)", "View: MAP ONLY (no stations)", "View: FULL LIST (no map)"};
 static Mode nextMode(Mode m) {
+#ifdef BOARD_TDECK
+  return (m != M_LIST && stView == 0) ? M_LIST : M_ZOOM;    // the trackball pans by itself: a press switches between the map and the list
+#endif
   static const Mode cycle[] = {M_ZOOM, M_PANX, M_PANY, M_LIST};
   int i = 0; for (int k = 0; k < 4; k++) if (cycle[k] == m) i = k;
   Mode n = cycle[(i + 1) % 4];
@@ -495,44 +476,8 @@ static void cpuSet(int mhz);
 
 static msg::Messenger M;                       // conversations, acks, retries (src/messaging.h)
 
-// ---- APRS symbols: 24x24 icons (the size the T-Deck uses) baked into the firmware (src/symbols24.bin, made by tools/make_symbols.py from the aprs.fi set) ----
-static const int ICON = 24;
-extern const uint8_t symbolsBin[] asm("_binary_src_symbols24_bin_start");
 extern const uint8_t emojiBin[] asm("_binary_src_emoji18_bin_start");      // 18 x 18 emoticon pictures (src/emoji18.bin)
-// Draw the symbol centred on (cx, cy), alpha-blended over what is already in the frame buffer. Table '/' = primary, '\\' = alternate,
-// and an overlay character (0-9, A-Z, or a-j in compressed packets for 0-9) = alternate symbol with that letter drawn on top (e.g. I& = iGate).
-// Returns false when the code has no icon or the icon would run off the screen.
-static void blendRec(uint16_t *px, const uint8_t *rec, int n = ICON * ICON) {      // n = pixels in the icon (24 x 24 symbols, 18 x 18 emoticons)
-  // LovyanGFX reads and pushes uint16_t pixels BYTE-SWAPPED (swap565), while the icon files hold ordinary little-endian RGB565:
-  // so swap each frame-buffer word before blending and swap the result back.
-  auto sw = [](uint16_t v) { return (uint16_t)((v << 8) | (v >> 8)); };
-  for (int k = 0; k < n; k++) {
-    uint8_t a = rec[n * 2 + k];
-    if (!a) continue;
-    uint16_t fg = rec[k * 2] | (rec[k * 2 + 1] << 8);
-    if (a == 255) { px[k] = sw(fg); continue; }
-    uint16_t bg = sw(px[k]);
-    int r = (((fg >> 11) & 31) * a + ((bg >> 11) & 31) * (255 - a)) / 255;
-    int g = (((fg >> 5) & 63) * a + ((bg >> 5) & 63) * (255 - a)) / 255;
-    int b = ((fg & 31) * a + (bg & 31) * (255 - a)) / 255;
-    px[k] = sw((uint16_t)((r << 11) | (g << 5) | b));
-  }
-}
-static bool drawSymbol(lgfx::LovyanGFX &D, int cx, int cy, char table, char code) {
-  int i = (int)code - 33;
-  if (i < 0 || i >= 94) return false;
-  int x0 = cx - ICON / 2, y0 = cy - ICON / 2;
-  if (x0 < 0 || y0 < 0 || x0 + ICON > D.width() || y0 + ICON > D.height()) return false;
-  const int recSize = ICON * ICON * 3;
-  char ov = table >= 'a' && table <= 'j' ? (char)('0' + (table - 'a')) : table;       // compressed packets send overlay digits as a-j
-  bool overlay = (ov >= '0' && ov <= '9') || (ov >= 'A' && ov <= 'Z');
-  uint16_t px[ICON * ICON];
-  D.readRect(x0, y0, ICON, ICON, px);
-  blendRec(px, symbolsBin + ((table == '/' ? 0 : 94) + i) * recSize);
-  if (overlay) blendRec(px, symbolsBin + (2 * 94 + (ov - 33)) * recSize);
-  D.pushImage(x0, y0, ICON, ICON, px);
-  return true;
-}
+#include "symbols.h"
 
 // A label: text on a coloured box with the same padding on all four sides. The 6 x 8 font leaves a blank column at the right and a blank row at the
 // bottom of every character cell, so a box drawn exactly around the cells looks too big at the right and bottom; this one is 2 px clear of the ink all round.
@@ -617,14 +562,16 @@ static void drawListPanel(lgfx::LovyanGFX &D, int H) {
 // including how its last packet reached us and the packet text itself.
 static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   D.fillScreen(TFT_BLACK);
-  const int LW = 196, rowH = 26, top = 14, rows = (H - top - 12) / rowH;
+  // Wide screens: the list on the left, the selected station on the right. Narrow ones: three rows of the list, the station below them.
+  const int rowH = 26, top = 14, LW = SCREEN_NARROW ? SCREEN_W : 196, rows = SCREEN_NARROW ? 3 : (H - top - 12) / rowH;
   D.fillRect(0, 0, W, 13, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(4, 3);
-  { char rl[8]; loraLabel(rl, sizeof rl); D.printf("FULL LIST  %s   %d heard   %s first", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "most recent"); }
+  { char rl[8]; loraLabel(rl, sizeof rl); D.printf(SCREEN_NARROW ? "%s  %d heard  %s" : "FULL LIST  %s   %d heard   %s first", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : SCREEN_NARROW ? "recent" : "most recent"); }
   bool follow = lastKnobAt == 0 || millis() - lastKnobAt > FOLLOW_PAUSE_MS;
-  const char *ft = follow ? "Auto-showing each new packet" : "Paused: you turned the knob";   // the list jumps to each newly heard station until the knob is used, then waits 20 s
+  const char *ft = follow ? (SCREEN_NARROW ? "auto" : "Auto-showing each new packet") : (SCREEN_NARROW ? "paused" : "Paused: you turned the knob");   // the list jumps to each newly heard station until the knob is used, then waits 20 s
   D.setTextColor(follow ? TFT_GREEN : TFT_YELLOW); D.setCursor(W - 6 * (int)strlen(ft) - 4 - (S.batIcon ? 36 : 0), 3); D.print(ft);
-  drawClockBat(D, 226, 3, C_BAR, false); drawBatIcon(D, W);        // time only here: the date would run into the status text
-  D.drawFastVLine(LW, top, H - top - 12, TFT_DARKGREY);
+  drawClockBat(D, SCREEN_NARROW ? 164 : 226, 3, C_BAR, false); drawBatIcon(D, W);        // time only here: the date would run into the status text
+  const int below = top + rows * rowH;                      // narrow: where the station below the list begins
+  if (SCREEN_NARROW) D.drawFastHLine(0, below + 1, W, TFT_DARKGREY); else D.drawFastVLine(LW, top, H - top - 12, TFT_DARKGREY);
   int sel = selIndex(), first = constrain(sel - rows / 2, 0, std::max(0, nOrd - rows));
   if (nOrd == 0) { D.setTextColor(C_GRAY); D.setCursor(10, 60); D.print("No stations heard yet."); }
   for (int r = 0; r < rows && first + r < nOrd; r++) {
@@ -643,13 +590,16 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     D.print(info); D.print(st.via[0] ? "digipeated" : "direct");
   }
   // detail of the selected station
-  const int X = LW + 8; int y = 18;
+  const int X = SCREEN_NARROW ? 4 : LW + 8; int y = SCREEN_NARROW ? below + 5 : 18;
   if (nOrd) {
     const Station &st = stations[order[sel]];
-    if (!drawSymbol(D, X + 12, y + 9, st.table, st.sym)) D.fillCircle(X + 12, y + 9, 4, TFT_YELLOW);
-    D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(X + 30, y + 2); D.print(st.call);
-    if (!strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS) { D.setTextSize(1); D.setTextColor(TFT_GREEN); D.setCursor(X + 30 + 12 * (int)strlen(st.call) + 8, y + 9); D.print("JUST HEARD"); D.setTextSize(2); }
-    y += 30; D.setTextSize(1);
+    if (!SCREEN_NARROW) {                                          // narrow: the framed row above already names it
+      if (!drawSymbol(D, X + 12, y + 9, st.table, st.sym)) D.fillCircle(X + 12, y + 9, 4, TFT_YELLOW);
+      D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(X + 30, y + 2); D.print(st.call);
+      if (!strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS) { D.setTextSize(1); D.setTextColor(TFT_GREEN); D.setCursor(X + 30 + 12 * (int)strlen(st.call) + 8, y + 9); D.print("JUST HEARD"); D.setTextSize(2); }
+      y += 30;
+    }
+    D.setTextSize(1);
     char a1[8], a2[8]; geoFmtAge(a1, sizeof a1, (millis() - st.heard) / 1000); geoFmtAge(a2, sizeof a2, (millis() - st.first) / 1000);
     D.setTextColor(TFT_WHITE); D.setCursor(X, y); if (st.heardUtc) { char h[24], f[24]; clockStamp(h, sizeof h, st.heardUtc, utcNow(), S.utcOffset, S.usDst); clockStamp(f, sizeof f, st.firstUtc, utcNow(), S.utcOffset, S.usDst); D.printf("Heard %s (%s ago)  #%u  first %s", h, a1, (unsigned)st.count, f); }
     else D.printf("Heard %s ago   packet %u   first %s ago", a1, (unsigned)st.count, a2); y += 11;
@@ -667,7 +617,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     for (size_t i = 0; i < raw.size() && y <= H - 22; i++) { D.setCursor(X, y); D.print(raw[i].c_str()); y += 10; }
   }
   D.fillRect(0, H - 12, W, 12, C_BAR); D.setTextSize(1); D.setCursor(4, H - 10);
-  D.setTextColor(C_GRAY); D.print("turn: select  press: message  hold: show on map  S: sort  L: next view");
+  D.setTextColor(C_GRAY); D.print(SCREEN_NARROW ? "roll: select  press: message  hold: map  S L: view" : "turn: select  press: message  hold: show on map  S: sort  L: next view");
 }
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
@@ -683,8 +633,14 @@ static void drawRestarts(lgfx::LovyanGFX &D) {
     const RstRec &e = rstGet(rstHist, i); char when[20] = "time not set";
     if (e.utc) { LocalTime t = clockLocal(e.utc, S.utcOffset, S.usDst); snprintf(when, sizeof when, "%02d/%02d %02d:%02d", t.month, t.day, t.hour, t.min); }
     D.setTextColor(rstIsCrash(e.reason) ? TFT_RED : (e.reason == 9 ? TFT_YELLOW : TFT_WHITE));
+#if SCREEN_NARROW
+    const int ry = 42 + i * 22; if (ry + 18 > SCREEN_H) break;                       // two lines each: as many as fit
+    D.setCursor(8, ry); D.printf("%-12s  %s", when, rstName(e.reason));
+    D.setTextColor(0xC618); D.setCursor(92, ry + 10);
+#else
     D.setCursor(8, 44 + i * 15); D.printf("%-12s  %s", when, rstName(e.reason));
     D.setTextColor(0xC618); D.setCursor(290, 44 + i * 15);
+#endif
     if (i < rstHist.count - 1 || rstHist.starts > 1) D.printf("ran %s%uh %02um", rstIsCrash(e.reason) ? "" : "at least ", e.ranMin / 60, e.ranMin % 60);
     if (rstIsCrash(e.reason)) D.printf("  stage %u", e.stage);
   }
@@ -697,7 +653,7 @@ static const char *HELP_URL = "https://github.com/radiohound/lora-aprs-pager";
 // for at least 5 s, until there is a GPS fix (60 s at most) or any key or the knob closes it; again in Help.
 static std::vector<std::string> creditLines, creditHelp;                // wrapped for the small window, and for the Help page
 static bool creditsOn = false; static uint32_t creditsAt = 0;
-static const size_t CREDIT_COLS = 60, CREDIT_ROWS = 60;                 // the window is narrow and scrolls
+static const size_t CREDIT_COLS = SCREEN_NARROW ? 50 : 60, CREDIT_ROWS = 60;                 // the window is narrow and scrolls
 static const int CREDIT_SHOWN = 8, CREDIT_LINE = 10;                   // lines in view, pixels a line
 static int creditScrollShown = -1;            // fits the window drawn over the map
 static std::string readText(const String &path) {
@@ -713,7 +669,7 @@ static void creditsLoad() {
   if (!raster.empty()) { if (!all.empty()) all += "\n"; all += raster; }
   if (all.empty()) all = "No map credits were provided with the maps on this card.\n(A credits.txt file in the map folder is shown here.)";
   if (!creditsWrap(all, CREDIT_COLS, CREDIT_ROWS, creditLines)) creditLines.back() = "(more in the credits.txt files on the card)";
-  creditHelp.clear(); if (!creditsWrap(all, 77, 17, creditHelp)) creditHelp.back() = "(more in the credits.txt files on the card)";
+  creditHelp.clear(); if (!creditsWrap(all, (SCREEN_W - 16) / 6, (SCREEN_H - 28) / 11, creditHelp)) creditHelp.back() = "(more in the credits.txt files on the card)";
 }
 static int creditTextPx() { return (int)creditLines.size() * CREDIT_LINE; }
 static int creditViewPx() { int n = (int)creditLines.size(); return (n < CREDIT_SHOWN ? n : CREDIT_SHOWN) * CREDIT_LINE; }
@@ -723,7 +679,7 @@ static void drawCreditLines(lgfx::LovyanGFX &D, int top) {
 // A small window over the map, in the style of the menu; the text scrolls by itself (credits.h).
 static void drawCredits(lgfx::LovyanGFX &D) {
   const int w = (int)CREDIT_COLS * 6 + 12, top = 20, foot = 28, view = creditViewPx();
-  int h = top + 6 + view + foot, x = (480 - w) / 2, y = (222 - h) / 2;
+  int h = top + 6 + view + foot, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014); D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
   D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(x + 8, y + 5); D.print("Map credits");
@@ -747,13 +703,27 @@ static void creditsTick(bool visible) {
   if (fbOk && visible && !mainMenu.on && !helpOn && (moved || millis() - at >= 1000) && millis() - at >= 80) { at = millis(); drawCredits(fb); fb.pushSprite(0, 0); }
 }
 static void drawHelp(lgfx::LovyanGFX &D) {
-  D.fillRect(0, 0, 480, 222, 0x0014); D.drawFastHLine(0, 20, 480, TFT_CYAN);
-  D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(6, 6); D.print(helpPage == 0 ? "HELP  1: keys" : helpPage == 1 ? "HELP  2: building the map SD card" : helpPage == 2 ? "HELP  3: restart history" : "HELP  4: map credits");
-  D.setTextColor(0xC618); D.setCursor(336, 6); D.print("turn=page press=close");
+  D.fillRect(0, 0, SCREEN_W, SCREEN_H, 0x0014); D.drawFastHLine(0, 20, SCREEN_W, TFT_CYAN);
+  D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(6, 6); D.print(helpPage == 0 ? "HELP  1: keys" : helpPage == 1 ? (SCREEN_NARROW ? "HELP  2: map SD card" : "HELP  2: building the map SD card") : helpPage == 2 ? "HELP  3: restart history" : "HELP  4: map credits");
+  D.setTextColor(0xC618); D.setCursor(SCREEN_W - 144, 6); D.print(SCREEN_NARROW ? "roll=page press=close" : "turn=page press=close");
   D.setTextColor(TFT_WHITE);
   if (helpPage == 3) drawCreditLines(D, 28);
   else if (helpPage == 2) drawRestarts(D);
   else if (helpPage == 0) {
+#ifdef BOARD_TDECK
+    static const char *L[] = {
+      "Backspace   menu: follow, keep on, settings",
+      "M  messages           Enter  phone setup",
+      "L  next view: list+map, map, map only, full list",
+      "S  list order         G  GPS satellites",
+      "C  centre on me       H  heading up / north up",
+      "I  zoom in            O  zoom out",
+      "Trackball roll   move the map, or a list or menu",
+      "Trackball press  select; ball moves map or list",
+      "Trackball hold   centre the map on me",
+      "B  beacon now         T  auto-beacon on/off",
+      "Map tiles are only read from the SD card."};
+#else
     static const char *L[] = {
       "Backspace   menu: follow, keep screen on, setup, power off",
       "M           messages          Enter   phone setup",
@@ -766,8 +736,22 @@ static void drawHelp(lgfx::LovyanGFX &D) {
       "Knob hold   centre the map on me",
       "Screen off: the first key press only wakes it.",
       "Map tiles are only read from the SD card, never written."};
+#endif
     for (int i = 0; i < 11; i++) { D.setCursor(8, 30 + i * 16); D.print(L[i]); }
   } else {
+#if SCREEN_NARROW
+    D.fillRect(8, 30, 120, 120, TFT_WHITE);
+    D.qrcode(HELP_URL, 10, 32, 116, 3);
+    D.setTextColor(TFT_WHITE);
+    D.setCursor(138, 36);  D.print("Scan for the project page.");
+    D.setCursor(138, 58);  D.print("README > SD card tells");
+    D.setCursor(138, 70);  D.print("how to make the maps.");
+    D.setCursor(138, 92);  D.print("/LoRa_Tracker/Maps/");
+    D.setCursor(138, 104); D.print("  <REGION>/<z>/<x>/<y>");
+    D.setCursor(138, 116); D.print("  .png or .jpg, 256 px");
+    D.setCursor(138, 138); D.print("FAT32 card.");
+    D.setTextColor(0xC618); D.setCursor(8, 170); D.print("github.com/radiohound/lora-aprs-pager");
+#else
     D.fillRect(10, 30, 186, 186, TFT_WHITE);                // 29 modules x 6 px plus a quiet border
     D.qrcode(HELP_URL, 16, 36, 174, 3);
     D.setTextColor(TFT_WHITE);
@@ -781,13 +765,20 @@ static void drawHelp(lgfx::LovyanGFX &D) {
     D.setCursor(230, 154); D.print("work as they are.");
     D.setTextColor(0xC618); D.setCursor(230, 184); D.print("github.com/radiohound/");
     D.setCursor(230, 196); D.print("lora-aprs-pager");
+#endif
   }
 }
 static void mmAdd(const char *t, MenuAct a) { if (mainMenu.n < 11) { strncpy(mainMenu.label[mainMenu.n], t, 39); mainMenu.label[mainMenu.n][39] = 0; mainMenu.act[mainMenu.n++] = a; } }
 static void drawMainMenu(lgfx::LovyanGFX &D) {
   bool info = mainMenu.info1[0] != 0; int top = info ? (mainMenu.info3[0] ? 58 : 48) : 22;
   int rowH = mainMenu.n > 10 ? 14 : mainMenu.n > 9 ? 16 : 17;   // eleven rows under the battery lines just fit the 222 px
-  int h = top + 4 + mainMenu.n * rowH, w = info ? 340 : 260, x = (480 - w) / 2, y = (222 - h) / 2;
+#if SCREEN_NARROW
+  int wide = 260;                                              // wider only when a line of text above the choices needs it
+  for (const char *line : {mainMenu.info1, mainMenu.info2, mainMenu.info3}) wide = std::max(wide, 6 * (int)strlen(line) + 16);
+  int h = top + 4 + mainMenu.n * rowH, w = std::min(wide, SCREEN_W - 8), x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+#else
+  int h = top + 4 + mainMenu.n * rowH, w = info ? 340 : 260, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+#endif
   D.fillRect(x - 2, y - 2, w + 4, h + 4, TFT_WHITE); D.fillRect(x, y, w, h, TFT_BLACK);
   D.fillRect(x, y, w, top - 3, 0x0014);                          // the heading sits on a dark blue band, with a line under it before the choices
   D.fillRect(x, y + top - 3, w, 2, TFT_CYAN);
@@ -810,14 +801,14 @@ static void drawBanner(lgfx::LovyanGFX &D) {
   bool bad = false; const char *t = ui.active() ? ui.banner(bad) : nullptr;
   if (!t && notice && millis() < noticeUntil) t = notice;
   if (!t) return;
-  std::vector<std::string> lines; creditsWrap(t, 38, 2, lines);
+  std::vector<std::string> lines; creditsWrap(t, (SCREEN_W - 24) / 12, SCREEN_NARROW ? 3 : 2, lines);
   if (lines.empty()) return;
   const int h = 8 + 20 * (int)lines.size();
   uint16_t edge = bad ? TFT_RED : TFT_GREEN;
-  const int top = gpsScreen && !ui.active() ? 0 : 222 - h;
-  D.fillRect(0, top ? top - 3 : 0, 480, h + 3, edge); D.fillRect(0, top, 480, h, TFT_BLACK);
+  const int top = gpsScreen && !ui.active() ? 0 : SCREEN_H - h;
+  D.fillRect(0, top ? top - 3 : 0, SCREEN_W, h + 3, edge); D.fillRect(0, top, SCREEN_W, h, TFT_BLACK);
   D.setTextSize(2); D.setTextColor(TFT_WHITE);
-  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(240 - 6 * (int)lines[i].size(), top + 6 + 20 * (int)i); D.print(lines[i].c_str()); }
+  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(SCREEN_W / 2 - 6 * (int)lines[i].size(), top + 6 + 20 * (int)i); D.print(lines[i].c_str()); }
   D.setTextSize(1);
 }
 static void drawBatBox(lgfx::LovyanGFX &D) {
@@ -825,41 +816,50 @@ static void drawBatBox(lgfx::LovyanGFX &D) {
   if (!batBoxLevel) { drawRefusalBox(D); return; }        // a battery warning matters more
   uint32_t now = millis();
   if (!batOff.counting() && (int32_t)(now - batBoxUntil) >= 0) { batBoxLevel = 0; return; }
-  const int w = 460, h = 92, x = (480 - w) / 2, y = 222 - h - 3;
+  const int w = SCREEN_W - 20, h = 92, x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 3;
   uint16_t edge = batBoxLevel == 1 ? TFT_YELLOW : TFT_RED;
   D.fillRect(x - 3, y - 3, w + 6, h + 6, edge); D.fillRect(x, y, w, h, TFT_BLACK);
   const char *title = batBoxLevel == 1 ? "BATTERY LOW" : batBoxLevel == 2 ? "BATTERY VERY LOW" : "BATTERY EMPTY";
-  D.setTextSize(3); D.setTextColor(edge); D.setCursor(240 - 9 * (int)strlen(title), y + 14); D.print(title);
+  D.setTextSize(3); D.setTextColor(edge); D.setCursor(SCREEN_W / 2 - 9 * (int)strlen(title), y + 14); D.print(title);
   char line[40];
   if (batOff.counting()) snprintf(line, sizeof line, "Switching off in %d s", batOff.secondsLeft(now));
   else snprintf(line, sizeof line, batBoxLevel == 1 ? "Charge soon" : "Charge now");
-  D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(240 - 6 * (int)strlen(line), y + 58); D.print(line);
+  D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(SCREEN_W / 2 - 6 * (int)strlen(line), y + 58); D.print(line);
   D.setTextSize(1);
 }
 static void drawMailBox(lgfx::LovyanGFX &D) {
   if (!mailOn) return;
   if (millis() - mailAt >= MAIL_BOX_MS) { mailOn = false; return; }
-  std::vector<std::string> lines; bool all = creditsWrap(mailText, 37, 3, lines);
-  if (!all && !lines.empty()) { std::string &l = lines.back(); if (l.size() > 34) l.resize(34); l += "..."; }
-  const int w = 460, h = 40 + 20 * (int)(lines.empty() ? 1 : lines.size()), x = (480 - w) / 2, y = 222 - h - 1;   // at the bottom, below my marker
+  std::vector<std::string> lines; bool all = creditsWrap(mailText, (SCREEN_W - 36) / 12, SCREEN_NARROW ? 4 : 3, lines);
+  if (!all && !lines.empty()) { std::string &l = lines.back(); if (l.size() > (SCREEN_W - 72) / 12) l.resize((SCREEN_W - 72) / 12); l += "..."; }
+  const int w = SCREEN_W - 20, h = 40 + 20 * (int)(lines.empty() ? 1 : lines.size()), x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 1;   // at the bottom, below my marker
   D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_GREEN); D.fillRect(x, y, w, h, TFT_BLACK);
   char title[32]; snprintf(title, sizeof title, "MESSAGE from %s", mailFrom);
-  D.setTextSize(2); D.setTextColor(TFT_GREEN); D.setCursor(240 - 6 * (int)strlen(title), y + 4); D.print(title);
+  D.setTextSize(2); D.setTextColor(TFT_GREEN); D.setCursor(SCREEN_W / 2 - 6 * (int)strlen(title), y + 4); D.print(title);
   D.setTextColor(TFT_WHITE);
   for (size_t i = 0; i < lines.size(); i++) { D.setCursor(x + 8, y + 24 + 20 * (int)i); D.print(lines[i].c_str()); }
-  D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(x + 8, y + h - 11); D.print("M: open messages        any other key: close");
+  D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(x + 8, y + h - 11); D.print(SCREEN_NARROW ? "M: open messages    other key: close" : "M: open messages        any other key: close");
 }
 // Why something asked for cannot be done: a box over whatever is on the screen.
 static void drawRefusalBox(lgfx::LovyanGFX &D) {
   if (!refusalOn) { drawMailBox(D); return; }
   if (millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; return; }
   RefusalText t = refusalText(refusalOn);
+#if SCREEN_NARROW
+  std::vector<std::string> words; creditsWrap(std::string(t.why) + "\n" + t.todo, (SCREEN_W - 24) / 12, 4, words);     // the sentences need two lines here
+  const int w = SCREEN_W - 12, h = 44 + 22 * (int)words.size(), x = (SCREEN_W - w) / 2, y = SCREEN_H - h - 3;
+  D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_CYAN); D.fillRect(x, y, w, h, TFT_BLACK);
+  D.setTextSize(3); D.setTextColor(TFT_CYAN); D.setCursor(SCREEN_W / 2 - 9 * (int)strlen(t.title), y + 8); D.print(t.title);
+  D.setTextSize(2); D.setTextColor(TFT_WHITE);
+  for (size_t i = 0; i < words.size(); i++) { D.setCursor(SCREEN_W / 2 - 6 * (int)words[i].size(), y + 42 + 22 * (int)i); D.print(words[i].c_str()); }
+#else
   const int w = 460, h = 92, x = (480 - w) / 2, y = 222 - h - 3;
   D.fillRect(x - 3, y - 3, w + 6, h + 6, TFT_CYAN); D.fillRect(x, y, w, h, TFT_BLACK);
   D.setTextSize(3); D.setTextColor(TFT_CYAN); D.setCursor(240 - 9 * (int)strlen(t.title), y + 8); D.print(t.title);
   D.setTextSize(2); D.setTextColor(TFT_WHITE);
   D.setCursor(240 - 6 * (int)strlen(t.why), y + 44); D.print(t.why);
   D.setCursor(240 - 6 * (int)strlen(t.todo), y + 68); D.print(t.todo);
+#endif
   D.setTextSize(1);
 }
 static void render() {
@@ -930,7 +930,7 @@ static void render() {
   }
   if (vec) {                                                  // the close-up map, drawn before anything that goes on top of it
     std::vector<vt::Box> keep = {{W - x0 - ICON_COL_W, 0, W - x0, 178}, {0, H - 12, W - x0, H}, {(W - x0) / 2 - 7, H / 2 - 7, (W - x0) / 2 + 8, H / 2 + 8}};
-    if (notice && millis() < noticeUntil) keep.push_back({0, H - 51, W - x0, H});  // the banner: no map names under it
+    if (notice && millis() < noticeUntil) keep.push_back({0, H - (SCREEN_NARROW ? 71 : 51), W - x0, H});  // the banner: no map names under it
     if (turned) keep.push_back({0, 12, 32, 52});                                     // the north arrow
     if (hasMe) { int sx = mx - x0, lw = 6 * (int)strlen(S.call) + 4; keep.push_back({sx - 16, my - 16, sx + 17, my + 17}); keep.push_back({sx + 16, my - 7, sx + 20 + lw, my + 7}); }
     if (stView != 2) for (auto &st : stations) {              // stations' icons and call signs: no map name under them either
@@ -1049,7 +1049,11 @@ static void render() {
     int ix = W - ICON_COL_W / 2;
     drawUiIcon(D, gps.fix.valid ? UI_GPS_FIX : UI_GPS_NONE, ix, 33);
     drawUiIcon(D, txOnAir ? UI_TX_NOW : rxIconUntil ? UI_RX_NOW : (autoBeacon && !demoMode) ? UI_TX_AUTO : UI_TX_OFF, ix, 65);
+#ifdef BOARD_TDECK
+    if (mode == M_LIST) drawUiIcon(D, UI_STATIONS, ix, 97); else drawMoveIcon(D, ix, 97);     // the ball moves the map both ways (zoom: I and O)
+#else
     drawUiIcon(D, mode == M_ZOOM ? UI_ZOOM : mode == M_PANX ? UI_PAN_X : mode == M_PANY ? UI_PAN_Y : UI_STATIONS, ix, 97);
+#endif
     if (M.unreadTotal() && !demoMode) {                                     // unread messages: envelope and count
       drawUiIcon(D, UI_MAIL, ix, 128);
       D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); char um[8]; snprintf(um, sizeof um, "%d", (int)M.unreadTotal());
@@ -1067,10 +1071,10 @@ static void render() {
   D.setTextColor(TFT_WHITE, TFT_BLACK);
   D.printf(" %.4f %.4f ", clat, clon);
   if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); D.printf("TX %02d:%02d ", bt.hour, bt.min); }
-  drawClockBat(D, W - 3, H - 10, TFT_BLACK, true, true);
+  drawClockBat(D, W - 3, H - 10, TFT_BLACK, !(SCREEN_NARROW && x0 > 0), true);   // narrow, beside the list: no room for the date
   drawBatIcon(D, W);
   if (nothingHere && !mainMenu.on && !helpOn) {
-    const char *a = "NO MAP HERE AT THIS ZOOM", *b = "Turn the knob to zoom out";
+    const char *a = SCREEN_NARROW ? "NO MAP HERE" : "NO MAP HERE AT THIS ZOOM", *b = SCREEN_NARROW ? "O: zoom out" : "Turn the knob to zoom out";
     int cx = x0 + (W - x0) / 2, wid = W - x0 < 310 ? W - x0 : 310;
     D.fillRect(cx - wid / 2, 138, wid, 52, TFT_BLACK); D.drawRect(cx - wid / 2, 138, wid, 52, TFT_YELLOW);
     D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(cx - 6 * (int)strlen(a), 146); D.print(a);
@@ -1087,10 +1091,10 @@ static void render() {
 // What the map's label says: the spreading factor, with a star when the bandwidth or frequency is not the usual one.
 static void loraLabel(char *t, size_t n) { snprintf(t, n, "SF%d%s", radioSf, (radioBw != 125.0f || fabs(radioFreq - 433.775) > 1e-6) ? "*" : ""); }
 static bool radioSetup() {
-  digitalWrite(PIN_LORA_RST, LOW); delay(10); digitalWrite(PIN_LORA_RST, HIGH); delay(50);
-  if (radio->begin((float)S.freqMHz, S.bwKHz, S.sf, 5, 0x12, 10, loraPreamble(S.sf), 3.0) != RADIOLIB_ERR_NONE) return false;
+  boardRadioReset();
+  if (radio->begin((float)S.freqMHz, S.bwKHz, S.sf, 5, 0x12, 10, loraPreamble(S.sf), BOARD_TCXO_VOLTS) != RADIOLIB_ERR_NONE) return false;
   radioSf = S.sf; radioBw = S.bwKHz; radioFreq = S.freqMHz;
-  radio->setDio2AsRfSwitch(true); radio->setCurrentLimit(140.0); radio->setOutputPower(S.txDbm);
+  boardRadioAfterBegin(*radio); radio->setOutputPower(S.txDbm);
   radio->setPacketReceivedAction(onRx); radio->startReceive();
   return true;
 }
@@ -1103,11 +1107,22 @@ static CardFormat probeCard() {
   if (!(ff_sd_initialize(drv) & 0x01)) f = cardFormat([drv](uint32_t sector, uint8_t *b) { return sd_read_raw(drv, b, sector); });   // 0x01: not initialised
   sdcard_uninit(drv); return f;
 }
+#ifdef BOARD_TDECK
+// Off on the T-Deck, whatever is saved or sent from the phone page: parts it lacks (motion sensor, vibration motor) and power saving that is
+// not built for it yet (the screen dims and goes off; nothing else sleeps).
+static void tdeckLimits() {
+  S.gyroHeading = false; S.haptic = false;
+  S.slow40 = false; S.gpsSleep = false; S.gpsPowerOff = false; S.gpsMotion = false; S.rxDuty = false;
+}
+#endif
 void setup() {
   Serial.begin(115200); delay(500);
   plogInit();
   esp_task_wdt_deinit(); esp_task_wdt_init(30, true); esp_task_wdt_add(NULL);     // if the main loop stops for 30 s the pager resets itself (and the log survives)
   S = loadSettings();
+#ifdef BOARD_TDECK
+  tdeckLimits();
+#endif
 #if defined(POWER_TEST) || defined(LEAK_TEST)
   S.slow40 = false; S.gpsPowerOff = false;  // these measurement builds set speeds and the GPS themselves, starting as they did before the two were on by default
 #endif
@@ -1124,16 +1139,12 @@ void setup() {
   Wire.begin(PIN_SDA, PIN_SCL, 400000);
   rtcRead();                                // the time the RTC chip kept, until GPS gives a better one
   rstHistBoot();                            // after the clock, so the record has the time
-  bool xpOk = xp.begin(ADDR_XL9555);
-  if (xpOk) {
-    const uint8_t on[] = {XP_LORA_EN, XP_GPS_EN, XP_GPS_RST, XP_KB_EN, XP_KB_RST, XP_SD_EN};   // header rail (XP_GPIO_EN) stays off: nothing uses it
-    for (uint8_t p : on) { xp.output(p, HIGH); delay(2); }
-    xp.input(XP_SD_PULLEN);
-  }
-  for (uint8_t p : {PIN_LORA_CS, PIN_LORA_RST, PIN_SD_CS, PIN_NFC_CS}) { pinMode(p, OUTPUT); digitalWrite(p, HIGH); }
-  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI);
+  bool xpOk = boardPowerOn(xp);
   tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
+#ifdef BOARD_TDECK
+  tft.setTextSize(3); tft.setCursor(88, 108); tft.print("Starting"); tft.setTextSize(1);   // reading the card takes a moment: not a black screen
+#endif
   if (xpOk) { haptic.begin(xp); haptic.enabled = S.haptic; }
   fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr;
 
@@ -1142,11 +1153,11 @@ void setup() {
   chargerTick();
   if (gaugeFix.tried) Serial.printf("battery gauge: design capacity was %d mAh, now %d (%s)\n", gaugeFix.designBefore, gaugeFix.designAfter, gaugeFix.ok ? "corrected" : "FAILED");
   buf = (uint8_t *)heap_caps_malloc(BUFSZ, MALLOC_CAP_SPIRAM);
-  bool mounted = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8);
+  bool mounted = boardSdMount();
   if (!buf) { tft.setCursor(2, 2); tft.print("Start-up: no memory for the map buffer"); return; }
   // Without a card, or without maps on it, everything else still works: the screen shows positions only. With no card the card's power and
   // chip-select are left as they are now and never switched (powerApply): switching them off is what once stopped the radio on the shared bus.
-  if (!mounted) { SD.end(); cardWhy = probeCard(); pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); noCard = true; Serial.printf("SD card did not open: %s\n", cardWhy == CARD_NO_ANSWER ? "no answer (no card?)" : cardFormatMessage(cardWhy)); }
+  if (!mounted) { SD.end(); cardWhy = probeCard(); boardSdSelectIdle(); noCard = true; Serial.printf("SD card did not open: %s\n", cardWhy == CARD_NO_ANSWER ? "no answer (no card?)" : cardFormatMessage(cardWhy)); }
 
   const char *cands[] = {"/LoRa_Tracker/Maps", "/maps"};
   String base;
@@ -1169,9 +1180,11 @@ void setup() {
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   gpsSendWake();   // wake the GPS if a restart caught it in backup mode (harmless if it is awake)
   delay(300);
+#ifndef BOARD_TDECK
   gpsHint();
+#endif                // T-Deck, GPS listen only: nothing reaches the GPS, so waiting 4.5 s for it to answer would only hold up the start
   keys.begin();
-  radio = new SX1262(new Module(new RadioBusHal(SPI), PIN_LORA_CS, PIN_LORA_IRQ, PIN_LORA_RST, PIN_LORA_BUSY));
+  radio = boardNewRadio();
   if (radioSetup()) radioOk = true;
 
   pinMode(PIN_ROT_A, INPUT_PULLUP); pinMode(PIN_ROT_B, INPUT_PULLUP); pinMode(PIN_ROT_PRESS, INPUT_PULLUP);
@@ -1180,6 +1193,9 @@ void setup() {
   if (S.autoAtBoot) { autoBeacon = true; beacon.start(millis()); }
   else if (plogRestoreAuto()) { autoBeacon = true; beacon.start(millis()); }
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
+#ifdef BOARD_TDECK
+  ballBegin();
+#endif
   if (rstIsCrash((int)esp_reset_reason())) say("Restarted after a crash: see Help, page 3");
 #ifdef NO_TRANSMIT
   say("TEST BUILD: transmitting is OFF");
@@ -1233,11 +1249,16 @@ static int batNotice = 0;                                 // a battery warning (
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
 static int screenState = 0;                               // 0 full, 1 dim, 2 off
 static uint32_t lastActivity = 0;
-static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool asleepHave = false; static int asleepMin = 0, asleepMax = -32768, asleepUsbSkipped = 0; static bool usbPresent();   // battery current sampled while the backlight was off
+static long asleepSum = 0; static int asleepN = 0, asleepAvg = 0; static bool asleepHave = false; static int asleepMin = 0, asleepMax = -32768, asleepUsbSkipped = 0;   // battery current sampled while the backlight was off
 // Power items, switched while the screen is off. The P serial command turns each off or on to measure what it saves.
 static bool setupMode = false;
+#ifdef BOARD_TDECK
+static bool pwrPanel = false, pwrSd = false;                 // the T-Deck only turns the backlight off: the panel, the card and the processor stay awake
+static bool pwrGps = true, pwrSleep = false;
+#else
 static bool pwrPanel = true, pwrSd = true;                  // true = this saving is active
 static bool pwrGps = true, pwrSleep = true;                 // pwrSleep: light sleep between events while the screen is off
+#endif
 static uint32_t nmeaOk[2] = {0, 0}, nmeaBad[2] = {0, 0};           // GPS lines read, [0] at 80 MHz or more, [1] below (PW prints them)
 static uint32_t gpsWinBytes = 0;                                       // characters the GPS has sent during this wake-up (for the GPS window log)
 static uint32_t lastGpsByte = 0;                                  // when the GPS last sent a character (light sleep waits until it has been quiet a moment)
@@ -1422,11 +1443,9 @@ static void gpsWinLogWake(BEv &e) { e.d = (uint16_t)gpsRewakes; e.e = (uint16_t)
 static bool gpsRailOff = false;
 static void gpsPowerCut() {
   Serial1.flush(); Serial1.end();
-  pinMode(PIN_GPS_RX, INPUT); pinMode(PIN_GPS_TX, INPUT); pinMode(PIN_GPS_PPS, INPUT);
-  xp.input(XP_GPS_RST);                       // released, NOT driven low: a low pulse on RESET_N resets the receiver (and may drop its saved data)
-  xp.output(XP_GPS_EN, LOW); gpsRailOff = true;
+  boardGpsPowerCut(xp); gpsRailOff = true;
 }
-static void gpsPowerRestore() { xp.output(XP_GPS_EN, HIGH); delay(5); xp.output(XP_GPS_RST, HIGH); delay(5); gpsRailOff = false; }   // reset goes straight to high, once powered
+static void gpsPowerRestore() { boardGpsPowerRestore(xp); gpsRailOff = false; }
 static void gpsBackup(bool gotFix) {
   blogGpsWindow(gotFix, millis() - gpsOnAt);
   gpsAwaiting = false;
@@ -1510,8 +1529,8 @@ static void powerApply() {
   // Waking: the SD card first, then the panel. After light sleep the panel's first sleep-out command, sent straight away, did not take; the same command
   // sent later (after the SD card was back) did. Going to sleep: panel first, then the SD card.
   if (!wSd && aSd) {
-    sdUnpowered = false; xp.output(XP_SD_EN, HIGH); pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); delay(10);
-    bool ok = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8); plog('d', ok);
+    boardSdPowerOn(xp);
+    bool ok = boardSdMount(); plog('d', ok);
     aSd = false;
   }
   if (wPanel != aPanel) {
@@ -1519,14 +1538,13 @@ static void powerApply() {
     else {
       tft.wakeup(); delay(130);                                           // sleep out; the panel needs 120 ms before it takes more commands
       tft.startWrite(); tft.writeCommand(0x29); tft.endWrite();           // display on
-      ledcSetup(7, 12000, 8); ledcAttachPin(PIN_DISP_BL, 7);               // the backlight's PWM channel is set up again: it can stop in light sleep
+      boardBacklightReattach();                                            // the backlight's PWM channel is set up again: it can stop in light sleep
       panelRetryUntil = millis() + 3000; panelRetryAt = millis();         // and screenTick repeats the sleep-out for a few seconds, in case the first did not take
     }
     aPanel = wPanel; plog('p', wPanel, (int)(ESP.getFreeHeap() / 1024));
   }
-  if (wSd && !aSd) { vmClose(); SD.end(); xp.output(XP_SD_EN, LOW); pinMode(PIN_SD_CS, INPUT); sdUnpowered = true; aSd = true; }
+  if (wSd && !aSd) { vmClose(); SD.end(); boardSdPowerOff(xp); aSd = true; }
 }
-static bool usbPresent();
 // One place that changes the processor speed. The GPS serial port's baud rate is set again afterwards, as its clock may have changed.
 static void cpuSet(int mhz) {
   if (speechOn) { if (!ttsDone()) mhz = 240; else if (mhz < 80) mhz = 80; }   // speech: full speed while it is made, then the sound clock needs 80
@@ -1582,7 +1600,7 @@ static void screenTick() {
   uint32_t idle = (millis() - lastActivity) / 1000;
   int want = (S.offSec && idle >= (uint32_t)S.offSec) ? 2 : ((S.dimSec && idle >= (uint32_t)S.dimSec) ? 1 : 0);
   if (want == 2 && screenState != 2) { asleepSum = 0; asleepN = 0; asleepMin = 0; asleepMax = -32768; asleepUsbSkipped = 0; }
-  if (want == 2) { static uint32_t sampledAt = 0; if (millis() - sampledAt > 2000) { sampledAt = millis(); uint8_t b[2]; if (i2cRead(ADDR_BQ27220, 0x0C, b, 2) == 0) { if (sampledAt - lastActivity > 6000) { if (usbPresent()) asleepUsbSkipped++; else { int ma = (int16_t)(b[0] | (b[1] << 8)); asleepSum += ma; asleepN++; if (ma < asleepMin) asleepMin = ma; if (ma > asleepMax) asleepMax = ma; } } } } }
+  if (want == 2) { static uint32_t sampledAt = 0; if (millis() - sampledAt > 2000) { sampledAt = millis(); int ma; if (boardBatteryMilliamps(ma)) { if (sampledAt - lastActivity > 6000) { if (usbPresent()) asleepUsbSkipped++; else { asleepSum += ma; asleepN++; if (ma < asleepMin) asleepMin = ma; if (ma > asleepMax) asleepMax = ma; } } } } }
   if (want != screenState) { screenState = want; powerApply(); tft.setBrightness(want == 2 ? 0 : (want == 1 ? std::min(S.brightness, 20) : S.brightness)); }
 }
 static uint8_t keyFiltered() { uint8_t e = keys.poll(); if (e) plog('k', e); if (e && screenTouch()) return 0; return e; }
@@ -1600,6 +1618,9 @@ static void radioChannelApply() {
   Serial.printf("radio now %.4f MHz, SF%d, %g kHz%s\n", radioFreq, radioSf, (double)radioBw, st == RADIOLIB_ERR_NONE ? "" : " (set up again)");
 }
 static void applySettings() {
+#ifdef BOARD_TDECK
+  tdeckLimits();
+#endif
   screenState = 0; powerApply(); lastActivity = millis();
   tft.setBrightness(S.brightness);
   haptic.enabled = S.haptic; M.setCall(S.call);
@@ -1636,7 +1657,7 @@ static void handleSave() {
 }
 static void startSetup() {
   uint8_t mac[6]; WiFi.macAddress(mac);
-  snprintf(apSsid, sizeof apSsid, "Pager-%02X%02X", mac[4], mac[5]);
+  snprintf(apSsid, sizeof apSsid, SCREEN_NARROW ? "TDeck-%02X%02X" : "Pager-%02X%02X", mac[4], mac[5]);
   static const char alpha[] = "abcdefghjkmnpqrstuvwxyz23456789";             // no look-alike characters
   for (int i = 0; i < 8; i++) apPass[i] = alpha[esp_random() % (sizeof alpha - 1)];
   apPass[8] = 0;
@@ -1650,7 +1671,12 @@ static void startSetup() {
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
   WiFi.softAP(apSsid, apPass);
   WiFi.setSleep(false);                                    // WiFi power saving makes phones drop or stall on a soft AP
-  web.on("/", HTTP_GET, []() { noteReq(); web.sendHeader("Cache-Control", "no-store"); web.send_P(200, "text/html", SETUP_PAGE); });
+  web.on("/", HTTP_GET, []() { noteReq(); web.sendHeader("Cache-Control", "no-store");
+#ifdef BOARD_TDECK
+    web.setContentLength(CONTENT_LENGTH_UNKNOWN); web.send(200, "text/html", ""); web.sendContent_P(SETUP_PAGE); web.sendContent_P(TDECK_PAGE_EXTRA); web.sendContent(""); });
+#else
+    web.send_P(200, "text/html", SETUP_PAGE); });
+#endif
   web.on("/settings.json", HTTP_GET, []() { noteReq(); webReply(200, "application/json", settingsToJson(S).c_str()); });
   web.on("/save", HTTP_POST, []() { noteReq(); handleSave(); });
   web.on("/sym0.png", HTTP_GET, []() { noteReq(); web.send_P(200, "image/png", (const char *)sym0Start, sym0End - sym0Start); });
@@ -1667,6 +1693,19 @@ static void stopSetup() {
 static void drawSetup() {
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;
   D.fillScreen(TFT_BLACK);
+#if SCREEN_NARROW
+  D.fillRect(0, 0, SCREEN_W, 15, C_BAR); D.setTextSize(1);
+  D.setTextColor(TFT_CYAN); D.setCursor(4, 4); D.print("1  JOIN THE WIFI");
+  D.setCursor(202, 4); D.print("2  OPEN THE PAGE");
+  char pay[64]; snprintf(pay, sizeof pay, "WIFI:T:WPA;S:%s;P:%s;;", apSsid, apPass);
+  D.fillRect(4, 18, 138, 138, TFT_WHITE);   D.qrcode(pay, 7, 21, 132, 4);                       // version 4 = 33 modules, 4 px each
+  D.fillRect(178, 18, 138, 138, TFT_WHITE); D.qrcode("http://192.168.4.1", 184, 24, 125, 2);    // version 2 = 25 modules, 5 px each
+  D.setTextSize(1); D.setTextColor(C_GRAY); D.setCursor(4, 165); D.print("WiFi name"); D.setCursor(4, 184); D.print("Password"); D.setCursor(4, 203); D.print("Page");
+  D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(70, 161); D.print(apSsid); D.setCursor(70, 180); D.print(apPass); D.setCursor(70, 199); D.print("192.168.4.1");
+  D.setTextSize(1); D.setTextColor(TFT_WHITE); D.setCursor(4, 218); D.printf("Phones joined: %d   pages: %d", WiFi.softAPgetStationNum(), evReq);
+  if (savedAt && millis() - savedAt < 6000) { D.setTextColor(TFT_GREEN); D.setCursor(224, 218); D.print("Settings saved"); }
+  D.setTextColor(C_GRAY); D.setCursor(4, 230); D.print("Exit: Enter, Backspace or a trackball press");
+#else
   D.fillRect(0, 0, 480, 15, C_BAR); D.setTextSize(1);
   D.setTextColor(TFT_CYAN); D.setCursor(4, 4); D.print("1  JOIN THE WIFI");
   D.setCursor(194, 4); D.print("PHONE SETUP");
@@ -1694,6 +1733,7 @@ static void drawSetup() {
   if (savedAt && millis() - savedAt < 6000) { D.setTextColor(TFT_GREEN); D.setCursor(x, 183); D.print("Settings saved"); }
   D.setTextColor(C_GRAY); D.setCursor(x, 203); D.print("Exit: Enter, Backspace");
   D.setCursor(x, 212); D.print("or a knob press");
+#endif
   if (batBoxLevel) drawBatBox(D);                            // a battery warning covers the setup screen too
   if (fbOk) fb.pushSprite(0, 0);
 }
@@ -1854,12 +1894,18 @@ static int txFrame(const unsigned char *f, size_t len) {
   // On battery the knob lines pick up transmitter noise and their pin-change interrupts can fire thousands of times a second, which trips the
   // interrupt watchdog (seen on this pager by the Meshtastic project). So the knob interrupts are off while we transmit.
   detachInterrupt(PIN_ROT_A); detachInterrupt(PIN_ROT_B);
+#ifdef BOARD_TDECK
+  ballStop();
+#endif
   // The antenna icon turns red while we are on the air. transmit() blocks, so it is drawn straight onto the panel just before (a few ms, far
   // quicker than a full redraw), on the map only and never with the screen off; the next redraw puts the normal icon back.
   if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, 65); dirty = true; }
   pstage(22); int st = radioSend(f, len); pstage(23);
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
+#ifdef BOARD_TDECK
+  ballBegin();
+#endif
   rxFlag = false;                                   // the TX-done interrupt shares the receive pin
   rxApply();
   pstage(24); M.noteTx(millis());
@@ -1923,19 +1969,12 @@ static void sendStatus() {
   Serial.printf("status %s (%u bytes)\n", r == 0 ? "sent" : (r == 1 ? "BUSY" : "FAILED"), (unsigned)len);
 }
 
-// ---- Power off: the charger chip (BQ25896, I2C 0x6B) can disconnect the battery ("ship mode": register 09, bit 5, BATFET_DIS), which cuts all power.
-// It does not work while USB is connected (the chip's own rule), and the pager comes back with the POWER button or by plugging in USB.
-static int bqRead(uint8_t reg) {
-  Wire.beginTransmission(ADDR_BQ25896); Wire.write(reg); if (Wire.endTransmission(false) != 0) return -1;
-  Wire.requestFrom((uint8_t)ADDR_BQ25896, (uint8_t)1); return Wire.available() ? Wire.read() : -1;
-}
-static bool bqWrite(uint8_t reg, uint8_t v) { Wire.beginTransmission(ADDR_BQ25896); Wire.write(reg); Wire.write(v); return Wire.endTransmission() == 0; }
-static bool usbPresent() {                              // register 0B bits 7..5: 0 = no input, 1..6 = a USB or adapter input, 7 = on-the-go (we supply)
-  int v = bqRead(0x0B); if (v < 0) return true;         // cannot tell: act as if USB is there and refuse
-  int st = (v >> 5) & 7; return st >= 1 && st <= 6;
-}
+// ---- Power off: the charger disconnects the battery (see boards/tpager/board_chips.h).
 static void speechStop();
 static void powerOff() {
+#ifdef BOARD_TDECK
+  say("Use the power switch to switch off"); return;
+#endif
   speechStop();
   if (usbPresent()) { refuse(REF_POWER_USB); return; }
   autoBeacon = false;                                   // tidy up first: nothing on the air, messages saved
@@ -1945,10 +1984,9 @@ static void powerOff() {
   D.fillScreen(TFT_BLACK); D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor(150, 98); D.print("Powering off...");
   if (fbOk) fb.pushSprite(0, 0);
   haptic.play(H_CLICK); delay(700);
-  int v = bqRead(0x09);
-  if (v >= 0) bqWrite(0x09, (uint8_t)(v | 0x20));      // battery path off: the pager loses power here
+  int v = boardBatteryDisconnect();                    // battery path off: the pager loses power here
   delay(1500);
-  if (v >= 0) bqWrite(0x09, (uint8_t)(v & ~0x20));     // still running: it did not work; put the battery path back
+  boardBatteryReconnect(v);                            // still running: it did not work; put the battery path back
   if (radioOk) rxApply();
   say("Power off did not work"); haptic.play(H_ERROR); dirty = true;
 }
@@ -2020,7 +2058,11 @@ static void batteryWatchTick() {
     return;
   }
   static uint32_t seen = 0; if (batReads == seen) return; seen = batReads;
+#ifdef BOARD_TDECK
+  int pct = batPct, mv = 0; bool external = batCharging;     // warnings only, from the estimated percentage: with no voltage given, "empty" is never reached
+#else
   int pct = batPct, mv = batMv; bool external = batCharging || usbPresent();
+#endif
 #ifdef BATTERY_TEST
   // TEST BUILD ONLY (env:battest): on battery the readings are made up, to hear every warning and see the real switch-off in a few minutes.
   static uint32_t unpluggedAt = 0;
@@ -2037,13 +2079,19 @@ static void batteryWatchTick() {
 static void openMainMenu() {
   stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Menu");
   mainMenu.info1[0] = mainMenu.info2[0] = mainMenu.info3[0] = 0;                // battery current from the fuel gauge, with words: negative = the battery is giving power
-  { uint8_t b[2]; if (i2cRead(ADDR_BQ27220, 0x0C, b, 2) == 0) { int ma = (int16_t)(b[0] | (b[1] << 8));
+#ifdef BOARD_TDECK
+  if (tdBat.usb) strcpy(mainMenu.info1, "Battery: on USB power");
+  else if (tdBat.mv) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery: %d.%02d V, about %d %%", tdBat.mv / 1000, (tdBat.mv % 1000) / 10, tdBat.pct);
+  else strcpy(mainMenu.info1, "Battery: no reading");
+#else
+  { int ma; if (boardBatteryMilliamps(ma)) {
       char vt[24] = ""; if (batMv > 2500) snprintf(vt, sizeof vt, ", %d.%02d V", batMv / 1000, (batMv % 1000) / 10);            // the voltage, from the fuel gauge (read every 5 s)
       if (ma < 0) snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   using %d mA%s", -ma, vt); else snprintf(mainMenu.info1, sizeof mainMenu.info1, "Battery, screen on:   charging %d mA%s", ma, vt);
       if (!asleepHave) { strcpy(mainMenu.info2, "Battery, screen off:  no reading yet"); strcpy(mainMenu.info3, "Let the screen go off for a minute, then wake it."); }
       else if (asleepAvg < 0) snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  using %d mA (average)", -asleepAvg);
       else snprintf(mainMenu.info2, sizeof mainMenu.info2, "Battery, screen off:  USB was plugged in");
     } else { strcpy(mainMenu.info1, "Battery current: no reading from the gauge"); } }
+#endif
   mmAdd("Messages", MA_MESSAGES); mmAdd("Phone setup", MA_SETUP); mmAdd("Beacon now", MA_BEACON);
   if (!chase.followingMe()) { char t[32]; snprintf(t, sizeof t, "Following %s: follow me", chase.call); mmAdd(t, MA_FOLLOW_ME); }
   else if (nOrd && selCall[0]) { char t[32]; snprintf(t, sizeof t, "Follow %s", selCall); mmAdd(t, MA_FOLLOW_STATION); }     // the station selected in the list
@@ -2051,7 +2099,11 @@ static void openMainMenu() {
   mmAdd(autoBeacon ? "Auto-beacon is ON: turn off" : "Auto-beacon is OFF: turn on", MA_AUTO);
   mmAdd("Settings...", MA_MAPOPTS);
   mmAdd("GPS satellites", MA_GPS);
+#ifdef BOARD_TDECK
+  mmAdd("Help, restart history", MA_HELP); mmAdd("Close menu", MA_CLOSE);      // the T-Deck has a power switch
+#else
   mmAdd("Help, restart history", MA_HELP); mmAdd("Power off", MA_POWEROFF_ASK); mmAdd("Close menu", MA_CLOSE);
+#endif
   dirty = true;
 }
 static void toggleHeadingUp() {
@@ -2078,6 +2130,9 @@ static void openGroup(int g, int sel) {
   stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strncpy(mainMenu.title, menuGroupTitle(g), sizeof mainMenu.title - 1); optGroup = g;
   strcpy(mainMenu.info1, "Press a line to change it."); mainMenu.info2[0] = mainMenu.info3[0] = 0;
   for (int i = 0; i < MENU_OPT_COUNT; i++) { const MenuOpt &o = MENU_OPTS[i]; if (o.group != g || mainMenu.n >= 11) continue;
+#ifdef BOARD_TDECK
+    if (!tdeckHasOpt(o.key)) continue;
+#endif
     char t[40];
     if (o.kind == MO_HEADING) snprintf(t, sizeof t, "Heading up: %s", S.headingUp ? "ON" : "off");
     else if (o.kind == MO_BRIGHT) snprintf(t, sizeof t, "Brightness: %d of %d", brightStep(S.brightness) + 1, BRIGHT_STEPS);
@@ -2128,8 +2183,8 @@ static void radioChanged(int sel) { saveRadioSettings(); radioChannelApply(); ch
 static void showFreqWindow() {
   freqAdj = true; mainMenu.n = 0; mainMenu.on = true; strcpy(mainMenu.title, "Frequency");
   snprintf(mainMenu.info1, sizeof mainMenu.info1, "%.4f MHz", freqTry);
-  snprintf(mainMenu.info2, sizeof mainMenu.info2, "Turn the knob: %g kHz a step.   Space: other step.", FREQ_STEPS_KHZ[freqStepIdx]);
-  strcpy(mainMenu.info3, "Press the knob or Enter to keep it.  Back cancels."); dirty = true;
+  snprintf(mainMenu.info2, sizeof mainMenu.info2, SCREEN_NARROW ? "Roll: %g kHz a step.  Space: other step." : "Turn the knob: %g kHz a step.   Space: other step.", FREQ_STEPS_KHZ[freqStepIdx]);
+  strcpy(mainMenu.info3, SCREEN_NARROW ? "Press or Enter: keep.  Back: cancel." : "Press the knob or Enter to keep it.  Back cancels."); dirty = true;
 }
 static void openFreqWindow() { freqTry = S.freqMHz; showFreqWindow(); }
 static void saveFlag(const char *key, bool v) { Preferences p; p.begin("pgr-aprs", false); p.putString(key, v ? "1" : "0"); p.end(); }   // one only: S may hold values a test build forced
@@ -2152,8 +2207,12 @@ static void showStationEdit() {
   int i = stEdit == ST_SYMBOL ? stationSymbolIndex(stText.buf) : -1, w = stEdit == ST_PATH ? stationPathIndex(stText.buf) : -1;
   const char *name = i >= 0 ? STATION_SYMBOLS[i].name : w >= 0 ? STATION_PATHS[w].name : "";
   snprintf(mainMenu.info1, sizeof mainMenu.info1, "%s%s_%s%s", stText.len > 48 ? "..." : "", from, *name ? "   " : "", name);
+  #ifdef BOARD_TDECK
+  strcpy(mainMenu.info2, stEdit == ST_SYMBOL ? "Roll for common symbols, or type two." : stEdit == ST_PATH ? "Roll for usual paths, or type one." : "Type on the keyboard.");
+#else
   strcpy(mainMenu.info2, stEdit == ST_SYMBOL ? "Turn the knob for common symbols, or type two." : stEdit == ST_PATH ? "Turn the knob for usual paths, or type one." : "Type; Alt for digits; tap Shift for a capital.");
-  strncpy(mainMenu.info3, stError[0] ? stError : "Press the knob or Enter: keep.  Hold it: cancel.", sizeof mainMenu.info3 - 1); mainMenu.info3[sizeof mainMenu.info3 - 1] = 0; dirty = true;
+#endif
+  strncpy(mainMenu.info3, stError[0] ? stError : SCREEN_NARROW ? "Press or Enter: keep.  Hold: cancel." : "Press the knob or Enter: keep.  Hold it: cancel.", sizeof mainMenu.info3 - 1); mainMenu.info3[sizeof mainMenu.info3 - 1] = 0; dirty = true;
 }
 static void openStationEdit(int f) {
   stEdit = f; stError[0] = 0; stText.clear(); stText.callMode = f == ST_CALL; stText.maxLen = stationMaxLen(f); stText.set(stationText(S, f).c_str()); showStationEdit();
@@ -2229,7 +2288,7 @@ static void centerOnGps() {
 // or one second passes for the timers. Never with USB connected (the serial port would vanish) or in phone setup.
 extern volatile int32_t knobSteps; extern volatile uint8_t kLast;
 static void lightSleepOnce() {
-  uint8_t st = 0; if (i2cRead(ADDR_BQ25896, 0x0B, &st, 1) != 0 || (st >> 5) != 0) { delay(10); return; }   // charger unreadable or power on VBUS: stay awake
+  if (!boardMayLightSleep()) { delay(10); return; }                                                     // charger unreadable or power on VBUS: stay awake
   if (digitalRead(PIN_LORA_IRQ)) { rxFlag = true; delay(1); return; }                                  // a packet is already waiting
   pstage(1);
   detachInterrupt(PIN_ROT_A); detachInterrupt(PIN_ROT_B);                                // no knob handler while the lines are level wake sources: noise on them on battery made a storm of interrupts inside the sleep call
@@ -2296,7 +2355,7 @@ static void pxPower(bool on) { xp.output(XP_SD_EN, on ? HIGH : LOW); delay(150);
 static bool pxRestore() {                                    // card powered and mounted, radio set up again
   if (sdParkLines) { sdParkLines = false; busPark(false); }
   sdUnpowered = false; pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH); pxPower(true); delay(300); SD.end();
-  bool card = SD.begin(PIN_SD_CS, SPI, 20000000, "/sd", 8) || SD.begin(PIN_SD_CS, SPI, 4000000, "/sd", 8);
+  bool card = boardSdMount();
   bool rad = radioSetup(); rxFlag = false; esp_task_wdt_reset();
   Serial.printf("PX  -- restored: card mount %s, radio setup %s\n", card ? "ok" : "FAILED", rad ? "ok" : "FAILED");
   return card && rad;
@@ -2305,7 +2364,7 @@ static bool pxRestore() {                                    // card powered and
 // lengths of time in between, then a radio reset (many exchanges back to back).
 static void pxSettle(uint32_t us) {
   pxRestore();
-  SD.end(); xp.output(XP_SD_EN, LOW); pinMode(PIN_SD_CS, INPUT); sdSettleUs = us; sdUnpowered = true;
+  SD.end(); sdSettleUs = us; boardSdPowerOff(xp);
   uint32_t t0 = millis(); while (millis() - t0 < 3000) { delay(20); esp_task_wdt_reset(); }                   // let the card's supply drain
   static const uint32_t GAP[4] = {0, 100, 1000, 5000}; static const int N[4] = {10, 10, 5, 3};
   int good = 0, all = 0; char line[96]; int at = 0;
@@ -2345,6 +2404,24 @@ static void pxRun() {
 #endif
 #ifdef GYRO_POWER
 #include "gyropower.h"
+#endif
+
+#ifdef BOARD_TDECK
+// The trackball. On the plain map it pans in both directions. In lists, menus, help and messages, up and down act as the pager's knob.
+static void tdeckBall() {
+  static BallSteps ball[BALL_DIRS];
+  int up = ball[BALL_UP].take(ballEdges[BALL_UP]), down = ball[BALL_DOWN].take(ballEdges[BALL_DOWN]);
+  int left = ball[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ball[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
+  if ((up || down || left || right) && screenTouch()) return;              // the screen was off: this roll only wakes it
+  bool plainMap = !helpOn && !mainMenu.on && !gpsScreen && !ui.active() && !creditsOn && stView != 3 && mode != M_LIST;
+  if (!plainMap) { if (up != down) knobSteps += up - down; return; }      // up on the knob = up the list
+  if (up == down && left == right) return;
+  chaseLook(chase, millis());                                // looking around pauses following (and the map is then north-up)
+  int z = ZOOMS[zi]; double cx, cy; toPx(clat, clon, z, cx, cy);
+  cx += 16.0 * (right - left); cy += 16.0 * (down - up);
+  fromPx(cx, cy, z, clat, clon);
+  dirty = true;
+}
 #endif
 
 void loop() {
@@ -2447,7 +2524,7 @@ void loop() {
           }
           else if (cmd[1] == 'B') {                                               // screen repairs, tried one at a time while the screen is dark
             int m = atoi(cmd + 2); lastActivity = millis();                  // a repair counts as activity: the screen must not time out while we watch
-            if (m == 0) { ledcSetup(7, 12000, 8); ledcAttachPin(PIN_DISP_BL, 7); tft.setBrightness(S.brightness); }
+            if (m == 0) { boardBacklightReattach(); tft.setBrightness(S.brightness); }
             else if (m == 1) { tft.wakeup(); delay(130); tft.setBrightness(S.brightness); }
             else if (m == 2) { tft.startWrite(); tft.writeCommand(0x29); tft.endWrite(); }
             else if (m == 3) { tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); }
@@ -2495,7 +2572,9 @@ void loop() {
                             L.sats, L.strong, L.hdop10 / 10.0, (long)L.metres, L.secs); }
             Serial.printf("smart beaconing: %s; beacons for turns since this start: %u; speed in use %.0f km/h; moving interval now %lu s\n", S.smartBeacon ? "on" : "off", turnBeacons, beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000));
             Serial.printf("radio: %.4f MHz, SF%d, %g kHz, preamble %d (settings: %.4f MHz, SF%d, %g kHz); a 70-byte packet takes %.2f s\n", radioFreq, radioSf, (double)radioBw, loraPreamble(radioSf), S.freqMHz, S.sf, (double)S.bwKHz, loraAirtimeMs(radioSf, radioBw, 70) / 1000.0);
+#ifndef BOARD_TDECK
             { uint8_t c = 0, t = 0; i2cRead(ADDR_BQ25896, 0x04, &c, 1); i2cRead(ADDR_BQ25896, 0x07, &t, 1); Serial.printf("charger: fast charge %d mA, watchdog %s, set as wanted: %s, registers written since start %u\n", chargerCurrentMa(c), (t & 0x30) ? "ON" : "off", chargerOk ? "yes" : "NO", chargerWrites); }
+#endif
             Serial.printf("battery gauge: design capacity %d mAh, full charge %d mAh at start-up%s", gaugeFix.designBefore, gaugeFix.fullBefore, gaugeFix.tried ? "" : "\n");
             if (gaugeFix.tried) Serial.printf("; corrected at this start: %s, now %d / %d mAh\n  steps (numbers in hex): %s\n", gaugeFix.ok ? "yes" : "NO", gaugeFix.designAfter, gaugeFix.fullAfter, gaugeFix.steps);
             Serial.printf("predicted position: %s; lead now %.1f m\n", S.predictPos ? "on" : "off", pred.leadMetres(millis(), (S.gyroHeading && hdgFilter.have) ? hdgFilter.deg : -1.0));
@@ -2529,8 +2608,7 @@ void loop() {
         continue;
       }
       if (c == 'S') sendScreenshot();
-      else if (c == 'B') { uint8_t b[2]; auto w = [&](uint8_t r, const char *n, bool sgn) { if (i2cRead(ADDR_BQ27220, r, b, 2) == 0) { int v = b[0] | (b[1] << 8); Serial.printf("gauge %s = %d\n", n, sgn ? (int)(int16_t)v : v); } else Serial.printf("gauge %s = no answer\n", n); };
-                           { uint8_t v; for (uint8_t reg : {0x04, 0x06, 0x0B, 0x0C}) if (i2cRead(ADDR_BQ25896, reg, &v, 1) == 0) Serial.printf("charger reg 0x%02X = 0x%02X\n", reg, v); } w(0x3C, "design capacity mAh", false); w(0x08, "voltage mV", false); w(0x2C, "charge %", false); w(0x0C, "current 0x0C mA", true); w(0x14, "avg current 0x14 mA", true); w(0x0A, "flags", false); w(0x12, "full capacity mAh", false); w(0x10, "remaining mAh", false); w(0x16, "time to empty min", false); }
+      else if (c == 'B') boardGaugeDump();
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
       else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I' || c == 'Y' || c == 'T' || c == 'F' || c == 'A' || c == 'L') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
@@ -2640,6 +2718,9 @@ void loop() {
       else if (ch == 'g') { haptic.play(H_CLICK); gpsScreenOpen(true); }
       else if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openMainMenu(); }
       else if (ch == 'm') { ui.open(); haptic.play(H_CLICK); }
+#ifdef BOARD_TDECK
+      else if (ch == 'i' || ch == 'o') { mode = M_ZOOM; knobSteps += ch == 'i' ? 1 : -1; }     // zoom in / out
+#endif
       else if (e == 0x80 + KEY_ENTER) { haptic.play(H_CLICK); startSetup(); drawSetup(); }
       else if (ch == 'p') sendScreenshot();
       else if (ch == 't') { autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); haptic.play(H_CLICK); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); }
@@ -2668,6 +2749,9 @@ void loop() {
   if (!pressed && wasPressed && !longDone) { if (helpOn) { helpOn = false; dirty = true; } else if (gpsScreen && !mainMenu.on && !ui.active()) { haptic.play(H_CLICK); gpsScreenOpen(false); } else if (mainMenu.on && stEdit >= 0) { keepStationEdit(); } else if (mainMenu.on && freqAdj) { haptic.play(H_CLICK); S.freqMHz = freqTry; freqAdj = false; radioChanged(3); } else if (mainMenu.on) { haptic.play(H_CLICK); mainMenuAct(mainMenu.act[mainMenu.sel]); } else if (ui.active()) { ui.press(false); haptic.play(H_TICK); if (!ui.active()) dirty = true; } else if (stView == 3) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } else { if (chase.paused) chaseLook(chase, millis()); mode = nextMode(mode); haptic.play(H_TICK); dirty = true; } }
   wasPressed = pressed;
 
+#ifdef BOARD_TDECK
+  tdeckBall();
+#endif
   int32_t d; noInterrupts(); d = knobSteps; knobSteps = 0; interrupts();
   if (d && screenTouch()) d = 0;
   if (d && creditsOn) { creditsClose(); d = 0; }

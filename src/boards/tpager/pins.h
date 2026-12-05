@@ -3,6 +3,11 @@
 // variants/esp32s3/tlora-pager/variant.h (both agree; read 2026-11-22).
 #pragma once
 
+// The screen, in the application's landscape orientation
+#define SCREEN_W 480
+#define SCREEN_H 222
+#define SCREEN_NARROW 0    // 1: too narrow for the pager's side-by-side layouts
+
 #define PIN_SDA 3
 #define PIN_SCL 2
 

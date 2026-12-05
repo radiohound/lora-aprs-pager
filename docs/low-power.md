@@ -271,7 +271,7 @@ The schematic is LilyGO's: `schematic/T-Lora Pager V1.0 SCH 25-06-13.pdf` in
 
 ### Expander pin names, from the schematic
 
-`src/pins.h` was taken from other firmware. The schematic agrees on every pin we use; the names worth knowing:
+`src/boards/tpager/pins.h` was taken from other firmware. The schematic agrees on every pin we use; the names worth knowing:
 
 | Expander pin | Schematic net | Our name | Notes |
 |---|---|---|---|
