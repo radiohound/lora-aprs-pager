@@ -20,8 +20,15 @@ static SX1262 *boardNewRadio() { return new SX1262(new Module(PIN_LORA_CS, PIN_L
 static void boardRadioReset() { pinMode(PIN_LORA_RST, OUTPUT); digitalWrite(PIN_LORA_RST, LOW); delay(10); digitalWrite(PIN_LORA_RST, HIGH); delay(50); }
 static void boardRadioAfterBegin(SX1262 &radio) { radio.setCurrentLimit(140.0); radio.setRxBoostedGainMode(true); }   // 140 mA: the default limit is too low for full transmit power
 
+// First everything on the switched supply is held off, with the lines into it low so that nothing is fed through them: switched off and on again
+// quickly, the T-Deck started with an SD card that would not open, and a card keeps its state until its supply has really gone.
+static const uint32_t POWER_OFF_FIRST_MS = 600;
 static bool boardPowerOn(XL9555 &) {
-  pinMode(PIN_POWERON, OUTPUT); digitalWrite(PIN_POWERON, HIGH);
+  pinMode(PIN_POWERON, OUTPUT); digitalWrite(PIN_POWERON, LOW);
+  for (uint8_t p : {PIN_LORA_CS, PIN_SD_CS, PIN_DISP_CS, PIN_SCK, PIN_MOSI, PIN_MISO}) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
+  delay(POWER_OFF_FIRST_MS);
+  pinMode(PIN_MISO, INPUT);
+  digitalWrite(PIN_POWERON, HIGH);
   for (uint8_t p : {PIN_LORA_CS, PIN_SD_CS, PIN_DISP_CS}) { pinMode(p, OUTPUT); digitalWrite(p, HIGH); }
   delay(500);                                          // the keyboard needs this long before it answers
   SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI);
