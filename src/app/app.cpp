@@ -310,6 +310,20 @@ static void drawUiIcon(lgfx::LovyanGFX &D, const UiIcon &ic, int cx, int cy) {  
     D.drawPixel(x0 + x, y0 + y, c);
   }
 }
+#ifdef BOARD_TDECK
+// Arrows pointing all four ways, white with a black edge like the other icons: the trackball moves the map in any direction.
+static void drawMoveIcon(lgfx::LovyanGFX &D, int cx, int cy) {
+  static const int DIR[4][2] = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
+  for (int pass = 0; pass < 2; pass++) {                     // the edge first, a pixel larger all round, then the white on it
+    const int g = pass ? 0 : 1; const uint16_t c = pass ? TFT_WHITE : TFT_BLACK;
+    D.fillRect(cx - 1 - g, cy - 8, 3 + 2 * g, 17, c); D.fillRect(cx - 8, cy - 1 - g, 17, 3 + 2 * g, c);
+    for (auto &d : DIR) {
+      const int ux = d[0], uy = d[1], tip = 13 + 2 * g, back = 7 - g, half = 5 + 2 * g;
+      D.fillTriangle(cx + ux * tip, cy + uy * tip, cx + ux * back - uy * half, cy + uy * back + ux * half, cx + ux * back + uy * half, cy + uy * back - ux * half, c);
+    }
+  }
+}
+#endif
 // "Mon 23 Nov 14:05  87%+" (or just the time) drawn with its left edge at x; returns the width in pixels
 static int drawClockBat(lgfx::LovyanGFX &D, int x, int y, uint16_t bg, bool withDate, bool rightEdge = false) {   // rightEdge: x is where the text ends
   char t[24] = "--:--", b[10] = "";
@@ -706,7 +720,7 @@ static void drawHelp(lgfx::LovyanGFX &D) {
       "C  centre on me       H  heading up / north up",
       "I  zoom in            O  zoom out",
       "Trackball roll   move the map, or a list or menu",
-      "Trackball press  select; map or list control",
+      "Trackball press  select; ball moves map or list",
       "Trackball hold   centre the map on me",
       "B  beacon now (nothing else is transmitted)",
       "Map tiles are only read from the SD card."};
@@ -1036,7 +1050,11 @@ static void render() {
     int ix = W - ICON_COL_W / 2;
     drawUiIcon(D, gps.fix.valid ? UI_GPS_FIX : UI_GPS_NONE, ix, 33);
     drawUiIcon(D, txOnAir ? UI_TX_NOW : rxIconUntil ? UI_RX_NOW : (autoBeacon && !demoMode) ? UI_TX_AUTO : UI_TX_OFF, ix, 65);
+#ifdef BOARD_TDECK
+    if (mode == M_LIST) drawUiIcon(D, UI_STATIONS, ix, 97); else drawMoveIcon(D, ix, 97);     // the ball moves the map both ways (zoom: I and O)
+#else
     drawUiIcon(D, mode == M_ZOOM ? UI_ZOOM : mode == M_PANX ? UI_PAN_X : mode == M_PANY ? UI_PAN_Y : UI_STATIONS, ix, 97);
+#endif
     if (M.unreadTotal() && !demoMode) {                                     // unread messages: envelope and count
       drawUiIcon(D, UI_MAIL, ix, 128);
       D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); char um[8]; snprintf(um, sizeof um, "%d", (int)M.unreadTotal());
