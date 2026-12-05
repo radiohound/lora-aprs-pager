@@ -419,6 +419,10 @@ each test ran is in [power tests](docs/power-tests.md).*
 
 ## LilyGO T-Deck Plus (in progress, not released)
 
+<img src="docs/screenshots/tdeck-photo.jpg" alt="A T-Deck Plus showing a trail map" width="300">
+
+*A T-Deck Plus in demo mode, at Henry Coe State Park: the stations are simulated.*
+
 The same application also builds for a **LilyGO T-Deck Plus (433 MHz, SX1262, u-blox GPS)**. There is **no release or web installer for it yet**, and
 it has had little use: it has been tried on the author's one T-Deck Plus.
 

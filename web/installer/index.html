@@ -68,6 +68,8 @@
   .device span.hint { color: var(--soft); font-size: 14.5px; }
   body[data-device="pager"] .device.pager, body[data-device="tdeck"] .device.tdeck { border-color: var(--accent); background: var(--code); }
   .only-pager, .only-tdeck, .chosen { display: none !important; }
+  body[data-device="tdeck"] .not-tdeck { display: none; }
+  body[data-device="tdeck"] figure.only-tdeck { display: block !important; }
   body[data-device="pager"] .only-pager, body[data-device="tdeck"] .only-tdeck { display: revert !important; }
   body[data-device="pager"] .chosen, body[data-device="tdeck"] .chosen { display: block !important; }
   body[data-device="pager"] .unchosen, body[data-device="tdeck"] .unchosen { display: none; }
@@ -91,9 +93,13 @@
         <li>Offline maps</li><li>Messaging</li><li>Reads messages aloud</li><li>GPS beacons</li><li>Days of battery</li>
       </ul>
     </div>
-    <figure class="photo" style="margin:0">
+    <figure class="photo not-tdeck" style="margin:0">
       <img src="img/pager-photo.jpg" alt="The T-LoRa Pager showing a map with trails and a station list">
       <figcaption>Illustration with demo stations. Terrain shading is not included, but <a href="https://github.com/radiohound/lora-aprs-pager/blob/main/docs/map-files.md#making-your-own-terrain" target="_blank" rel="noopener" style="color:#8fe3d3">instructions on how to make it and add it to your SD card</a> are.</figcaption>
+    </figure>
+    <figure class="photo only-tdeck" style="margin:0">
+      <img src="img/tdeck-photo.jpg" alt="The T-Deck Plus showing a trail map" style="max-width:260px;margin:0 auto">
+      <figcaption>The T-Deck Plus in demo mode: the stations are simulated.</figcaption>
     </figure>
   </div>
 </header>
@@ -110,14 +116,7 @@
       </label>
       <label class="device tdeck">
         <input type="radio" name="device" value="tdeck">
-        <div class="pic">
-          <svg viewBox="0 0 130 170" role="img" aria-label="Drawing of a T-Deck Plus: screen above a keyboard, trackball between them">
-            <rect x="8" y="4" width="114" height="162" rx="12" fill="#313d4c" stroke="#8996a6" stroke-width="2"/><rect x="18" y="14" width="94" height="70" rx="4" fill="#10685b"/>
-            <path d="M24 70 L50 38 L64 52 L82 30 L106 70 Z" fill="#8fe3d3"/><circle cx="65" cy="99" r="10" fill="#e8edf3"/><circle cx="65" cy="99" r="4" fill="#8996a6"/>
-            <g fill="#9aa7b6"><rect x="18" y="116" width="94" height="10" rx="3"/><rect x="18" y="130" width="94" height="10" rx="3"/><rect x="24" y="144" width="82" height="10" rx="3"/></g>
-            <g stroke="#313d4c" stroke-width="2"><path d="M30 116v24M42 116v24M54 116v24M66 116v24M78 116v24M90 116v24M102 116v24M40 144v10M90 144v10"/></g>
-          </svg>
-        </div>
+        <div class="pic"><img src="img/tdeck-photo.jpg" alt=""></div>
         <b>T-Deck Plus</b><span class="hint">Keyboard below the screen and a <b style="display:inline;font-size:inherit">trackball</b></span>
       </label>
     </div>

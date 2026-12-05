@@ -14,7 +14,7 @@ import argparse, hashlib, json, os, shutil, sys, urllib.request
 REPO = "radiohound/lora-aprs-pager"
 PARTS = (("bootloader.bin", 0x0, 0x8000), ("partitions.bin", 0x8000, 0x9000), ("boot_app0.bin", 0xE000, 0x10000))
 SETTINGS = (0x9000, 0xE000)
-SHOTS = ("pager-photo.jpg", "demo-streets.png", "demo-terrain.png", "demo-heading-up.png", "gps-screen.png", "compose.png")
+SHOTS = ("pager-photo.jpg", "tdeck-photo.jpg", "demo-streets.png", "demo-terrain.png", "demo-heading-up.png", "gps-screen.png", "compose.png")
 
 
 def fetch(root, rel, spec, folder):
