@@ -941,7 +941,8 @@ static void drawRefusalBox(lgfx::LovyanGFX &D) {
   std::vector<std::string> words = cardWrap(D, t.why, SCREEN_W - 34), todo = cardWrap(D, t.todo, SCREEN_W - 34);     // each sentence on lines of its own
   words.insert(words.end(), todo.begin(), todo.end());
   const int w = SCREEN_W - 8, h = CARD_TITLE + 14 + 22 * (int)words.size(), x = 4, y = SCREEN_H - h - 3;
-  titledCard(D, x, y, w, h, TFT_CYAN, D.color565(10, 96, 112), t.title);
+  std::string title = t.title; for (size_t i = 1; i < title.size(); i++) title[i] = (char)tolower((unsigned char)title[i]);     // the pager's titles are all capitals
+  titledCard(D, x, y, w, h, TFT_CYAN, D.color565(10, 96, 112), title.c_str());
   cardFont(D, smooth18(), TFT_WHITE); for (size_t i = 0; i < words.size(); i++) cardCentred(D, y + CARD_TITLE + 6 + 22 * (int)i, words[i].c_str());
   plainFont(D);
 #else
