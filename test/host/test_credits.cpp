@@ -13,5 +13,6 @@ int main() {
   expect(creditsScroll(50000, 60, 80) == 0, "short text does not move");
   expect(!creditsMayClose(5000, 160, 80, true) && !creditsMayClose(12100, 160, 80, true) && creditsMayClose(12200, 160, 80, true), "not before all of it has been seen");
   expect(!creditsMayClose(4900, 60, 80, true) && creditsMayClose(5000, 60, 80, true) && !creditsMayClose(30000, 60, 80, false) && creditsMayClose(60000, 160, 80, false), "5 s at least; waits for a position, a minute at most");
+  expect(!creditsMayClose(3900, 60, 80, true, 4000) && creditsMayClose(4000, 60, 80, true, 4000) && !creditsMayClose(12100, 160, 80, true, 4000), "a shorter minimum still waits for all of the text");
   printf(fails ? "%d FAILED\n" : "all credits tests passed\n", fails); return fails ? 1 : 0;
 }

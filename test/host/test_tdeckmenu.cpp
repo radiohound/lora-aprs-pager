@@ -12,6 +12,10 @@ int main() {
     int n = 0; for (int i = 0; i < MENU_OPT_COUNT; i++) if (MENU_OPTS[i].group == g && tdeckHasOpt(MENU_OPTS[i].key)) n++;
     assert(n > 0);
   }
+  for (int g = 0; g < MG_COUNT; g++) {                               // and each menu still fits its eleven rows (plus "Beacon contents...", Back and Close)
+    int n = 0; for (int i = 0; i < MENU_OPT_COUNT; i++) if (MENU_OPTS[i].group == g && tdeckHasOpt(MENU_OPTS[i].key)) n++;
+    assert(n + 2 + (g == MG_BEACON ? 1 : 0) <= 11);
+  }
   assert(tdeckHasOpt("") && tdeckHasOpt("tz") && !tdeckHasOpt("hgyro"));
   puts("tdeckmenu ok");
 }

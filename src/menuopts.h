@@ -7,7 +7,7 @@
 #include "settings_core.h"
 
 enum MenuGroup : int { MG_BEACON = 0, MG_CONTENT, MG_MAP, MG_SCREEN, MG_GPS, MG_COUNT };
-enum MenuOptKind : int { MO_FLAG, MO_LIST, MO_BRIGHT, MO_VOLUME, MO_MSGSOUND, MO_HEADING };     // the last four have their own handling
+enum MenuOptKind : int { MO_FLAG, MO_LIST, MO_BRIGHT, MO_VOLUME, MO_MSGSOUND, MO_HEADING, MO_TOUCHCAL };     // the last five have their own handling
 struct MenuOpt { int group, kind; const char *key, *label; bool PagerSettings::*flag; int PagerSettings::*num; const int *vals; int n; const char *const *names; const char *unit; };
 
 namespace menuopt_lists {
@@ -41,6 +41,9 @@ static const MenuOpt MENU_OPTS[] = {
   MO_L(MG_SCREEN, "dim", "Dim after", dimSec, DIM, menuopt_lists::DIM_N, "s"),
   MO_L(MG_SCREEN, "off", "Screen off after", offSec, OFF, menuopt_lists::OFF_N, "s"),
   MO_F(MG_SCREEN, "baticon", "Battery shape", batIcon),
+#ifdef BOARD_TDECK
+  MO_S(MG_SCREEN, MO_TOUCHCAL, "Calibrate touch screen"),         // the T-Deck only: it has a touch screen (a menu holds eleven rows: the T-Deck hides the buzz)
+#endif
   MO_S(MG_SCREEN, MO_MSGSOUND, "Mail"),
   MO_S(MG_SCREEN, MO_VOLUME, "Speaker volume"),
   MO_F(MG_SCREEN, "haptic", "Buzz", haptic),

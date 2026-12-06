@@ -39,10 +39,10 @@ inline int creditsScroll(unsigned long ms, int textPx, int viewPx) {
   unsigned long p = (ms - CREDITS_TOP_MS) / CREDITS_PX_MS;
   return p >= (unsigned long)most ? most : (int)p;
 }
-// May the window close by itself? Not before everything has been in view (with a pause at the end) and never before 5 s; then when there is a
+// May the window close by itself? Not before everything has been in view (with a pause at the end) and never before 5 s (the T-Deck's start-up screen passes 3.75 s, to leave time for my call sign); then when there is a
 // position. After a minute it closes anyway.
-inline bool creditsMayClose(unsigned long ms, int textPx, int viewPx, bool haveFix) {
+inline bool creditsMayClose(unsigned long ms, int textPx, int viewPx, bool haveFix, unsigned long minMs = CREDITS_MIN_MS) {
   if (ms >= CREDITS_MOST_MS) return true;
   unsigned long seen = textPx <= viewPx ? 0 : CREDITS_TOP_MS + (unsigned long)(textPx - viewPx) * CREDITS_PX_MS + CREDITS_END_MS;
-  return haveFix && ms >= (seen > CREDITS_MIN_MS ? seen : CREDITS_MIN_MS);
+  return haveFix && ms >= (seen > minMs ? seen : minMs);
 }

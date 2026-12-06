@@ -80,6 +80,8 @@ static void rxApply();
 #ifdef BOARD_TDECK
 #include "../menu.h"
 #include "../pocketlock.h"
+#include "touch.h"
+#include "touchcal.h"
 #include "../sleeprule.h"
 #include "kbtalk.h"
 #include <driver/gpio.h>
@@ -204,7 +206,6 @@ static bool txOnAir = false;                // we are transmitting now (the ante
 static int batBoxLevel = 0; static uint32_t batBoxUntil = 0;   // the low battery box over the screen
 static BatteryOff batOff;                   // the countdown to the switch-off
 static int msgSoundDue = 0;                 // a message sound waiting to be played (msgsounds.h)
-static uint32_t speakNotBefore = 0;         // a received message is read aloud only after its acknowledgement has had time to go out
 static std::string speakDue;                // with MSND_READ: what is to be said (speechtext.h); empty = a sample sentence
 static const int SOUND_SAY = 101;           // in msgSoundDue: say speakDue whatever the setting (serial command Y)
 #ifdef BOARD_TDECK
@@ -502,6 +503,12 @@ static void drawLabel(lgfx::LovyanGFX &D, int x, int y, const char *t, uint16_t 
   D.fillRect(x - 2, y - 2, 6 * (int)strlen(t) + 3, 11, bg);
   D.setTextColor(fg); D.setCursor(x, y); D.print(t);                 // one colour argument: no background of its own
 }
+// The call sign of a station that is not selected: black letters with a one-pixel white halo and no box, so the map shows between the letters.
+static void drawHaloLabel(lgfx::LovyanGFX &D, int x, int y, const char *t) {
+  D.setTextColor(TFT_WHITE);
+  for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) if (dx || dy) { D.setCursor(x + dx, y + dy); D.print(t); }
+  D.setTextColor(TFT_BLACK); D.setCursor(x, y); D.print(t);
+}
 
 // ---- Messages screens (they use the stations table, drawSymbol(), haptic and M above) ----
 #include "emoticons.h"
@@ -536,6 +543,17 @@ static void buildOrder() {
     order[j + 1] = v;
   }
 }
+#ifdef BOARD_TDECK
+// ---- Where the screens put things that can be touched (filled while drawing, used by touchTap): the rows of the station lists, and the station icons
+// on the map. A row is chosen by where the touch falls within its band; an icon is the nearest one within a fingertip.
+struct TzRow { int x, y, w, h, pos; bool panel; int up, down; };      // up, down: how far the zone reaches beyond the row (the first and last rows of a list)
+static TzRow tzRows[12]; static int tzRowN = 0;
+struct TzMark { int x, y, si; };
+static TzMark tzMarks[48]; static int tzMarkN = 0;
+static void tzRow(int x, int y, int w, int h, int pos, bool panel, int up, int down) { if (tzRowN < 12) tzRows[tzRowN++] = {x, y, w, h, pos, panel, up, down}; }
+#else
+static inline void tzRow(int, int, int, int, int, bool, int, int) {}
+#endif
 static int selIndex() {                                  // position of the selected call in the sorted list (0 if none)
   for (int i = 0; i < nOrd; i++) if (strcmp(stations[order[i]].call, selCall) == 0) return i;
   return 0;
@@ -549,7 +567,7 @@ static void drawListPanel(lgfx::LovyanGFX &D, int H) {
   const int rowH = 19, y0 = 21, detailH = 76, rows = (H - y0 - detailH - 2) / rowH;
   int sel = selIndex(), first = constrain(sel - rows / 2, 0, nOrd > rows ? nOrd - rows : 0);
   for (int r = 0; r < rows && first + r < nOrd; r++) {
-    const Station &st = stations[order[first + r]]; const int y = y0 + r * rowH;
+    const Station &st = stations[order[first + r]]; const int y = y0 + r * rowH; tzRow(2, y, LIST_W - 5, rowH, first + r, true, r == 0 ? 8 : 0, (r == rows - 1 || first + r == nOrd - 1) ? 8 : 0);
     unsigned long age = (millis() - st.heard) / 1000; const bool isSel = (first + r == sel);
     const uint16_t bg = isSel ? NC_PICK : NC_CARD, fg = isSel || age <= 3600 ? (uint16_t)TFT_WHITE : NC_DIM;
     D.fillRoundRect(2, y, LIST_W - 5, rowH - 2, 5, bg);
@@ -622,7 +640,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   const int sel = selIndex(), first = constrain(sel - rows / 2, 0, std::max(0, nOrd - rows));
   if (nOrd == 0) ncText(D, smooth13(), 14, 60, NC_SOFT, NC_PAGE, "No stations heard yet.");
   for (int r = 0; r < rows && first + r < nOrd; r++) {
-    const Station &st = stations[order[first + r]]; const bool isSel = first + r == sel; const int y = top + r * rowH;
+    const Station &st = stations[order[first + r]]; const bool isSel = first + r == sel; const int y = top + r * rowH; tzRow(4, y, W - 8, rowH, first + r, false, r == 0 ? 8 : 0, (r == rows - 1 || first + r == nOrd - 1) ? 8 : 0);
     const unsigned long age = (millis() - st.heard) / 1000;
     const bool fresh = !strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS;          // heard a moment ago: lit up in green
     const uint16_t bg = fresh ? NC_GREEN : (isSel ? NC_PICK : NC_CARD);
@@ -814,11 +832,48 @@ static void drawCredits(lgfx::LovyanGFX &D) {
   D.setFont(&lgfx::fonts::Font0);
 #endif
 }
-static void creditsClose() { if (creditsOn) { creditsOn = creditsOnSplash = false; dirty = true; } }
-static void creditsTick(bool visible) {
+#ifdef BOARD_TDECK
+// The last beat of the start-up: the logo and credits fade out, my icon and call sign show for 1.25 s, then that fades out to the map.
+// The fades are the backlight going down and up; the picture is changed while it is dark.
+static void fadeTo(int level, int ms) {
+  const int from = tft.getBrightness(), steps = 12;
+  for (int i = 1; i <= steps; i++) { tft.setBrightness(from + (level - from) * i / steps); delay(ms / steps); }
+}
+static void drawMyStartScreen() {
+  const uint16_t bg = tft.color565(6, 14, 28);
+  tft.fillScreen(bg);
+  lgfx::LGFX_Sprite icon(&tft);                                             // my symbol at twice its size (more looks fuzzy)
+  icon.setColorDepth(16);
+  if (icon.createSprite(ICON, ICON)) {
+    icon.fillScreen(bg);
+    if (drawSymbol(icon, ICON / 2, ICON / 2, S.table, S.sym)) { icon.setPivot(0, 0); icon.pushRotateZoom(&tft, SCREEN_W / 2 - ICON, 76, 0.0f, 2.0f, 2.0f); }
+    icon.deleteSprite();
+  }
+  tft.setTextSize(1); tft.setFont(&lgfx::fonts::DejaVu24); tft.setTextColor(TFT_WHITE, bg);
+  tft.setCursor((SCREEN_W - (int)tft.textWidth(S.call)) / 2, 138); tft.print(S.call);
+  tft.setFont(&lgfx::fonts::Font0);
+}
+static void myStartScreen() {
+  const int level = S.brightness;
+  fadeTo(0, 300); drawMyStartScreen(); fadeTo(level, 300); delay(1250); fadeTo(0, 300);
+  tft.fillScreen(TFT_BLACK); tft.setBrightness(level);                       // the map is drawn next (dirty), over the black
+}
+#endif
+static void creditsClose() {
   if (!creditsOn) return;
+#ifdef BOARD_TDECK
+  const bool fromSplash = creditsOnSplash;
+#endif
+  creditsOn = creditsOnSplash = false; dirty = true;
+#ifdef BOARD_TDECK
+  if (fromSplash && S.call[0]) myStartScreen();
+#endif
+}
+static bool tcalOn();                                       // the touch screen set-up is on the screen: nothing else may draw over it
+static void creditsTick(bool visible) {
+  if (!creditsOn || tcalOn()) return;
   uint32_t open = millis() - creditsAt;
-  if (creditsMayClose(open, creditTextPx(), creditViewPx(), creditsOnSplash || gps.fix.valid)) { creditsClose(); return; }     // the start-up screen does not wait for GPS: 5 s, longer only to finish scrolling
+  if (creditsMayClose(open, creditTextPx(), creditViewPx(), creditsOnSplash || gps.fix.valid, creditsOnSplash ? 3750 : CREDITS_MIN_MS)) { creditsClose(); return; }     // the start-up screen does not wait for GPS: 3.75 s (my call sign follows), longer only to finish scrolling
   static uint32_t at = 0;                          // only the window is drawn again, over the map already in the buffer: smooth, and cheap
   bool moved = creditsScroll(open, creditTextPx(), creditViewPx()) != creditScrollShown;
   if (fbOk && visible && !mainMenu.on && !helpOn && (moved || millis() - at >= 1000) && millis() - at >= 80) { at = millis(); drawCredits(fb); fb.pushSprite(0, 0); }
@@ -926,18 +981,34 @@ static void dimScreen(lgfx::LovyanGFX &D) {
     D.pushImage(0, y, SCREEN_W, 1, line);
   }
 }
+// Where the menu's box is, and its rows: worked out here for both the drawing and a touch on a row.
+struct MmBox { int x, y, w, h, head, rowH, ni; char pct[8]; };
+static MmBox mmBox(lgfx::LovyanGFX &D) {
+  const char *info[3] = {mainMenu.info1, mainMenu.info2, mainMenu.info3};
+  MmBox b; b.ni = mainMenu.info3[0] ? 3 : mainMenu.info2[0] ? 2 : mainMenu.info1[0] ? 1 : 0; b.pct[0] = 0;
+  if (!strcmp(mainMenu.title, "Menu") && batPct >= 0) snprintf(b.pct, sizeof b.pct, "%d %%", batPct);
+  D.setTextSize(1);
+  int wide = 268;                                              // wider only when a line needs it
+  D.setFont(smooth15b()); wide = std::max(wide, (int)D.textWidth(mainMenu.title) + (b.pct[0] ? 70 : 24));
+  D.setFont(smooth11()); for (int i = 0; i < b.ni; i++) wide = std::max(wide, (int)D.textWidth(info[i]) + 24);
+  D.setFont(smooth13()); for (int i = 0; i < mainMenu.n; i++) wide = std::max(wide, (int)D.textWidth(mainMenu.label[i]) + 28);
+  b.head = 22 + 13 * b.ni + (b.ni ? 3 : 0); b.rowH = mainMenu.n ? std::min(17, (SCREEN_H - 14 - b.head) / mainMenu.n) : 0;
+  b.w = std::min(wide, SCREEN_W - 8); b.h = b.head + (mainMenu.n ? mainMenu.n * b.rowH + 8 : 2); b.x = (SCREEN_W - b.w) / 2; b.y = (SCREEN_H - b.h) / 2;
+  return b;
+}
+// The row of the menu under a touch at p (screen pixels), or -1. A row is about 17 px high: the line is chosen by where the touch falls between
+// the rows' middles, so a touch a little above or below it still takes the nearest row, but not one outside the box.
+static int mmRowAt(lgfx::LovyanGFX &D, float px, float py) {
+  const MmBox b = mmBox(D);
+  if (!mainMenu.n || px < b.x + 5 || px >= b.x + b.w - 5) return -1;
+  const float top = b.y + b.head + 4;
+  if (py < top - 4 || py >= top + mainMenu.n * b.rowH + 4) return -1;
+  int r = (int)((py - top) / b.rowH); return r < 0 ? 0 : r >= mainMenu.n ? mainMenu.n - 1 : r;
+}
 static void drawMainMenu(lgfx::LovyanGFX &D) {
   const uint16_t panel = D.color565(24, 26, 32), band = D.color565(22, 52, 110), pick = D.color565(30, 100, 215), edge = D.color565(90, 100, 120), soft = D.color565(180, 190, 205);
   const char *info[3] = {mainMenu.info1, mainMenu.info2, mainMenu.info3};
-  const int ni = mainMenu.info3[0] ? 3 : mainMenu.info2[0] ? 2 : mainMenu.info1[0] ? 1 : 0;
-  char pct[8] = ""; if (!strcmp(mainMenu.title, "Menu") && batPct >= 0) snprintf(pct, sizeof pct, "%d %%", batPct);
-  D.setTextSize(1);
-  int wide = 268;                                              // wider only when a line needs it
-  D.setFont(smooth15b()); wide = std::max(wide, (int)D.textWidth(mainMenu.title) + (pct[0] ? 70 : 24));
-  D.setFont(smooth11()); for (int i = 0; i < ni; i++) wide = std::max(wide, (int)D.textWidth(info[i]) + 24);
-  D.setFont(smooth13()); for (int i = 0; i < mainMenu.n; i++) wide = std::max(wide, (int)D.textWidth(mainMenu.label[i]) + 28);
-  const int head = 22 + 13 * ni + (ni ? 3 : 0), rowH = mainMenu.n ? std::min(17, (SCREEN_H - 14 - head) / mainMenu.n) : 0;
-  const int w = std::min(wide, SCREEN_W - 8), h = head + (mainMenu.n ? mainMenu.n * rowH + 8 : 2), x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+  const MmBox bx = mmBox(D); const int ni = bx.ni, head = bx.head, rowH = bx.rowH, w = bx.w, h = bx.h, x = bx.x, y = bx.y; const char *pct = bx.pct;
   dimScreen(D);
   D.fillRoundRect(x - 1, y - 1, w + 2, h + 2, 11, edge); D.fillRoundRect(x, y, w, h, 10, panel);
   D.fillRoundRect(x, y, w, head, 10, band); if (mainMenu.n) D.fillRect(x, y + head - 10, w, 10, band);     // square where it meets the choices
@@ -1094,9 +1165,92 @@ static void drawRefusalBox(lgfx::LovyanGFX &D) {
 #endif
   D.setTextSize(1);
 }
+#ifdef BOARD_TDECK
+// ---- Touch screen set-up (touchcal.h): nine crosses to touch. The flow and the arithmetic are in touchcal.h and touchmath.h; this is the screen.
+static TouchCalWizard tcal;                   // tcal.st is OFF unless the set-up is on the screen
+static TmCal touchCal = tmFactoryCal();       // the calibration in use: the one kept in flash, or the factory values
+static bool touchCalSaved = false;            // a calibration has been made and kept
+static bool touchLive = false;                // the controller is awake (only during the set-up for now)
+static bool tcalOn() { return tcal.st != TouchCalWizard::OFF; }
+static void touchCalLoad(); static void touchCalStart(bool first, bool fromMenu = false);      // below, where the state they use is
+// A small ring where a touch was read, for 0.4 s: so that anyone can see where their finger lands, and learn to aim. Drawn on the display at once
+// (a redraw of the screen would otherwise wait up to 0.3 s), and again after each redraw while it lasts.
+static bool tapMarkOn = false; static uint32_t tapMarkAt = 0; static int tapMarkX = 0, tapMarkY = 0;
+static void tapMarkDraw() { tft.drawCircle(tapMarkX, tapMarkY, 11, TFT_BLACK); tft.drawCircle(tapMarkX, tapMarkY, 10, TFT_WHITE); tft.drawCircle(tapMarkX, tapMarkY, 9, TFT_BLACK); tft.fillCircle(tapMarkX, tapMarkY, 2, TFT_RED); }
+static void tapMarkSet(float x, float y) { tapMarkX = (int)lroundf(x); tapMarkY = (int)lroundf(y); tapMarkAt = millis(); tapMarkOn = true; tapMarkDraw(); }
+struct TcRect { int x, y, w, h; bool has(TmPt p) const { return p.x >= x && p.x < x + w && p.y >= y && p.y < y + h; } };
+static void tcalButtons(TcRect &a, TcRect &b) {      // a: Start or Done (the main one), b: Not now or Redo
+  if (tcal.st == TouchCalWizard::RESULT) { a = {214, 176, 74, 28}; b = {130, 176, 74, 28}; }
+  else if (tcal.first) { a = {90, 168, 140, 30}; b = {0, 0, 0, 0}; }
+  else { a = {34, 168, 116, 30}; b = {166, 168, 120, 30}; }
+}
+static void drawTouchCal(lgfx::LovyanGFX &D) {
+  const uint16_t bg = D.color565(8, 10, 16), panel = D.color565(24, 26, 32), band = D.color565(22, 52, 110), pick = D.color565(30, 100, 215), grey = D.color565(70, 70, 80),
+                 soft = D.color565(205, 210, 220), dim = D.color565(130, 135, 145), green = D.color565(60, 180, 90), red = D.color565(150, 60, 40);
+  D.setTextSize(1); D.fillScreen(bg);
+  auto box = [&](int y, int h, const char *title, uint16_t head) {
+    D.fillRoundRect(20, y, 280, h, 12, panel); D.fillRoundRect(20, y, 280, 28, 12, head); D.fillRect(20, y + 16, 280, 12, head);
+    D.setFont(smooth15b()); D.setTextColor(TFT_WHITE, head); D.setCursor(32, y + 4); D.print(title);
+  };
+  auto button = [&](const TcRect &r, const char *t, uint16_t c) { D.fillRoundRect(r.x, r.y, r.w, r.h, 8, c); D.setFont(smooth13()); D.setTextColor(TFT_WHITE, c); D.setCursor(r.x + (r.w - (int)D.textWidth(t)) / 2, r.y + (r.h - 13) / 2); D.print(t); };
+  auto line = [&](int x, int y, const char *t, uint16_t c, const lgfx::IFont *f) { D.setFont(f); D.setTextColor(c, panel); D.setCursor(x, y); D.print(t); };
+  TcRect a, b; tcalButtons(a, b);
+  switch (tcal.st) {
+    case TouchCalWizard::INTRO:
+      box(30, 180, "Touch screen setup", band);
+      line(34, 66, "Set up the touch screen once.", soft, smooth13()); line(34, 83, "Touch the 9 crosses, one by one,", soft, smooth13());
+      line(34, 100, "with a fingertip. About 30 seconds.", soft, smooth13());
+      line(34, 134, tcal.first ? "This cannot be skipped." : "Also in Settings, Screen and sound.", soft, smooth13());
+      button(a, "Start", pick); if (!tcal.first) button(b, "Not now", grey);
+      break;
+    case TouchCalWizard::POINTS: {
+      D.setFont(smooth15b()); D.setTextColor(TFT_WHITE, bg); const char *t = tcal.again ? "Once more, please" : "Touch the cross"; D.setCursor(160 - (int)D.textWidth(t) / 2, 68); D.print(t);
+      char n[16]; snprintf(n, sizeof n, "%d of 9", tcal.idx + 1); D.setFont(smooth13()); D.setTextColor(D.color565(180, 180, 180), bg); D.setCursor(160 - (int)D.textWidth(n) / 2, 90); D.print(n);
+      for (int i = 0; i < TouchCalWizard::N; i++) {
+        int x = (int)tcal.at[i].x, y = (int)tcal.at[i].y;
+        if (i == tcal.idx) { const uint16_t c = TFT_YELLOW; D.drawFastHLine(x - 11, y, 23, c); D.drawFastVLine(x, y - 11, 23, c); D.drawCircle(x, y, 5, c); D.drawCircle(x, y, 6, c); }
+        else if (i < tcal.idx || tcal.again) D.fillCircle(x, y, 5, green);
+        else D.drawCircle(x, y, 3, D.color565(90, 90, 90));
+      }
+      break; }
+    case TouchCalWizard::RESULT: {
+      box(24, 192, "Touch screen setup: done", band);
+      char t[48]; snprintf(t, sizeof t, "Accuracy: %s", tcal.good ? "good" : "fair"); line(34, 60, t, tcal.good ? D.color565(90, 220, 120) : D.color565(230, 170, 60), smooth15b());
+      snprintf(t, sizeof t, "typical error %d px, worst %d px", (int)lroundf(tcal.typical), (int)lroundf(tcal.worst)); line(34, 82, t, soft, smooth13());
+      for (int gx = 0; gx < 3; gx++) for (int gy = 0; gy < 3; gy++) { const float r = tcal.resid[gy * 3 + gx]; D.fillCircle(110 + gx * 50, 114 + gy * 14, 3, r <= 8 ? green : r <= 14 ? D.color565(230, 170, 60) : D.color565(220, 70, 60)); }
+      line(34, 158, "Saved. Redo any time in Screen and sound.", dim, smooth11());
+      button(a, "Done", pick); button(b, "Redo", grey);
+      break; }
+    case TouchCalWizard::NOTFOUND:
+      box(60, 120, "Touch screen not found", red);
+      line(34, 98, "The touch screen did not answer.", soft, smooth13()); line(34, 115, "The keys and trackball work as before.", soft, smooth13());
+      line(34, 132, "Try again in Screen and sound.", soft, smooth13());
+      break;
+    default: break;
+  }
+  D.setFont(&lgfx::fonts::Font0); D.setTextSize(1);
+}
+#else
+static bool tcalOn() { return false; }
+#endif
+// The colour of a dot that stands for a station: its icon's own colour, lightened if it is too dark to see against the black ring (black icons).
+static uint16_t dotColour(lgfx::LovyanGFX &D, char table, char code) {
+  uint8_t r, g, b; if (!symbolColour(table, code, r, g, b)) return D.color565(150, 155, 165);
+  if ((r * 3 + g * 6 + b) / 10 < 70) { r = (uint8_t)((r + 255) / 2); g = (uint8_t)((g + 255) / 2); b = (uint8_t)((b + 255) / 2); }
+  return D.color565(r, g, b);
+}
 static void render() {
   uint32_t t0 = millis(); misses = 0;
+#ifdef BOARD_TDECK
+  tzRowN = 0; tzMarkN = 0;                                    // the touch zones are filled again as the screen is drawn
+#endif
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;   // draw off-screen, then send in one go
+  if (tcalOn()) {
+#ifdef BOARD_TDECK
+    drawTouchCal(D); if (fbOk) fb.pushSprite(0, 0);
+#endif
+    return;
+  }
   if (stView != 3 && !gpsScreen && !noMaps && !sdUnpowered && zi >= NZ_RASTER && !vmCovers(clat, clon)) zi = NZ_RASTER - 1;    // no close-up map here: raster, zoom 14
   int z = ZOOMS[zi], W = tft.width(), H = tft.height(), nmax = 1 << z;
   // The vector map is drawn past zoom 14, and, from the public base map, at any zoom where the card has no raster tile in the middle.
@@ -1146,10 +1300,9 @@ static void render() {
   // neither a raster tile nor a vector map for the middle of the screen at this zoom: say so, instead of leaving it dark
   bool nothingHere = raster && !hasRasterAt(z, clat, clon);
   uint32_t tTiles = millis() - t0;
-  // station markers (not in the clean-map view). Stations too close to show separately are fanned out around the middle of the group:
-  // each keeps a small dot at its true position with a thin line to its icon, and the labels are stacked so none covers another.
+  // station markers (not in the clean-map view). Stations too close to show separately are small dots at their true positions: see the markers below.
   D.setTextSize(1);
-  // my own position (symbol with a ring, call sign in a blue label); it takes part in the fan-out so stations beside me ring around me
+  // my own position (symbol with a ring, call sign in a blue label); stations right beside it are dots
   int mx = 0, my = 0; bool hasMe = false;
   double myLat = 0, myLon = 0;
   FixShow myShow = demoMode ? (gps.fix.valid ? FIX_LIVE : FIX_NONE) : myShownPos(myLat, myLon);
@@ -1177,7 +1330,7 @@ static void render() {
   }
   int lx[49], ly[49], lw[49], nl = 0;                          // label boxes placed so far (left, top, width; all 11 px high), mine first
   int ownTx = 0, ownTy = 0;                                    // where my label's text starts
-  if (hasMe) { int w = 6 * (int)strlen(S.call); ownTx = mx + 18; if (ownTx + w + 2 > W) ownTx = mx - 18 - w - 1; ownTy = my - 4; lx[0] = ownTx - 2; ly[0] = ownTy - 2; lw[0] = w + 3; nl = 1; }
+  if (hasMe) { int w = 6 * (int)strlen(S.call); ownTx = mx + 18; if (ownTx + w + 2 > W) ownTx = mx - 18 - w - 1; ownTy = my - 4; lx[0] = ownTx - 2; ly[0] = ownTy - 2; lw[0] = w + 3; nl = heading.have ? 0 : 1; }   // no label with the chevron, so nothing to keep clear
   if (stView != 2) {
     struct Mk { const Station *st; int x, y, ix, iy; };
     Mk mk[48]; int nm = 0;
@@ -1188,51 +1341,72 @@ static void render() {
       if (x < x0 - 60 || x > W + 60 || y < -10 || y > H + 10) continue;
       mk[nm++] = {&st, x, y, x, y};
     }
-    std::sort(mk, mk + nm, [](const Mk &a, const Mk &b) { return strcmp(a.st->call, b.st->call) < 0; });   // stable order, so the fan does not shuffle
-    bool grouped[48] = {};
+    std::sort(mk, mk + nm, [](const Mk &a, const Mk &b) { return strcmp(a.st->call, b.st->call) < 0; });   // stable order, so the labels do not shuffle
+    // Every station stays at its true position. One that has a neighbour within 26 px (or my own marker) is drawn as a small dot, without a label, so that
+    // nothing hides where anyone really is; stations with room keep their icon and label. The selected station, and the one I am following, are always
+    // full icons (drawn last, with their ring), so stepping through a crowd shows each in turn. Zooming in separates them.
+    bool dot[48] = {};
     for (int i = 0; i < nm; i++) {
-      if (grouped[i]) continue;
-      int mem[48], n = 0;
-      for (int j = i; j < nm; j++) if (!grouped[j] && abs(mk[j].x - mk[i].x) < 26 && abs(mk[j].y - mk[i].y) < 26) { mem[n++] = j; grouped[j] = true; }
-      long cx = 0, cy = 0; for (int k = 0; k < n; k++) { cx += mk[mem[k]].x; cy += mk[mem[k]].y; } cx /= n; cy /= n;
-      bool withMe = hasMe && abs((int)cx - mx) < 28 && abs((int)cy - my) < 28;                                // my own icon is in this group
-      if (n < 2 && !withMe) continue;
-      if (withMe) { cx = mx; cy = my; }                                                                        // I stay in the middle, the others ring around me
-      float R = std::max(withMe ? 30.0f : 20.0f, 26.0f / (2.0f * sinf((float)M_PI / std::max(n, 2))) + 2.0f);   // far enough apart that 24 px icons do not touch
-      for (int k = 0; k < n; k++) {
-        float ang = -(float)M_PI / 2 + 2.0f * (float)M_PI * k / n;
-        mk[mem[k]].ix = constrain((int)(cx + R * cosf(ang)), x0 + 14, W - 14); mk[mem[k]].iy = constrain((int)(cy + R * sinf(ang)), 14, H - 14);
+      for (int j = 0; j < nm && !dot[i]; j++) if (j != i && abs(mk[j].x - mk[i].x) < 26 && abs(mk[j].y - mk[i].y) < 26) dot[i] = true;
+      if (!dot[i] && hasMe && abs(mk[i].x - mx) < 26 && abs(mk[i].y - my) < 26) dot[i] = true;
+      if (strcmp(mk[i].st->call, selCall) == 0 || (!chase.followingMe() && strcmp(mk[i].st->call, chase.call) == 0)) dot[i] = false;
+    }
+    // A label is shown only where it fits. The selected station, then the one I am following, then the others in call sign order each ask for a place
+    // for their label (right of the icon, or left if there is no room): the first two take the nearest free place, sliding down if they must; any other
+    // whose label would cover another label or another station's icon becomes a dot instead.
+    int lbx[48] = {0}, lby[48] = {0};
+    {
+      int ord[48], no = 0;
+      for (int cat = 0; cat < 3; cat++) for (int i = 0; i < nm; i++) {
+        const int c = strcmp(mk[i].st->call, selCall) == 0 ? 0 : (!chase.followingMe() && strcmp(mk[i].st->call, chase.call) == 0) ? 1 : 2;
+        if (!dot[i] && c == cat) ord[no++] = i;
+      }
+      for (int k = 0; k < no; k++) {
+        const int i = ord[k]; const bool must = strcmp(mk[i].st->call, selCall) == 0 || (!chase.followingMe() && strcmp(mk[i].st->call, chase.call) == 0);
+        const int w = 6 * (int)strlen(mk[i].st->call), off = 14; int x = mk[i].ix + off, y = mk[i].iy - 4;        // x, y: where the text starts
+        if (x + w + 2 > (y < (chase.keepScreen ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W)) x = mk[i].ix - off - w - 1;     // no room on the right: put it on the left
+        bool placed = false;
+        const bool leftFirst = x < mk[i].ix;                                     // which side the first try is on
+        for (int tries = 0; tries < (must ? 8 : 2) && !placed; tries++) {
+          bool hit = false;
+          for (int q = 0; q < nl && !hit; q++) if (x - 2 < lx[q] + lw[q] && lx[q] < x - 2 + w + 3 && y - 2 < ly[q] + 11 && ly[q] < y - 2 + 11) hit = true;       // another label
+          if (!must) {                                                                                                  // or another station's icon, or mine
+            for (int j = 0; j < nm && !hit; j++) if (j != i && !dot[j] && x - 2 < mk[j].ix + 13 && mk[j].ix - 13 < x - 2 + w + 3 && y - 2 < mk[j].iy + 13 && mk[j].iy - 13 < y - 2 + 11) hit = true;
+            if (!hit && hasMe && x - 2 < mx + 17 && mx - 16 < x - 2 + w + 3 && y - 2 < my + 17 && my - 16 < y - 2 + 11) hit = true;
+          }
+          if (!hit) placed = true;
+          else if (must) y += 11;                                                // the selected station slides down
+          else {                                                                 // any other: the other side of the icon, if it fits on the screen
+            y = mk[i].iy - 4; x = leftFirst ? mk[i].ix + off : mk[i].ix - off - w - 1;
+            const bool inside = leftFirst ? x + w + 2 <= (y < (chase.keepScreen ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W) : x >= x0;
+            if (!inside) break;
+          }
+        }
+        if (!placed && !must) { dot[i] = true; continue; }
+        if (!placed) y -= 11;                                                    // (a must-have label that found no free place: the last try)
+        lx[nl] = x - 2; ly[nl] = y - 2; lw[nl] = w + 3; nl++; lbx[i] = x; lby[i] = y;
       }
     }
-    for (int i = 0; i < nm; i++) {                           // lines and true-position dots for the icons that were moved
-      if (mk[i].ix == mk[i].x && mk[i].iy == mk[i].y) continue;
-      D.drawLine(mk[i].x, mk[i].y, mk[i].ix, mk[i].iy, TFT_BLACK);
-      D.fillCircle(mk[i].x, mk[i].y, 3, TFT_BLACK); D.fillCircle(mk[i].x, mk[i].y, 2, TFT_YELLOW);
-    }
+#ifdef BOARD_TDECK
+    for (int i = 0; i < nm && tzMarkN < 48; i++) tzMarks[tzMarkN++] = {mk[i].ix, mk[i].iy, (int)(mk[i].st - stations)};
+#endif
     bool hasIcon[48];
     for (int pass = 0; pass < 2; pass++) for (int i = 0; i < nm; i++) {                // the selected station is drawn last, on top
       bool isSel = strcmp(mk[i].st->call, selCall) == 0;
       if (isSel != (pass == 1)) continue;
+      if (dot[i]) { hasIcon[i] = false; D.fillCircle(mk[i].ix, mk[i].iy, 4, TFT_BLACK); D.fillCircle(mk[i].ix, mk[i].iy, 3, dotColour(D, mk[i].st->table, mk[i].st->sym)); continue; }     // crowded: a dot at its true position, in its icon's colour (yellow is the selected station's alone)
       bool icon = drawSymbol(D, mk[i].ix, mk[i].iy, mk[i].st->table, mk[i].st->sym);
       hasIcon[i] = icon;
-      if (!icon) { D.fillCircle(mk[i].ix, mk[i].iy, 4, TFT_BLACK); D.fillCircle(mk[i].ix, mk[i].iy, 3, TFT_YELLOW); }      // no icon for this code: plain dot
+      if (!icon) { D.fillCircle(mk[i].ix, mk[i].iy, 4, TFT_BLACK); D.fillCircle(mk[i].ix, mk[i].iy, 3, isSel ? (uint16_t)TFT_YELLOW : D.color565(150, 155, 165)); }      // no icon for this code: plain dot
       if (isSel) D.drawCircle(mk[i].ix, mk[i].iy, icon ? 15 : 8, TFT_WHITE);
       if (!chase.followingMe() && strcmp(mk[i].st->call, chase.call) == 0) { D.drawCircle(mk[i].ix, mk[i].iy, 17, TFT_RED); D.drawCircle(mk[i].ix, mk[i].iy, 18, TFT_RED); }   // the one being chased
     }
-    for (int i = 0; i < nm; i++) {
-      int w = 6 * (int)strlen(mk[i].st->call), off = hasIcon[i] ? 14 : 6, x = mk[i].ix + off, y = mk[i].iy - 4;   // x, y: where the text starts
-      if (x + w + 2 > (y < (chase.keepScreen ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W)) x = mk[i].ix - off - w - 1;                                    // no room on the right: put it on the left
-      for (int tries = 0; tries < 8; tries++) {                                          // slide down until the box overlaps no other label
-        bool hit = false;
-        for (int k = 0; k < nl; k++) if (x - 2 < lx[k] + lw[k] && lx[k] < x - 2 + w + 3 && y - 2 < ly[k] + 11 && ly[k] < y - 2 + 11) { hit = true; break; }
-        if (!hit) break;
-        y += 11;
-      }
-      lx[nl] = x - 2; ly[nl] = y - 2; lw[nl] = w + 3; nl++;
-      drawLabel(D, x, y, mk[i].st->call, TFT_BLACK, TFT_YELLOW);
+    for (int i = 0; i < nm; i++) if (!dot[i]) {                                                       // where it was decided above: yellow is the selected station's alone
+      if (strcmp(mk[i].st->call, selCall) == 0) drawLabel(D, lbx[i], lby[i], mk[i].st->call, TFT_BLACK, TFT_YELLOW);
+      else drawHaloLabel(D, lbx[i], lby[i], mk[i].st->call);
     }
   }
-  // my own marker, with my call sign in a blue label. Once a direction of travel is known: a chevron pointing that way (on a heading-up map
+  // my own marker. Until a direction is known it has my call sign in a blue label. Once a direction of travel is known: a chevron pointing that way (on a heading-up map
   // that is straight up; it keeps the last direction while I stand still). Until then: my symbol inside a blue ring.
   bool chevron = hasMe && heading.have;
   if (chevron) {
@@ -1247,7 +1421,7 @@ static void render() {
     D.drawCircle(mx, my, 15, TFT_WHITE); D.drawCircle(mx, my, 14, myOld ? 0x7BEF : TFT_BLUE);
     if (!drawSymbol(D, mx, my, S.table, S.sym)) { D.fillCircle(mx, my, 6, TFT_WHITE); D.fillCircle(mx, my, 4, TFT_BLUE); }
   }
-  if (hasMe) drawLabel(D, ownTx, ownTy, S.call, TFT_WHITE, myOld ? 0x7BEF : TFT_BLUE);
+  if (hasMe && !chevron) drawLabel(D, ownTx, ownTy, S.call, TFT_WHITE, myOld ? 0x7BEF : TFT_BLUE);   // the chevron needs no name: we know who we are
   // crosshair at the map centre, unless my chevron is there (it would cross it out)
   if (!(chevron && abs(mx - xc) <= 12 && abs(my - H / 2) <= 12)) { D.drawFastHLine(xc - 6, H / 2, 13, TFT_RED); D.drawFastVLine(xc, H / 2 - 6, 13, TFT_RED); }
   if (stView == 0) drawListPanel(D, H);
@@ -1392,7 +1566,8 @@ void setup() {
   rstHistBoot();                            // after the clock, so the record has the time
   bool xpOk = boardPowerOn(xp);
 #ifdef BOARD_TDECK
-  boardTouchSleep();                                         // the touch screen is not used yet
+  boardTouchSleep();                                         // the touch controller sleeps unless the set-up (touchcal.h) or touch is in use
+  touchCalLoad();
 #endif
   tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
@@ -1477,6 +1652,9 @@ void setup() {
 #endif
   appReady = true;
   render();
+#ifdef BOARD_TDECK
+  if (!touchCalSaved) touchCalStart(true);                   // the first start: the touch screen must be set up, there is no way round it
+#endif
 }
 
 // Screenshot: send the off-screen frame buffer (exactly what is on the display) over USB serial.
@@ -1564,6 +1742,50 @@ static int batNotice = 0;                                 // a battery warning (
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
 static int screenState = 0;                               // 0 full, 1 dim, 2 off
 static uint32_t lastActivity = 0;
+#ifdef BOARD_TDECK
+static void openGroup(int g, int sel);
+static int touchCalMenuRow = 0; static bool touchCalFromMenu = false; static uint32_t tcalNoteAt = 0;
+static void touchCalLoad() {                                  // at start-up
+  Preferences p; p.begin("pgr-aprs", true); String v = p.getString("tcal", ""); p.end();
+  TmCal c; if (v.length() && tmUnpack(v.c_str(), c)) { touchCal = c; touchCalSaved = true; }
+}
+static void touchCalStart(bool first, bool fromMenu) {
+  touchCalFromMenu = fromMenu; mainMenu.on = false; tcal.begin(first);
+  bool found = false; for (int i = 0; i < 4 && !found; i++) { found = touchWake(); if (!found) delay(150); }
+  if (found) touchLive = true; else { tcal.notFound(); tcalNoteAt = millis(); }
+  dirty = true; lastActivity = millis();
+}
+static void touchCalEnd(bool saved) {                         // the set-up is over: keep the result, put the controller back to sleep
+  if (saved) { touchCal = tcal.cal; Preferences p; p.begin("pgr-aprs", false); p.putString("tcal", tmPack(touchCal).c_str()); p.end(); touchCalSaved = true; }
+  if (touchLive) { boardTouchSleep(); touchLive = false; }
+  dirty = true; lastActivity = millis(); creditsAt = millis();     // the map credits, if they are still to be shown, start their time now
+  if (touchCalFromMenu) { touchCalFromMenu = false; openGroup(MG_SCREEN, touchCalMenuRow); }
+}
+static void touchCalEnter() {                                 // Enter or the trackball: Start, Done, or read the notice
+  if (tcal.st == TouchCalWizard::POINTS) return;
+  bool over = tcal.enter(); dirty = true; if (over) touchCalEnd(tcal.saved);
+}
+static void touchCalKey(uint8_t e) {
+  if (!(e & 0x80)) return; uint8_t k = e & 0x7F;
+  if (k == KEY_ENTER) touchCalEnter();
+  else if (k == KEY_BACKSPACE) { if (tcal.notNow()) touchCalEnd(false); }
+  else if (keyLookup(k).ch == 'r') { tcal.redo(); dirty = true; }
+}
+static void touchCalTick() {                                  // every pass while the set-up is on
+  lastActivity = millis();                                    // the screen stays on
+  if (tapMarkOn && millis() - tapMarkAt > 400) { tapMarkOn = false; dirty = true; }       // the ring is over
+  if (tcal.st == TouchCalWizard::NOTFOUND) { if (millis() - tcalNoteAt > 4000) { tcal.enter(); touchCalEnd(false); } return; }
+  TmPt r; if (!touchLive || touchPoll(r) != 2) return;
+  const TmCal rough = tmFactoryCal();                         // good enough to find a button or tell a stray touch; the fresh fit is used on the last screen
+  { TmPt m = (tcal.st == TouchCalWizard::RESULT ? tcal.cal : rough).map(r.x, r.y); tapMarkSet(m.x, m.y); }
+  if (tcal.st == TouchCalWizard::POINTS) { tcal.touched(r, rough); dirty = true; return; }
+  TcRect a, b; tcalButtons(a, b);
+  TmPt p = (tcal.st == TouchCalWizard::RESULT ? tcal.cal : rough).map(r.x, r.y);
+  if (a.has(p)) touchCalEnter();
+  else if (tcal.st == TouchCalWizard::INTRO && !tcal.first && b.has(p)) { if (tcal.notNow()) touchCalEnd(false); }
+  else if (tcal.st == TouchCalWizard::RESULT && b.has(p)) { tcal.redo(); dirty = true; }
+}
+#endif
 #ifdef BOARD_TDECK
 static PocketLock pocket;                                    // engaged whenever the screen goes off, or from the menu (pocketlock.h)
 #endif
@@ -2275,7 +2497,7 @@ static int txFrame(const unsigned char *f, size_t len) {
 #endif
   // The antenna icon turns red while we are on the air. transmit() blocks, so it is drawn straight onto the panel just before (a few ms, far
   // quicker than a full redraw), on the map only and never with the screen off; the next redraw puts the normal icon back.
-  if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, 65); dirty = true; }
+  if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode && !tcalOn()) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, 65); dirty = true; }
   pstage(22); int st = radioSend(f, len); pstage(23);
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
@@ -2381,7 +2603,6 @@ static void speechStop() { speechFinish(xp, true); }
 static void msgSoundTick() {
   if (!msgSoundDue) return;
   if (speechOn && msgSoundDue == MSND_READ) return;                    // the next message waits its turn
-  if (msgSoundDue == MSND_READ && (int32_t)(millis() - speakNotBefore) < 0) return;
   int k = msgSoundDue; msgSoundDue = 0;
   if (screenState != 2 && !setupMode && dirty) {           // whatever the sound is about must be on the screen first: playing takes a second or two
     if (!ui.active()) { render(); dirty = false; }
@@ -2535,6 +2756,9 @@ static void groupPress(int row) {
   const MenuOpt &o = MENU_OPTS[optRow[row]]; int g = optGroup;
   Preferences p;
   if (o.kind == MO_HEADING) toggleHeadingUp();
+#ifdef BOARD_TDECK
+  else if (o.kind == MO_TOUCHCAL) { touchCalMenuRow = row; touchCalStart(false, true); return; }
+#endif
   else if (o.kind == MO_VOLUME) { S.volume = S.volume >= VOLUME_MOST ? 1 : S.volume + 1; p.begin("pgr-aprs", false); p.putString("vol", String(S.volume)); p.end(); msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT; }   // each step is heard
   else if (o.kind == MO_MSGSOUND) { S.msgSound = msgSoundNext(S.msgSound); p.begin("pgr-aprs", false); p.putString("msgsnd", String(S.msgSound)); p.end(); msgSoundDue = S.msgSound; }
   else if (o.kind == MO_BRIGHT) { S.brightness = BRIGHT_LEVEL[(brightStep(S.brightness) + 1) % BRIGHT_STEPS]; p.begin("pgr-aprs", false); p.putString("bright", String(S.brightness)); p.end(); tft.setBrightness(S.brightness); }
@@ -2842,6 +3066,7 @@ static void tdeckBall() {
   int up = ball[BALL_UP].take(ballEdges[BALL_UP]), down = ball[BALL_DOWN].take(ballEdges[BALL_DOWN]);
   int left = ball[BALL_LEFT].take(ballEdges[BALL_LEFT]), right = ball[BALL_RIGHT].take(ballEdges[BALL_RIGHT]);
   if (pocket.on) return;                                      // locked: rolling does nothing, silently (a pocket rolls the ball all the time)
+  if (tcalOn()) return;                                       // the touch screen set-up: rolling does nothing
   if ((up || down || left || right) && screenTouch()) return;              // the screen was off: this roll only wakes it
   bool plainMap = !helpOn && !mainMenu.on && !gpsScreen && !ui.active() && !creditsOn && stView != 3 && mode != M_LIST;
   if (!plainMap) { if (up != down) knobSteps += up - down; return; }      // up on the knob = up the list
@@ -2854,6 +3079,67 @@ static void tdeckBall() {
 }
 #endif
 
+#ifdef BOARD_TDECK
+// ---- Touch in use. The controller is awake only while the screen is on (it draws about 1.5 mA more than asleep) and a calibration has been made.
+static bool touchAllowed() { return touchCalSaved && !tcalOn() && screenState != 2 && !pocket.on && !speechOn; }
+static void touchSelect(int pos, bool panel) {                // a tap on row `pos` of the sorted list of stations heard
+  if (pos < 0 || pos >= nOrd) return;
+  const Station &st = stations[order[pos]];
+  const bool already = strcmp(st.call, selCall) == 0;
+  if (already) { if (!panel) { haptic.play(H_CLICK); ui.open(); ui.openCompose(selCall); } return; }   // the selected row again = the trackball press: message that station
+  haptic.play(H_TICK); chaseLook(chase, millis()); lastKnobAt = millis();
+  strncpy(selCall, st.call, 9); selCall[9] = 0; if (!st.noPos) { clat = st.lat; clon = st.lon; }
+  if (panel) mode = M_LIST;
+  dirty = true;
+}
+static TmPt touchAt(float rx, float ry) {                       // a touch in screen pixels. At the sensor's end the finger is somewhere in the strip beyond it
+  TmPt p = touchCal.map(rx, ry); const int e = tmEdge(touchCal, rx, ry), ex = tmEdgeX(touchCal, rx, ry);
+  if (e != 0) p.y = tmStrip(touchCal, e, (float)SCREEN_H);          // halfway into the strip this unit's sensor does not reach
+  if (ex != 0) p.x = tmStripX(touchCal, ex, (float)SCREEN_W);       // and the same on the right (or the left)
+  return p;
+}
+static void touchTap(float rx, float ry) {                    // a finger lifted: where it was, in the controller's units
+  const TmPt p = touchAt(rx, ry);
+  if (screenTouch()) return;                                  // the screen had gone off: this only wakes it
+  Serial.printf("touch: tap at %d,%d  raw %.0f,%.0f\n", (int)p.x, (int)p.y, rx, ry);
+  tapMarkSet(p.x, p.y);
+  if (creditsOn) { creditsClose(); return; }
+  if (refusalOn) { refusalOn = 0; dirty = true; ui.dirty = true; return; }               // a box that any key closes: a touch closes it too
+  if (mailOn && !ui.active()) { mailOn = false; dirty = true; return; }
+  if (helpOn) { if (helpPage >= 3) helpOn = false; else helpPage++; dirty = true; return; }   // a touch turns the page; on the last one it closes the help
+  if (ui.active()) return;                                    // the messages screens: not by touch yet
+  if (gpsScreen && !mainMenu.on) { haptic.play(H_CLICK); gpsScreenOpen(false); return; }
+  if (!mainMenu.on && stEdit < 0 && !freqAdj) {
+    for (int i = 0; i < tzRowN; i++) {                        // a row of a station list
+      const TzRow &z = tzRows[i];
+      if (p.x >= z.x && p.x < z.x + z.w && p.y >= z.y - z.up && p.y < z.y + z.h + z.down) { touchSelect(z.pos, z.panel); return; }
+    }
+    int best = -1; float bd = 18.0f * 18.0f;                  // an icon on the map: the nearest one within a fingertip
+    for (int i = 0; i < tzMarkN; i++) {
+      if (stView == 0 && tzMarks[i].x < LIST_W) continue;     // under the list
+      float dx = p.x - tzMarks[i].x, dy = p.y - tzMarks[i].y, d2 = dx * dx + dy * dy; if (d2 < bd) { bd = d2; best = i; }
+    }
+    if (best >= 0) {
+      const Station &st = stations[tzMarks[best].si];
+      if (strcmp(st.call, selCall)) { haptic.play(H_TICK); strncpy(selCall, st.call, 9); selCall[9] = 0; lastKnobAt = millis(); dirty = true; }
+      return;
+    }
+  }
+  if (mainMenu.on && stEdit < 0 && !freqAdj && !helpOn && !ui.active()) {
+    int r = mmRowAt(tft, p.x, p.y);
+    if (r >= 0) { mainMenu.sel = r; haptic.play(H_CLICK); mainMenuAct(mainMenu.act[r]); dirty = true; }
+  }
+}
+static void touchTick() {                                     // every pass of the main loop
+  static uint32_t retryAt = 0;
+  const bool want = touchAllowed();
+  if (want && !touchLive) { if ((int32_t)(millis() - retryAt) >= 0) { touchLive = touchWake(); if (!touchLive) retryAt = millis() + 5000; } }
+  else if (!want && touchLive && !tcalOn()) { boardTouchSleep(); touchLive = false; }
+  if (tapMarkOn && millis() - tapMarkAt > 400) { tapMarkOn = false; dirty = true; }       // the ring is over: draw the screen again without it
+  if (!touchLive || tcalOn()) return;
+  TmPt r; if (touchPoll(r) == 2) touchTap(r.x, r.y);
+}
+#endif
 void loop() {
   esp_task_wdt_reset(); pstage(5);
   rstHistAlive();
@@ -2880,6 +3166,9 @@ void loop() {
 
   // GPS characters
   gpsRead();
+#ifdef BOARD_TDECK
+  if (tcalOn()) touchCalTick(); else touchTick();
+#endif
 
   // Test hooks from the Mac (used to take screenshots): "S" screenshot, "M" open Messages, "G<lat>,<lon>,<zoom>\n" put the map there,
   // "V<0-3>\n" choose the L view, "C<call>\n" select a heard station, "X\n" back to the map.
@@ -2952,6 +3241,22 @@ void loop() {
         else if (cmd[0] == 'D') { double la, lo; int dz = 0; if (sscanf(cmd + 1, "%lf,%lf,%d", &la, &lo, &dz) >= 2) { for (int i = 0; i < NZ; i++) if (ZOOMS[i] == dz) zi = i;      // optional zoom (G would pause following, and the demo never ends a pause)
            loadDemo(la, lo); clat = la; clon = lo; dirty = true; Serial.println("demo mode on: simulated stations, nothing is transmitted until RST"); } }
         else if (cmd[0] == 'P') {
+#ifdef BOARD_TDECK
+          if (cmd[1] == 'T') {   // test: PT = print the touch controller's configuration registers and its own words about itself (read only; nothing is written)
+          const bool was = touchLive; bool ok = was || touchWake();
+          if (!ok) Serial.println("touch: the controller did not answer");
+          else {
+            uint8_t id[4] = {0}, v[6] = {0}; gtRead(0x8140, id, 4); gtRead(0x8144, v, 6);
+            Serial.printf("touch: id %c%c%c%c at 0x%02X, firmware %02X%02X, its own resolution %u x %u, vendor %u\n", id[0], id[1], id[2], id[3], gtAddr, v[1], v[0], v[2] | (v[3] << 8), v[4] | (v[5] << 8), 0);
+            for (int off = 0; off < 186; off += 31) {
+              uint8_t b[31]; int n = std::min(31, 186 - off);
+              if (!gtRead(0x8047 + off, b, n)) { Serial.printf("touch: read failed at 0x%04X\n", 0x8047 + off); break; }
+              Serial.printf("touch cfg %04X:", 0x8047 + off); for (int i = 0; i < n; i++) Serial.printf(" %02X", b[i]); Serial.println();
+            }
+          }
+          if (!was && ok) { boardTouchSleep(); touchLive = false; }
+        }
+#endif
           if (cmd[1] == 'S') { pwrSd = cmd[2] == '1'; }
           else if (cmd[1] == 'D') { pwrPanel = cmd[2] == '1'; }
           else if (cmd[1] == 'G') { pwrGps = cmd[2] == '1'; powerApply(); }
@@ -3094,7 +3399,8 @@ void loop() {
       else if (f.length() > 12 && (uint8_t)f[0] == 0x3C && (uint8_t)f[1] == 0xFF && (uint8_t)f[2] == 0x01) {
         msg::Parsed pm = msg::parse(f.c_str() + 3, f.length() - 3);
         msg::Event ev = M.onRx(pm, millis(), epochNow(), (int)radio->getRSSI(), (int)lroundf(radio->getSNR() * 4.0f));
-        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; if (S.msgSound == MSND_READ) { speakDue = speakMessage(pm.from, pm.text); speakNotBefore = millis() + 6000; } ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
+        // a message to be read aloud is read at once: the voice is made on core 0 and played from its own task, so the acknowledgement (sent by this loop) is not held up
+        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; if (S.msgSound == MSND_READ) { speakDue = speakMessage(pm.from, pm.text); } ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
         else if (ev == msg::EV_ACKED) { haptic.play(H_ACK); ui.dirty = true; }
         else if (ev == msg::EV_REJECTED) { haptic.play(H_ERROR); ui.dirty = true; }
       }
@@ -3139,6 +3445,10 @@ void loop() {
   // keyboard: C centres on my GPS position, L steps the station view (list + map / map only / hidden), S changes the list order
   if (uint8_t e = keyFiltered()) {
     Serial.printf("key raw=%u %s char='%c' ui=%d\n", e & 0x7F, (e & 0x80) ? "down" : "up", keyLookup(e & 0x7F).ch ? keyLookup(e & 0x7F).ch : '?', (int)ui.scr);
+#ifdef BOARD_TDECK
+    if (tcalOn()) touchCalKey(e);
+    else
+#endif
     if (creditsOn) { if (e & 0x80) creditsClose(); }
     else if (refusalOn && (e & 0x80)) { refusalOn = 0; dirty = true; ui.dirty = true; }   // any key closes the box
     else if (mailOn && (e & 0x80) && keyLookup(e & 0x7F).ch != 'm') { mailOn = false; dirty = true; }   // so does any key on the message box; M goes on and opens the messages
@@ -3192,6 +3502,9 @@ void loop() {
   { static bool stopPress = false;                         // while the pager talks, a press only stops it
     if (pressed && !wasPressed && speechOn) { stopPress = true; speechStop(); haptic.play(H_CLICK); }
     if (stopPress) { if (!pressed) stopPress = false; pressed = false; } }
+#ifdef BOARD_TDECK
+  { static bool calPress = false; if (pressed && !calPress && tcalOn()) { calPress = true; touchCalEnter(); } if (calPress) { if (!pressed) calPress = false; pressed = false; } }     // the set-up on the screen: a press is Start or Done
+#endif
   { static bool creditsPress = false; if (pressed && creditsOn) { creditsPress = true; creditsClose(); } if (creditsPress) { if (!pressed) creditsPress = false; pressed = false; } }
   { static bool ignorePress = false;                       // a press that only woke the screen is ignored until the knob is let go
     if (pressed && !wasPressed && screenTouch()) ignorePress = true;
@@ -3207,6 +3520,7 @@ void loop() {
 #endif
   int32_t d; noInterrupts(); d = knobSteps; knobSteps = 0; interrupts();
   if (d && screenTouch()) d = 0;
+  if (d && tcalOn()) d = 0;
   if (d && creditsOn) { creditsClose(); d = 0; }
   if (d && helpOn) { helpPage = (helpPage + (d > 0 ? 1 : 3)) % 4; haptic.play(H_TICK); dirty = true; }
   else if (d && mainMenu.on && stEdit >= 0) { if (stEdit == ST_SYMBOL || stEdit == ST_PATH) { stText.set((stEdit == ST_SYMBOL ? stationSymbolMove(stText.buf, d) : stationPathMove(stText.buf, d)).c_str()); stError[0] = 0; haptic.play(H_TICK); showStationEdit(); } }
@@ -3298,7 +3612,11 @@ void loop() {
   if (stView == 3 && millis() - lastHeardAt < FRESH_MS + 1500 && millis() - lastFade > 1000) { lastFade = millis(); dirty = true; }     // let the green highlight fade out
   pstage(12);
   // redraw at most every 300 ms (stations and GPS arrive in bursts)
-  if (dirty && screenState != 2 && millis() - lastDraw > 300) { dirty = false; lastDraw = millis(); render(); }
+  if (dirty && screenState != 2 && millis() - lastDraw > 300) { dirty = false; lastDraw = millis(); render();
+#ifdef BOARD_TDECK
+    if (tapMarkOn) tapMarkDraw();                              // the ring stays over the redraw while it lasts
+#endif
+  }
   else if (notice && millis() > noticeUntil && !dirty) { notice = nullptr; dirty = true; }
   // once, with the first screen (the map credits) up: list the map files, so that the first map that needs them does not wait. The credits'
   // clock starts again afterwards, so that none of the text goes by unseen.
