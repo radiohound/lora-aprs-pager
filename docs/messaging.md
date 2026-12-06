@@ -276,7 +276,7 @@ tracker milestone's licence/callsign settings), then the Conversations/Thread/Co
 ## Reading a message aloud (release v0.1.0-alpha.4)
 
 With the message sound **Text to Speech (read aloud)** a new message addressed to the pager is spoken: "Message from K 6, A T V, dash 7.", a pause, and the text.
-It begins about 6 s after the message arrives, so that the acknowledgement is not delayed, and plays while the pager goes on working; a press of
+It begins as soon as the message has arrived (the voice is made on the second processor core and played by its own task, so the acknowledgement is not delayed), and plays while the pager goes on working; a slight background noise can be heard while the acknowledgement is being transmitted (tried on the pager, 2026-12-06: acceptable); a press of
 the wheel stops it, and a second message waits its turn. The text is a stranger's: it is cut at 100 characters, a character repeated more than
 three times is said three times, the sound is limited to 20 s, and angle brackets are removed (the speech engine takes them as commands).
 Optional sound "later" in the notes above is this. Tried with a received message; speech during long drives is not yet tried.

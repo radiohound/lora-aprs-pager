@@ -53,6 +53,16 @@ placed over a demo map.*
 Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
 notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.9 (2026-12-06): T-Deck touch screen (T-Deck files only)
+
+- 2026-12-06 **Touch screen on the T-Deck Plus**: tap menu rows, stations in the lists, station icons on the map, and the boxes; a nine-cross
+  **calibration** at first start and under Menu, Settings, Screen and sound; a ring and red dot show where each tap was read ([touch notes](docs/tdeck-touch.md))
+- 2026-12-06 **Crowded stations on the map** are small dots in their own icon's colour at their true positions; the selected station and the one
+  followed stay full icons with labels, and only the selected one is yellow
+- 2026-12-06 **Start-up:** after the logo and credits, your own icon and call sign show for a moment; with the chevron on the map there is no call sign label
+- 2026-12-06 **Messages are read aloud at once**, without the old 6 second wait
+- Only the T-Deck files are in this release; the pager's download and installer stay on alpha.8
+
 ### v0.1.0-alpha.8 (2026-12-05): the T-Deck Plus
 
 - 2026-12-05 **First release for the [LilyGO T-Deck Plus](#lilygo-t-deck-plus-alpha)**, installable from the same web installer page: smoothed
@@ -450,7 +460,8 @@ on the author's one T-Deck Plus. It **transmits**, once you have saved your own 
 
 **Tried on it:** the vector map, GPS position, hearing stations and showing their symbols, a beacon heard by another station, messages and their
 acknowledgements, setting up from a phone, the screen dimming and going off, and the message sounds and read-aloud (with a longer pause after the
-call sign than the pager's), also from a dark screen. **On a
+call sign than the pager's), also from a dark screen. The **touch screen** (calibration, menus, station lists, map icons and the boxes) and the crowded-station dots were
+tried by the author, including after the screen had dimmed. **On a
 drive** (one, on 2026-12-05): automatic and turn beacons were sent as expected, all those compared with APRS-IS had arrived there through nearby
 iGates, and there were no restarts.
 
@@ -468,8 +479,9 @@ does). It has been used with a vector map card; raster tiles have not been tried
   trackball and the other keys do nothing. That first press only unlocks. Another key, or a trackball press, gets a two-note "DUH duh" with the
   screen left as it is, and the third time the T-Deck says "Press space to unlock" (rolling the ball is silent). A new message still lights the screen, and it stays locked.
   With the screen set never to go off, it locks only from the menu.
-- A start-up picture with the version is held while a quiet **"HELLO" in Morse** plays (sound only, nothing is transmitted), at the speaker volume.
+- A start-up picture with the version is held (3.75 s at least) while a quiet **"HELLO" in Morse** plays (sound only, nothing is transmitted), at the speaker volume.
   Menu, Settings, Screen and sound, **Start-up sound** turns it off. It stays silent after a crash or a restart of its own.
+  Then your own **symbol and call sign** show on their own for a moment (a key press skips the logo, not this).
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
 - **Power saving:** with the screen off it draws about **19.5 mA asleep and 25 mA on average** with our optional keyboard firmware (32.5 and 37 mA
@@ -477,8 +489,15 @@ does). It has been used with a vector map card; raster tiles have not been tried
   sleeps between fixes (after standing still it can take a few minutes to notice you have set off: there is no motion sensor); the radio keeps
   listening. Switch it off with its power switch. What was measured, how it was done and the keyboard firmware are in **[T-Deck low
   power](docs/tdeck-low-power.md)**.
+- **Touch screen** (from v0.1.0-alpha.9): tap menu rows, stations in the lists, station icons on the map, and the boxes; the first start runs a
+  nine-cross **calibration**, which you can repeat under Menu, Settings, Screen and sound. Not yet on the message screens, for typing, or in the
+  frequency window. What a tap does, how well it hits and the limits of the screen: **[touch notes](docs/tdeck-touch.md)**.
+- **Crowded stations** on the map are shown as small dots in their icon's colour, at their true positions, without labels; the selected station
+  and the one being followed stay full icons with labels, and only the selected one is yellow. Zooming in separates the dots.
+- With the **chevron** showing (once a direction of travel is known) there is no call sign label beside it; before that, your symbol in a blue ring
+  has one.
 - **Not there:** the gyro-steadied heading, waking on motion, vibration, and the pager's other savings. The GPS's power cannot be switched
-  off on its own. The touchscreen is not used.
+  off on its own.
 
 **Installing it replaces whatever is on the T-Deck** (the web installer too). To be able to go back, save the whole flash first. Put the T-Deck in download mode (hold
 the trackball down, tap reset, let go), then, with `esptool.py` (it comes with PlatformIO):
