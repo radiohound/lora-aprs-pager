@@ -17,7 +17,7 @@ The T-Deck Plus has a capacitive touch screen (a GT911 controller). It is used o
 Every tap shows a small ring and a red dot for about half a second **where the T-Deck read your finger**, so you can see how well your presses and the
 screen agree.
 
-## Moving the map with your fingers
+## Moving the map with your fingers (from v0.1.0-alpha.11)
 
 On the plain map screen (no menu, help page or message screen open):
 

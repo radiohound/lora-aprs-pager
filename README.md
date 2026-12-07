@@ -53,6 +53,17 @@ placed over a demo map.*
 Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
 notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.11 (2026-12-07): T-Deck map gestures and GPS sleep off by default (T-Deck files only)
+
+- 2026-12-07 **T-Deck touch screen: drag one finger to move the map, pinch two fingers to zoom** (one level at a time, a bigger pinch can take up to three).
+  Only on the plain map screen; a drag that begins on the station list does not move the map ([touch notes](docs/tdeck-touch.md))
+- 2026-12-07 **T-Deck: "GPS sleeps (screen off)" is now off by default**, because the T-Deck has no motion sensor and a sleeping GPS can take minutes to notice
+  that you have set off. The cost is battery: about 42 mA with the screen off instead of about 25 mA (our optional keyboard firmware), calculated. Switch it on
+  again under Menu, Settings, GPS, power and clock; a choice you saved earlier is kept ([T-Deck low power](docs/tdeck-low-power.md))
+- 2026-12-07 **A check of the screen's backlight** while the screen is off (a lit backlight with a black screen was seen twice during testing, not understood yet):
+  it logs and sets the brightness to 0. The USB command `PL` shows the state
+- The pager's files and the installer's pager entry stay at alpha.10
+
 ### v0.1.0-alpha.10 (2026-12-06): LoRa Voice (experimental), on both devices
 
 - 2026-12-06 **LoRa Voice (experimental)**: one-to-one push-to-talk voice between a T-Deck Plus and a pager, over LoRa at 433.200 MHz with the
@@ -507,14 +518,14 @@ does). It has been used with a vector map card; raster tiles have not been tried
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
 - **Power saving:** with the screen off and **"GPS sleeps (screen off)" switched on**, it draws about **19.5 mA asleep and 25 mA on average** with our optional keyboard
   firmware (32.5 and 37 mA with LilyGO's), roughly 2 to 3 days on a 2000 mAh battery, calculated, not run down. **That setting is off by default on the T-Deck**
-  (from this version), because the T-Deck has no motion sensor: after standing still, a sleeping GPS can take a few minutes to notice you have set off. With it off
+  (from v0.1.0-alpha.11), because the T-Deck has no motion sensor: after standing still, a sleeping GPS can take a few minutes to notice you have set off. With it off
   the GPS stays on and the processor cannot light-sleep, so the screen-off current is about **42 mA with our keyboard firmware (53 mA with LilyGO's)**, roughly 2 days
   on 2000 mAh (calculated from the GPS-awake figure, not run down). Switch it on under Menu, Settings, GPS, power and clock; a choice you saved earlier is kept.
   The screen dims after 30 s and goes off after a minute; the radio keeps listening. Switch it off with its power switch. What was measured, how it was done and the keyboard firmware are in **[T-Deck low
   power](docs/tdeck-low-power.md)**.
 - **Touch screen** (from v0.1.0-alpha.9): tap menu rows, stations in the lists, station icons on the map, and the boxes; the first start runs a
   nine-cross **calibration**, which you can repeat under Menu, Settings, Screen and sound. Not yet on the message screens, for typing, or in the
-  frequency window. **Drag one finger to move the map and pinch two fingers to zoom** (one level at a time). What a tap does, how well it hits and the limits of the screen: **[touch notes](docs/tdeck-touch.md)**.
+  frequency window. **Drag one finger to move the map and pinch two fingers to zoom** (one level at a time; from v0.1.0-alpha.11). What a tap does, how well it hits and the limits of the screen: **[touch notes](docs/tdeck-touch.md)**.
 - **Crowded stations** on the map are shown as small dots in their icon's colour, at their true positions, without labels; the selected station
   and the one being followed stay full icons with labels, and only the selected one is yellow. Zooming in separates the dots.
 - With the **chevron** showing (once a direction of travel is known) there is no call sign label beside it; before that, your symbol in a blue ring
