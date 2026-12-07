@@ -15,6 +15,8 @@
 #include "tts.h"
 #include "speechplay.h"
 #include "../refusal.h"
+#include "../voicelink.h"
+#include "../voicehost.h"
 #include "../levels.h"
 static const int SOUND_REFUSAL = 100;       // in msgSoundDue: the spoken refusal
 // "You've got packet!": 16 kHz 16 bit samples built into the firmware
@@ -97,12 +99,18 @@ static void rxApply();
 #include <esp_task_wdt.h>
 #include <esp_system.h>
 
-SET_LOOP_TASK_STACK_SIZE(16 * 1024);          // the main loop's stack: drawing the close-up map left under 2 KB free of the usual 8 KB
+SET_LOOP_TASK_STACK_SIZE(40 * 1024);          // the main loop's stack: drawing the close-up map left under 2 KB free of the usual 8 KB; LoRa Voice (Codec2 and the screen inside the session) needs far more
 
 static XL9555 xp;
 static PagerDisplay tft;
 static Haptic haptic;
 static Keys keys;
+extern "C" {
+#include "codec2.h"                                  // Codec2 (LGPL-2.1, David Rowe), for LoRa Voice
+}
+#include "voicemic.h"                                // this board's microphone and keys for LoRa Voice (boards/*/voicemic.h)
+#define VS_SPLIT_AUDIO 1                          // playback (decoding and speaker) runs on the other core; the pager's speaker set-up shares the I2C bus with its keys: spkI2cLock
+#include "../voicesession.h"
 static lgfx::LGFX_Sprite fb(&tft);   // off-screen frame buffer (PSRAM) so redraws never show half-drawn
 static bool fbOk = false;
 
@@ -119,6 +127,7 @@ static const char *TOCALL = "APZPGR";          // experimental tocall (APZ...), 
 static PagerSettings S;                         // call sign, path, symbol, power, intervals...: set on the phone setup page, kept in flash
 static PagerSettings loadSettings();           // defined further down
 static bool autoBeacon = false;
+static void autoBeaconChanged();                       // the T-Deck keeps the auto-beacon state across restarts (below)
 static bool demoMode = false;     // test hook D: simulated stations and position for screenshots; NOTHING is transmitted while it is on (RST ends it)
 static BeaconScheduler beacon;
 static CommentTurn commentTurn; static StatusSchedule statusPlan;   // which beacons carry the comment; when the status report goes
@@ -741,7 +750,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 #endif
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_VOICE, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][40]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static int stEdit = -1; static TextEdit stText; static char stError[56] = "";   // "My station": the field being typed (stationedit.h), -1 none
@@ -1046,6 +1055,10 @@ static void drawMainMenu(lgfx::LovyanGFX &D) {
 // The low battery warning: a box in the middle of whatever is on the screen. For "empty" it counts down to the switch-off.
 static const uint32_t BAT_BOX_MS = 30000;
 static void drawRefusalBox(lgfx::LovyanGFX &D);
+static void drawVoiceBox(lgfx::LovyanGFX &D);
+static bool vcUiActive();
+static void drawVoiceScreen(lgfx::LovyanGFX &D);
+static bool vcInCall();
 // A passing notice: large letters in a banner across the BOTTOM of the screen (the top of a heading-up map is the road ahead; small letters
 // could not be read). On the GPS screen it is at the top, because the signal bars are at the bottom.
 #if SCREEN_NARROW
@@ -1144,6 +1157,7 @@ static void drawMailBox(lgfx::LovyanGFX &D) {
 }
 // Why something asked for cannot be done: a box over whatever is on the screen.
 static void drawRefusalBox(lgfx::LovyanGFX &D) {
+  if (vcUiActive()) { drawVoiceBox(D); return; }                   // a voice call box matters more than mail
   if (!refusalOn) { drawMailBox(D); return; }
   if (millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; return; }
   RefusalText t = refusalText(refusalOn);
@@ -1251,6 +1265,8 @@ static void render() {
 #endif
     return;
   }
+  if (vcInCall()) { drawVoiceScreen(D); if (fbOk) fb.pushSprite(0, 0); return; }                 // LoRa Voice: during a call this is the whole screen
+  D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextDatum(lgfx::top_left);              // the drawing surface keeps its font between frames: the in-call screen's must not reach the map and the list
   if (stView != 3 && !gpsScreen && !noMaps && !sdUnpowered && zi >= NZ_RASTER && !vmCovers(clat, clon)) zi = NZ_RASTER - 1;    // no close-up map here: raster, zoom 14
   int z = ZOOMS[zi], W = tft.width(), H = tft.height(), nmax = 1 << z;
   // The vector map is drawn past zoom 14, and, from the public base map, at any zoom where the card has no raster tile in the middle.
@@ -1521,6 +1537,271 @@ static bool radioSetup() {
   return true;
 }
 
+// ---- LoRa Voice (experimental): the call (voicecall.h, voicehost.h), the radio on the voice channel, a call box. No audio in this step: the call
+// is set up and ended, the radio goes to the voice channel and back, and APRS is paused meanwhile.
+static int radioSend(const unsigned char *f, size_t len);
+static bool screenTouch();
+static void vcKeepAwake();                           // defined after lastActivity
+static vc::Call vcCall("N0CALL");
+static vc::Host vcHost(M, vcCall);
+static bool vcOnVoice = false;                       // the radio is on the voice channel, and APRS is paused
+static uint32_t vcToastUntil = 0, vcRingAt = 0; static vc::Reason vcLastReason = vc::R_NONE; static char vcLastPeer[10] = ""; static vc::State vcShownState = vc::IDLE;
+static bool vcUiActive() { return vcCall.state() != vc::IDLE || (vcToastUntil && (int32_t)(millis() - vcToastUntil) < 0); }
+static bool voiceRadioOn(const vc::Params &p) {
+  boardRadioReset();
+  if (radio->begin(p.mhz, 125.0f, p.sf, 5, 0x12, S.voiceDbm, 8, BOARD_TCXO_VOLTS) != RADIOLIB_ERR_NONE) return false;
+  boardRadioAfterBegin(*radio); radio->setOutputPower(S.voiceDbm); radio->setPacketReceivedAction(vsIsr); radio->setPacketSentAction(vsIsr); rxFlag = false;      // the session reads the packets
+  detachInterrupt(PIN_ROT_A); detachInterrupt(PIN_ROT_B);            // as when transmitting: the knob lines pick up transmitter noise
+#ifdef BOARD_TDECK
+  ballStop();
+#endif
+  return radio->startReceive() == RADIOLIB_ERR_NONE;
+}
+static void voiceRadioOff() {
+  kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
+  attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
+#ifdef BOARD_TDECK
+  ballBegin();
+#endif
+  radioOk = radioSetup(); rxFlag = false;                            // the APRS channel again
+}
+static void voiceSendBye() { uint8_t b[16]; int n = vl::packBye(b, S.call); for (int i = 0; i < 3; i++) { if (i) delay(250); radioSend(b, n); radio->startReceive(); } }     // three times: the other station may be busy or still starting up and miss one
+static void vcApply();
+// Carries out what the call logic wants from the radio side.
+static void vcApply() {
+  for (int round = 0; round < 4; round++) {
+    std::vector<vc::Action> acts = vcHost.takeRadio(); if (acts.empty()) break;
+    for (auto &a : acts) switch (a.type) {
+      case vc::A_RING: vcRingAt = 0; screenTouch(); creditsClose(); dirty = true; Serial.printf("voice: %s is calling\n", a.peer.c_str()); break;
+      case vc::A_STOP_RING: case vc::A_PAUSE_APRS: case vc::A_RESUME_APRS: dirty = true; break;
+      case vc::A_SWITCH_VOICE:
+        if (voiceRadioOn(a.params)) { vcOnVoice = true; Serial.printf("voice: on the voice channel %.3f MHz SF%d\n", a.params.mhz, a.params.sf); }
+        else { Serial.println("voice: the radio would not switch: ending the call"); voiceRadioOff(); vcHost.end(millis(), epochNow()); }
+        dirty = true; break;
+      case vc::A_SWITCH_APRS: if (vcOnVoice) { vcOnVoice = false; voiceRadioOff(); Serial.println("voice: back on the APRS channel"); } dirty = true; break;
+      case vc::A_SEND_BYE: if (vcOnVoice) voiceSendBye(); break;
+      default: break;
+    }
+  }
+}
+// Called often: the call's clock, the ring, the box.
+static void vcTick() {
+  static uint32_t at = 0; if (millis() - at < 250) return; at = millis();
+  vcCall.enabled = S.voiceOn; vcCall.setMe(S.call); vcCall.autoAccept = S.voiceAuto;
+  { static char shown[63] = "\x01"; static char shownMe[10] = "";                                  // the allow-list: the saved one, or only my own call sign when there is none
+    if (strcmp(shown, S.voiceAllow) != 0 || strcmp(shownMe, S.call) != 0) {
+      strcpy(shown, S.voiceAllow); strcpy(shownMe, S.call); vcCall.allow.clear();
+      std::string l = S.voiceAllow; if (l.empty()) l = S.call;
+      for (size_t i = 0; i < l.size();) { size_t e = l.find(',', i); if (e == std::string::npos) e = l.size(); std::string c = l.substr(i, e - i); if (!c.empty()) vcCall.allow.push_back(c); i = e + 1; }
+      if (S.voiceAllow[0] == 0) { size_t d = vcCall.allow.empty() ? std::string::npos : vcCall.allow[0].find('-'); if (d != std::string::npos) vcCall.allow[0] = vcCall.allow[0].substr(0, d); }   // my own call sign without the SSID: any of mine
+    } }
+  vcHost.tick(millis(), epochNow()); vcApply();
+  const vc::State st = vcCall.state();
+  if (st == vc::RINGING && S.voiceRing && millis() - vcRingAt >= 3000) { vcRingAt = millis(); haptic.play(H_MESSAGE); if (S.msgSound) msgSoundDue = S.msgSound == MSND_READ ? 1 : S.msgSound; screenTouch(); }
+  if (st != vc::IDLE) vcKeepAwake();                                // the screen stays on during a call
+  if (st != vcShownState) {
+    if (st == vc::IDLE && vcShownState != vc::IDLE && vcCall.reason() != vc::R_NONE) { vcLastReason = vcCall.reason(); vcToastUntil = millis() + 4000; if (!vcToastUntil) vcToastUntil = 1; }
+    if (st != vc::IDLE) { strncpy(vcLastPeer, vcCall.peer().c_str(), 9); vcLastPeer[9] = 0; }
+    Serial.printf("voice: state %d -> %d, reason %d\n", (int)vcShownState, (int)st, (int)vcCall.reason()); vcShownState = st; dirty = true;
+  }
+  static uint32_t sec = 0; if ((st == vc::CALLING || st == vc::RINGING) && millis() / 1000 != sec) { sec = millis() / 1000; dirty = true; }    // the countdown
+}
+// ---- the voice session: what vsRun() (voicesession.h) needs from this device, the in-call screen, and the call into it
+static VmKeys vsKeys; static bool vsBackSeen = false, vsEndReq = false;
+#ifdef BOARD_TDECK
+// The T-Deck's in-call screen has an END CALL button. The touch controller is woken for the session (when a touch calibration has been made) and read with the keys.
+static const int VC_END_X = SCREEN_W - 96, VC_END_Y = SCREEN_H - 29, VC_END_W = 90, VC_END_H = 25;
+static bool vsTouchOn = false, vsTouchWoke = false;
+static TmPt touchAt(float rx, float ry);                                // below, with the other touch code
+static void vsTouchStart() { vsTouchOn = false; vsTouchWoke = false; if (!touchCalSaved) return; if (touchLive) { vsTouchOn = true; return; } if (touchWake()) { touchLive = true; vsTouchWoke = true; vsTouchOn = true; } }
+static void vsTouchStop() { if (vsTouchWoke && touchLive) { boardTouchSleep(); touchLive = false; } vsTouchWoke = vsTouchOn = false; }
+static bool vsTouchEnd() {                                              // true when the END CALL button was tapped
+  TmPt r; if (!vsTouchOn || !touchLive || touchPoll(r) != 2) return false;
+  const TmPt p = touchAt(r.x, r.y); Serial.printf("voice: touch at %d,%d\n", (int)p.x, (int)p.y);
+  return p.x >= VC_END_X - 8 && p.x < VC_END_X + VC_END_W + 8 && p.y >= VC_END_Y - 10 && p.y < SCREEN_H + 8;
+}
+#endif
+static void vsPollKeys() { if (spkI2cLock) { if (xSemaphoreTake(spkI2cLock, 0) != pdTRUE) return; vmKeysPoll(vsKeys); xSemaphoreGive(spkI2cLock); } else vmKeysPoll(vsKeys); if (vsKeys.back && !vsBackSeen) vsEndReq = true; vsBackSeen = vsKeys.back;
+#ifdef BOARD_TDECK
+  if (vsTouchEnd()) { haptic.play(H_CLICK); vsEndReq = true; }
+#endif
+}    // Backspace counts once, when pressed
+static bool vsHwPtt() { vsPollKeys(); return vsKeys.space && !vsEndReq; }
+static bool vsHwOn() { return vcOnVoice && vcCall.state() == vc::IN_CALL; }
+static bool vsHwEnd() { return vsEndReq; }
+static bool vsHwSpeak(bool (*next)(SpkSend &)) { return spkPlayStream(xp, [&](SpkSend &s) { return next(s); }, nullptr); }
+static bool vsHwSend(const uint8_t *d, int n) {
+#ifdef NO_TRANSMIT
+  (void)d; (void)n; return false;                              // the test build for a pager without an antenna never transmits
+#else
+  return radio->transmit((uint8_t *)d, n) == RADIOLIB_ERR_NONE;
+#endif
+}
+static bool vsHwSendStart(const uint8_t *d, int n) {
+#ifdef NO_TRANSMIT
+  (void)d; (void)n; return false;
+#else
+  return radio->startTransmit((uint8_t *)d, n) == RADIOLIB_ERR_NONE;
+#endif
+}
+#ifdef BOARD_TDECK
+static bool vsHwMicStart() { int16_t m[256]; for (int i = 0; i < 9; i++) vmBlock(m); return true; }     // the T-Deck's microphone runs for the whole call: only throw away what built up
+static void vsHwMicStop() {}
+#else
+static bool vsHwMicStart() { return vmStart(S.voiceGain); }                                              // the pager's shares the sound port with the speaker: on only while talking
+static void vsHwMicStop() { vmStop(); }
+#endif
+static void vsHwHeard() { vcCall.voiceHeard(millis()); }
+static bool vsHwPeerHeard() { return vcCall.peerHeard(); }
+static void vsHwBye(const char *who) { vcCall.bye(who, millis()); vcApply(); }
+static int vlMy = 0, vlBx0 = 44, vlIy = 0;                         // where the meter and the info line are, remembered for the light redraw
+// While hearing the other station the screen is drawn lightly: only the tag, the meter and the info line, straight to the panel in a few ms. The
+// radio holds one packet and the gap between two packets is about 50 ms, so a full redraw (50 to 80 ms) made the receiver miss some.
+static void drawVoiceLight() {
+  const int W = SCREEN_W, n = 32; const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, DG = tft.color565(50, 54, 62), GN = tft.color565(50, 190, 90), OR = tft.color565(240, 150, 30);
+  tft.fillRoundRect(4, 3, 46, 18, 4, GN); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, GN); tft.drawString("RX", 27, 12);
+  const float level = constrain((vsUi.rssi + 125.0f) / 85.0f, 0.0f, 1.0f), seg = (W - 8 - vlBx0) / (float)n;
+  for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = v <= level; const uint16_t c = on ? (v < 0.3f ? OR : (v < 0.75f ? WHITE : GN)) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
+  char t[48]; snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot);
+  tft.fillRect(0, vlIy, W, 18, BG); tft.setTextDatum(lgfx::top_left); tft.setTextColor(GN, BG); tft.drawString(t, 8, vlIy);
+  tft.setFont(&lgfx::fonts::Font0); tft.setTextSize(1); tft.setTextDatum(lgfx::top_left);     // the rest of the app draws in the plain font and expects it back
+}
+static void sendScreenshot();                                  // (below) the 'S' byte from the Mac works during a call too: for the pictures in the docs
+static void vsHwService() {
+  esp_task_wdt_reset(); vsPollKeys(); vcKeepAwake();
+  while (Serial.available()) { if (Serial.read() == 'S') { render(); sendScreenshot(); } }      // (a full frame first: while hearing only a light one is drawn)
+  static uint32_t drawAt = 0, drawMax = 0, drawSum = 0, drawN = 0;                               // the screen is redrawn slowly while hearing: the radio holds one packet, and a long redraw makes it miss some
+  if (vsUi.mode == 2) { if (millis() - drawAt >= 300) { drawAt = millis(); drawVoiceLight(); } }
+  else if (millis() - drawAt >= 250) { drawAt = millis(); const uint32_t d0 = millis(); render(); const uint32_t d = millis() - d0; drawSum += d; drawN++; if (d > drawMax) drawMax = d;
+    if (drawN >= 20) { Serial.printf("voice: screen redraw avg %lu ms, longest %lu ms (last %u)\n", (unsigned long)(drawSum / drawN), (unsigned long)drawMax, (unsigned)drawN); drawN = drawSum = drawMax = 0; } }
+  if (vsUi.mode != 1) vcTick();                                  // the call's own clock; not while talking, a goodbye would collide with our packets
+}
+static bool vcInCall() { return vcOnVoice && vcCall.state() == vc::IN_CALL; }
+static void voiceSession() {
+  const vc::Params p = vcCall.params(); const std::string peer = vcCall.peer();
+  vsKeys = VmKeys(); vsBackSeen = false; vsEndReq = false;
+#ifdef BOARD_TDECK
+  vsTouchStart();
+#endif
+  { const uint32_t k0 = millis(); const bool kk = vmKeysStart(); Serial.printf("voice: keys %s after %lu ms\n", kk ? "ready" : "NOT ANSWERING (space will not work; the trackball press does)", (unsigned long)(millis() - k0)); }
+#ifdef BOARD_TDECK
+  const uint32_t m0 = millis(); const bool micOk = vmStart(S.voiceGain); Serial.printf("voice: microphone %s after %lu ms\n", micOk ? "ready" : "DID NOT START", (unsigned long)(millis() - m0));
+#endif
+  VsHw hw = {vsHwMicStart, vsHwMicStop, vmBlock, vsHwSpeak, vsHwPtt, vsHwService, vsHwOn, vsHwEnd, vsHwSend, vsHwSendStart, vsHwHeard, vsHwPeerHeard, vsHwBye};
+  const int cpuWas = (int)getCpuFrequencyMhz(); cpuSet(240);                                    // Codec2 needs full speed: screenTick, which lowers it after 5 s, does not run during the session
+  Serial.printf("voice: session with %s starts (processor was %d MHz, now %d)\n", peer.c_str(), cpuWas, (int)getCpuFrequencyMhz());
+  vsRun(radio, hw, S.call, peer.c_str(), p.rate == 3200 ? vl::MODE_3200 : vl::MODE_2400, p.sf, S.voiceDbm, 1.2f);
+#ifdef BOARD_TDECK
+  vsTouchStop();
+#endif
+  vmStop(); vmKeysStop(); cpuSet(cpuWas < 80 ? 80 : cpuWas);
+  tft.setFont(&lgfx::fonts::Font0); tft.setTextSize(1); tft.setTextDatum(lgfx::top_left);         // the in-call screen used other fonts: back to the plain one the map and the list use
+  if (vsEndReq && vcCall.state() == vc::IN_CALL) { vcHost.end(millis(), epochNow()); vcApply(); }          // the user pressed the end key: the goodbye and the way back
+  vsEndReq = false; dirty = true; Serial.println("voice: session over");
+}
+// The in-call screen: the channel, the signal, what is being said, the other side's report.
+static void drawVoiceScreen(lgfx::LovyanGFX &D) {
+  const int W = SCREEN_W, H = SCREEN_H; const bool wide = !SCREEN_NARROW; const vc::Params &p = vcCall.params();
+  const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, GREY = D.color565(150, 155, 165), DG = D.color565(50, 54, 62), BLUE = D.color565(24, 96, 200), LB = D.color565(90, 170, 255),
+                 CY = D.color565(80, 210, 230), RD = D.color565(215, 40, 40), GN = D.color565(50, 190, 90), OR = D.color565(240, 150, 30), PANEL = D.color565(6, 10, 18);
+  D.fillScreen(BG); D.setTextSize(1); D.setFont(&fonts::Font2);
+  auto text = [&](int x, int y, const char *t, uint16_t c, int datum) { D.setTextDatum(datum); D.setTextColor(c, BG); D.drawString(t, x, y); };
+  const int mode = vsUi.mode; const char *tag = mode == 1 ? "TX" : mode == 2 ? "RX" : "STBY"; const uint16_t tc = mode == 1 ? RD : mode == 2 ? GN : DG;
+  D.fillRoundRect(4, 3, 46, 18, 4, tc); D.setTextColor(mode ? WHITE : GREY, tc); D.setTextDatum(lgfx::middle_center); D.drawString(tag, 27, 12);
+  text(56, 4, S.call, WHITE, lgfx::top_left); text(W - 4, 4, vcCall.peer().c_str(), CY, lgfx::top_right);
+  char t[48]; int x = 6; const int cy = 26;                                     // chips: LoRa, SFn, rate
+  const char *chips[3] = {"LoRa", nullptr, nullptr}; char c2[8], c3[8]; snprintf(c2, sizeof c2, "SF%d", p.sf); snprintf(c3, sizeof c3, "%d", p.rate); chips[1] = c2; chips[2] = c3;
+  for (int i = 0; i < 3; i++) { const int w = (int)D.textWidth(chips[i]) + 14; D.drawRoundRect(x, cy, w, 18, 4, i == 0 ? BLUE : LB); if (i == 0) D.fillRoundRect(x, cy, w, 18, 4, BLUE); D.setTextDatum(lgfx::middle_center); D.setTextColor(WHITE, i == 0 ? BLUE : BG); D.drawString(chips[i], x + w / 2, cy + 9); x += w + 5; }
+  text(W - 4, cy + 3, "LoRa Voice (experimental)", GREY, lgfx::top_right);
+  const int fy = cy + 24; snprintf(t, sizeof t, "%.3f", p.mhz);
+  D.setFont(wide ? &fonts::Font8 : &fonts::Font6); D.setTextDatum(lgfx::top_left); D.setTextColor(WHITE, BG); D.drawString(t, 8, fy); const int fh = (int)D.fontHeight();
+  D.setFont(&fonts::Font2); text(W - 6, fy + fh - 18, "MHz", GREY, lgfx::top_right);
+  // the meter: signal strength of the last packet heard (dBm) or the microphone level while talking
+  const int my = fy + fh + 4; const int bx0 = 44, bx1 = W - 8; const int n = 32; const float seg = (bx1 - bx0) / (float)n;
+  vlMy = my; vlBx0 = bx0;
+  text(8, my, mode == 1 ? "MIC" : "dBm", WHITE, lgfx::top_left);
+  const float level = mode == 1 ? vsUi.micPct / 100.0f : constrain((vsUi.rssi + 125.0f) / 85.0f, 0.0f, 1.0f);
+  for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = (mode == 1 || mode == 2 || vsUi.rxGot > 0) ? v <= level : false;
+    const uint16_t c = on ? (mode == 1 ? (v > 0.9f ? RD : GN) : (v < 0.3f ? OR : (v < 0.75f ? WHITE : GN))) : DG; D.fillRect(bx0 + (int)(i * seg), my + 3, (int)seg - 2, 8, c); }
+  // the scope
+#ifdef BOARD_TDECK
+  const int sy0 = my + 18, sy1 = H - (vsTouchOn ? 54 : 44);                         // with the END CALL button the line under the graph has to sit above it
+#else
+  const int sy0 = my + 18, sy1 = H - 44;
+#endif
+  D.fillRect(6, sy0, W - 12, sy1 - sy0, PANEL); D.drawRect(6, sy0, W - 12, sy1 - sy0, D.color565(40, 70, 120));
+  for (int i = 1; i < 4; i++) D.drawFastHLine(6, sy0 + (sy1 - sy0) * i / 4, W - 12, D.color565(20, 30, 46));
+  text(10, sy0 + 2, vsUi.traceMic ? "MICROPHONE LEVEL" : "PACKET SIGNAL", D.color565(110, 115, 125), lgfx::top_left);
+  if (vsUi.traceN > 1) { int px = 0, py = 0; for (int i = 0; i < vsUi.traceN; i++) { const float v = vsUi.traceMic ? vsUi.trace[i] / 100.0f : constrain((vsUi.trace[i] + 125.0f) / 85.0f, 0.0f, 1.0f);
+      const int xx = 8 + (W - 16) * i / 47, yy = sy1 - 3 - (int)((sy1 - sy0 - 8) * v); if (i) D.drawLine(px, py, xx, yy, mode == 1 ? OR : CY); px = xx; py = yy; } }
+  // what is happening, and the report
+  const int iy = sy1 + 4;
+  vlIy = iy;
+  if (vsUi.noteUntil && (int32_t)(millis() - vsUi.noteUntil) < 0) text(8, iy, vsUi.note, OR, lgfx::top_left);
+  else if (mode == 1) { snprintf(t, sizeof t, "TALKING  %d:%02d / 0:30", (int)(vsUi.talkedMs / 60000), (int)(vsUi.talkedMs / 1000) % 60); text(8, iy, t, WHITE, lgfx::top_left); }
+  else if (mode == 2) { snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot); text(8, iy, t, GN, lgfx::top_left); }
+  else if (vsUi.haveReport && millis() - vsUi.repAt < 30000) {
+    const vl::Result &r = vsUi.rep; const bool all = r.got >= r.total; const uint16_t c = !all ? RD : vsUi.margin >= 10 ? GN : vsUi.margin >= 5 ? OR : OR;
+    snprintf(t, sizeof t, "%s heard %d of %d, margin %+.0f dB", r.call, r.got, r.total, vsUi.margin); text(8, iy, t, c, lgfx::top_left);
+  } else text(8, iy, "Hold SPACE to talk", LB, lgfx::top_left);
+#ifdef BOARD_TDECK
+  if (vsTouchOn) {
+    text(8, H - 22, "SPACE: talk   Bksp: end", GREY, lgfx::top_left);
+    D.fillRoundRect(VC_END_X, VC_END_Y, VC_END_W, VC_END_H, 6, D.color565(190, 35, 35)); D.drawRoundRect(VC_END_X, VC_END_Y, VC_END_W, VC_END_H, 6, WHITE);
+    D.setTextDatum(lgfx::middle_center); D.setTextColor(WHITE, D.color565(190, 35, 35)); D.drawString("END CALL", VC_END_X + VC_END_W / 2, VC_END_Y + VC_END_H / 2 + 1);
+  } else
+#endif
+  text(W / 2, H - 22, wide ? "Hold SPACE: talk        Backspace: end the call" : "Hold SPACE: talk   Backspace: end", GREY, lgfx::top_center);
+  D.setTextDatum(lgfx::top_left);
+}
+static void voiceCallKey() {                                         // V, on the station selected in the list
+  if (!S.voiceOn) { say("LoRa Voice is off: Settings, LoRa Voice"); haptic.play(H_ERROR); return; }
+  if (demoMode) { say("Demo mode: no calls"); return; }
+  if (!M.callOk()) { refuse(REF_NO_CALL); return; }
+  std::string to = msg::upperStr(selCall);
+  if (!selCall[0] || !msg::validCall(to)) { say("Select a station first"); return; }
+  if (vcCall.state() != vc::IDLE) return;
+  vc::Params p; p.mhz = S.voiceKHz / 1000.0f; p.sf = S.voiceSf; p.rate = S.voiceRate;
+  if (vcHost.call(to, p, millis(), epochNow())) { haptic.play(H_CLICK); vcApply(); dirty = true; } else say("Cannot call that station");
+}
+static void vcKey(uint8_t e) {                                       // keys while a voice box is on the screen
+  if (!(e & 0x80)) return;
+  const uint8_t k = e & 0x7F; const vc::State st = vcCall.state();
+  if (st == vc::IDLE) { vcToastUntil = 0; dirty = true; return; }       // any key closes the "call ended" note
+  if (k == KEY_ENTER && st == vc::RINGING) { haptic.play(H_CLICK); vcHost.accept(millis(), epochNow()); vcApply(); }
+  else if (k == KEY_BACKSPACE) { haptic.play(H_CLICK); if (st == vc::RINGING) vcHost.decline(millis(), epochNow()); else vcHost.end(millis(), epochNow()); vcApply(); }
+  dirty = true;
+}
+static void drawVoiceBox(lgfx::LovyanGFX &D) {
+  const vc::State st = vcCall.state(); const bool toast = vcToastUntil && (int32_t)(millis() - vcToastUntil) < 0;
+  if (st == vc::IDLE && !toast) return;
+  char title[40] = "", l1[48] = "", l2[48] = "", l3[48] = ""; uint16_t edge = TFT_BLUE, bar = D.color565(20, 60, 140);
+  const std::string peer = st == vc::IDLE ? vcLastPeer : vcCall.peer(); const vc::Params &p = vcCall.params();
+  char chan[40]; snprintf(chan, sizeof chan, "%.3f MHz  SF%d  %d bit/s", p.mhz, p.sf, p.rate);
+  switch (st) {
+    case vc::CALLING: strcpy(title, "Calling"); snprintf(l1, sizeof l1, "%s", peer.c_str()); snprintf(l2, sizeof l2, "Waiting to be accepted: %d s", vcCall.secondsLeft(millis())); strcpy(l3, "Backspace: cancel"); break;
+    case vc::RINGING: strcpy(title, "Voice call"); edge = D.color565(230, 150, 30); bar = D.color565(150, 90, 10); snprintf(l1, sizeof l1, "%s calls by voice", peer.c_str()); snprintf(l2, sizeof l2, "%s  (%d s)", chan, vcCall.secondsLeft(millis())); strcpy(l3, "Enter: accept     Backspace: decline"); break;
+    case vc::ACCEPTING: case vc::CONNECTING: strcpy(title, "Connecting"); snprintf(l1, sizeof l1, "%s", peer.c_str()); strcpy(l2, "Setting up the voice channel..."); strcpy(l3, "Backspace: cancel"); break;
+    case vc::IN_CALL: strcpy(title, "LoRa Voice (experimental)"); edge = TFT_GREEN; bar = D.color565(16, 104, 40); snprintf(l1, sizeof l1, "In a call with %s", peer.c_str()); strcpy(l2, chan); strcpy(l3, "Starting the voice session..."); break;
+    default: strcpy(title, "Voice call"); edge = TFT_RED; bar = D.color565(130, 30, 30); snprintf(l1, sizeof l1, "%s", vc::reasonText(vcLastReason)); snprintf(l2, sizeof l2, "%s", peer.c_str()); strcpy(l3, "any key: close"); break;
+  }
+#if SCREEN_NARROW
+  const int w = std::min(SCREEN_W - 16, 300), h = CARD_TITLE + 88, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+  titledCard(D, x, y, w, h, edge, bar, title);
+  cardFont(D, smooth15b(), TFT_WHITE); D.setCursor(x + 14, y + CARD_TITLE + 8); D.print(l1);
+  cardFont(D, smooth13(), D.color565(210, 220, 235)); D.setCursor(x + 14, y + CARD_TITLE + 34); D.print(l2);
+  cardFont(D, smooth11(), D.color565(170, 180, 195)); D.setCursor(x + 14, y + CARD_TITLE + 62); D.print(l3);
+  plainFont(D);
+#else
+  const int w = std::min(SCREEN_W - 40, 440), h = 120, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2;
+  D.fillRect(x - 3, y - 3, w + 6, h + 6, edge); D.fillRect(x, y, w, h, TFT_BLACK);
+  D.setTextSize(2); D.setTextColor(edge, TFT_BLACK); D.setCursor(x + 10, y + 8); D.print(title);
+  D.setTextColor(TFT_WHITE, TFT_BLACK); D.setCursor(x + 10, y + 34); D.print(l1);
+  D.setTextSize(1); D.setTextColor(0xDEFB, TFT_BLACK); D.setCursor(x + 10, y + 64); D.print(l2);
+  D.setTextColor(0xC618, TFT_BLACK); D.setCursor(x + 10, y + 90); D.print(l3);
+#endif
+}
+
 // The card did not open: read its first sectors to see why (cardcheck.h). The SD library gives raw sectors only through these.
 uint8_t ff_sd_initialize(uint8_t pdrv);
 static CardFormat probeCard() {
@@ -1686,8 +1967,14 @@ static void saveSettings(const PagerSettings &x) {
 #endif
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
+  p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
+#ifdef BOARD_TDECK
+static void autoBeaconChanged() { if (S.autoAtBoot != autoBeacon) { S.autoAtBoot = autoBeacon; saveSettings(S); } }     // T or the menu: the T-Deck remembers it, so a restart keeps it
+#else
+static void autoBeaconChanged() {}
+#endif
 static PagerSettings loadSettings() {
   PagerSettings x; Preferences p; p.begin("pgr-aprs", true);
   std::string err;
@@ -1742,6 +2029,7 @@ static int batNotice = 0;                                 // a battery warning (
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
 static int screenState = 0;                               // 0 full, 1 dim, 2 off
 static uint32_t lastActivity = 0;
+static void vcKeepAwake() { lastActivity = millis(); }
 #ifdef BOARD_TDECK
 static void openGroup(int g, int sel);
 static int touchCalMenuRow = 0; static bool touchCalFromMenu = false; static uint32_t tcalNoteAt = 0;
@@ -2481,7 +2769,7 @@ static int radioSend(const unsigned char *f, size_t len) {
 // Put one frame on the air after listening first (channel activity detection, up to 3 tries with a random wait).
 // Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12, far less at a lower spreading factor.
 static int txFrame(const unsigned char *f, size_t len) {
-  if (demoMode) return 1;                              // demo mode never transmits
+  if (demoMode || vcOnVoice) return 1;                 // demo mode never transmits; on the voice channel APRS is paused                              // demo mode never transmits
   bool free = false;
   for (int tries = 0; tries < 3 && !free; tries++) {
     pstage(20); int c = scanChannelBounded(); pstage(21);
@@ -2512,7 +2800,7 @@ static int txFrame(const unsigned char *f, size_t len) {
 }
 // A message or ack from the engine: "CALL>TOCALL,PATH" + the engine's info part.
 static int txEngineItem(const msg::TxItem &it) {
-  std::string t = msg::tnc2(S.call, TOCALL, S.path, it.info);
+  std::string t = msg::tnc2(S.call, TOCALL, it.direct ? "" : S.path, it.info);        // voice call control goes direct: no digipeater repeats it
   unsigned char f[260]; if (t.size() + 3 > sizeof f) return 2;
   f[0] = 0x3C; f[1] = 0xFF; f[2] = 0x01; memcpy(f + 3, t.data(), t.size());
   int r = txFrame(f, t.size() + 3);
@@ -2726,6 +3014,7 @@ static void openMapMenu(int sel) {          // "Settings": the groups; everythin
   mmAdd("Map...", MA_GROUP_MAP);
   mmAdd("Screen and sound...", MA_GROUP_SCREEN);
   mmAdd("GPS, power and clock...", MA_GROUP_GPS);
+  mmAdd("LoRa Voice (experimental)...", MA_GROUP_VOICE);
   mmAdd("Close menu", MA_CLOSE);
   mainMenu.sel = sel; dirty = true;
 }
@@ -2861,6 +3150,7 @@ static void mainMenuAct(MenuAct a) {
     case MA_GROUP_MAP: openGroup(MG_MAP, 0); break;
     case MA_GROUP_SCREEN: openGroup(MG_SCREEN, 0); break;
     case MA_GROUP_GPS: openGroup(MG_GPS, 0); break;
+    case MA_GROUP_VOICE: openGroup(MG_VOICE, 0); break;
     case MA_OPT: groupPress(picked); break;
     case MA_OPT_BACK: if (optGroup == MG_CONTENT) openGroup(MG_BEACON, 0); else openMapMenu(optGroup == MG_BEACON ? 1 : optGroup == MG_MAP ? 3 : optGroup == MG_SCREEN ? 4 : 5); break;
     case MA_LORA_PRESET: { int pi = loraPresetIndex(S.sf, S.bwKHz, S.freqMHz); const LoraPreset &q = LORA_PRESETS[pi < 0 ? 0 : (pi + 1) % LORA_PRESET_COUNT]; S.sf = q.sf; S.bwKHz = q.bwKHz; S.freqMHz = q.mhz; radioChanged(0); } break;
@@ -2871,7 +3161,7 @@ static void mainMenuAct(MenuAct a) {
     case MA_HELP: helpOn = true; helpPage = 0; break;
     case MA_SETUP: startSetup(); drawSetup(); break;
     case MA_BEACON: if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); break;
-    case MA_AUTO: autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); break;
+    case MA_AUTO: autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); autoBeaconChanged(); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); break;
     case MA_FOLLOW_ME: chaseFollow(chase, nullptr); say(gps.fix.valid ? "Following me" : "Following me: waiting for a GPS fix"); break;
     case MA_FOLLOW_STATION:
       chaseFollow(chase, selCall);
@@ -3369,7 +3659,8 @@ void loop() {
 
   pstage(6);
   // received packets
-  if (rxFlag && radioOk) {
+  if (rxFlag && radioOk && vcOnVoice) rxFlag = false;                   // on the voice channel the session reads the packets, nothing is APRS
+  else if (rxFlag && radioOk) {
     rxFlag = false;
     String f; int st = radio->readData(f);
     if (st == RADIOLIB_ERR_NONE) {
@@ -3399,8 +3690,9 @@ void loop() {
       else if (f.length() > 12 && (uint8_t)f[0] == 0x3C && (uint8_t)f[1] == 0xFF && (uint8_t)f[2] == 0x01) {
         msg::Parsed pm = msg::parse(f.c_str() + 3, f.length() - 3);
         msg::Event ev = M.onRx(pm, millis(), epochNow(), (int)radio->getRSSI(), (int)lroundf(radio->getSNR() * 4.0f));
+        const bool vcMsg = vcHost.afterRx(ev, millis(), epochNow()); if (vcMsg) { vcApply(); dirty = true; }       // LoRa Voice control: taken from the list, no sound, no box
         // a message to be read aloud is read at once: the voice is made on core 0 and played from its own task, so the acknowledgement (sent by this loop) is not held up
-        if (ev == msg::EV_NEW) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; if (S.msgSound == MSND_READ) { speakDue = speakMessage(pm.from, pm.text); } ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
+        if (ev == msg::EV_NEW && !vcMsg) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; if (S.msgSound == MSND_READ) { speakDue = speakMessage(pm.from, pm.text); } ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
         else if (ev == msg::EV_ACKED) { haptic.play(H_ACK); ui.dirty = true; }
         else if (ev == msg::EV_REJECTED) { haptic.play(H_ERROR); ui.dirty = true; }
       }
@@ -3408,6 +3700,8 @@ void loop() {
     rxApply();
   }
 
+  vcTick();                                                           // LoRa Voice: the call's clock, ring and box
+  if (vcInCall()) voiceSession();                                     // LoRa Voice: the call is on the voice channel: run it until it is over
   if (!speechPoll(xp)) chirp();
   msgSoundTick();
   if (setupMode) {   // while the phone setup screen is open, only the battery watch runs besides it (and receiving): nothing is sent
@@ -3450,6 +3744,7 @@ void loop() {
     else
 #endif
     if (creditsOn) { if (e & 0x80) creditsClose(); }
+    else if (vcUiActive()) vcKey(e);                               // a voice box: Enter accepts, Backspace declines or ends
     else if (refusalOn && (e & 0x80)) { refusalOn = 0; dirty = true; ui.dirty = true; }   // any key closes the box
     else if (mailOn && (e & 0x80) && keyLookup(e & 0x7F).ch != 'm') { mailOn = false; dirty = true; }   // so does any key on the message box; M goes on and opens the messages
     else if (ui.active()) { ui.key(e & 0x7F, e & 0x80); if (!ui.active()) dirty = true; }
@@ -3476,12 +3771,13 @@ void loop() {
       else if (ch == 'g') { haptic.play(H_CLICK); gpsScreenOpen(true); }
       else if ((e & 0x7F) == KEY_BACKSPACE) { haptic.play(H_CLICK); openMainMenu(); }
       else if (ch == 'm') { ui.open(); haptic.play(H_CLICK); }
+      else if (ch == 'v') voiceCallKey();                                       // LoRa Voice: call the selected station
 #ifdef BOARD_TDECK
       else if (ch == 'i' || ch == 'o') { mode = M_ZOOM; knobSteps += ch == 'i' ? 1 : -1; }     // zoom in / out
 #endif
       else if (e == 0x80 + KEY_ENTER) { haptic.play(H_CLICK); startSetup(); drawSetup(); }
       else if (ch == 'p') sendScreenshot();
-      else if (ch == 't') { autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); haptic.play(H_CLICK); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); }
+      else if (ch == 't') { autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); autoBeaconChanged(); haptic.play(H_CLICK); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); }
       else if (ch == 'b') { if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); }
       else if (ch == 'c') centerOnGps();
       else if (ch == 'h') { haptic.play(H_CLICK); toggleHeadingUp(); }
@@ -3565,7 +3861,7 @@ void loop() {
   else if (!noFixNoted && beacon.due(millis(), true, gps.fix.lat, gps.fix.lon)) { noFixNoted = true; blogBeacon('N', 1); }   // would be due if there were a fix
   // a speed is relied on for as long as the GPS may sleep while moving, and half a minute more
   beacon.speedKmh = (smartKmh >= 0 && millis() - smartKmhAt <= (uint32_t)S.gpsMoveSec * 1000UL + 30000UL) ? smartKmh : -1;
-  if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis())) {
+  if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis()) && !vcOnVoice && vcCall.state() == vc::IDLE) {     // no beacon from the first ring to the end of a call: it takes the channel the call's own messages need
     bool fixOk = gps.fix.valid && fixGate.beaconOk();
     bool timed = beacon.due(millis(), fixOk, gps.fix.lat, gps.fix.lon);
     bool turn = !timed && fixOk && !demoMode && turnDue(turnW, millis()) && beacon.turnAllowed(millis(), gps.fix.lat, gps.fix.lon);
@@ -3575,15 +3871,16 @@ void loop() {
       else if (turn) { turnBeacons++; blogBeacon('T', deg); }             // in the log the beacon's 'B' line is followed by 'T' with the size of the turn
     }
   }
-  if (txBack.allowed(millis()) && statusPlan.ready(millis(), S.status[0] != 0)) sendStatus();
+  if (txBack.allowed(millis()) && !vcOnVoice && vcCall.state() == vc::IDLE && statusPlan.ready(millis(), S.status[0] != 0)) sendStatus();
 
   pstage(10);
   // messages and acks waiting to go out
-  if (radioOk && M.callOk() && txBack.allowed(millis())) {            // while the radio is failing, queued messages wait without using up tries
+  if (radioOk && M.callOk() && txBack.allowed(millis()) && !vcOnVoice) {            // while the radio is failing, queued messages wait without using up tries
     msg::TxItem it;
     if (M.nextTx(millis(), it)) {
-      if (!ui.active()) { say(it.isAck ? "Sending ack..." : "Sending message..."); if (screenState != 2) render(); }
+      if (!ui.active() && !it.direct) { say(it.isAck ? "Sending ack..." : "Sending message..."); if (screenState != 2) render(); }      // voice call control is quiet
       int r = txEngineItem(it); M.txDone(r == 0, millis());
+      if (r == 0 && it.isAck) { vcHost.ackSent(it.to, millis()); vcApply(); }          // LoRa Voice: our ack of their "VOICE OK" is out
       if (r == 2) { if (txBack.buzz()) haptic.play(H_ERROR); } else if (r == 0 && !it.isAck) haptic.play(H_TICK);
       ui.dirty = true; dirty = true;
     }

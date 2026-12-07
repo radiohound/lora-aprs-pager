@@ -24,14 +24,21 @@ struct SpkSend {
     }
   }
 };
+static SemaphoreHandle_t spkI2cLock = nullptr;      // LoRa Voice: playback runs on the other core, and the speaker's set-up and tear-down use the I2C bus the keys also use; null = not in use
 static void (*spkBeforeUse)() = nullptr;          // called before any other sound takes the speaker (speech playing in the background stops)
 template <class Expander, class Body> static bool spkSession(Expander &xp, Body body, bool (*stop)()) {
   if (spkBeforeUse) spkBeforeUse();
-  if (!spkBegin(xp)) return false;
+  if (spkI2cLock) xSemaphoreTake(spkI2cLock, portMAX_DELAY);
+  const bool began = spkBegin(xp);
+  if (spkI2cLock) xSemaphoreGive(spkI2cLock);
+  if (!began) return false;
   bool ok = true; SpkSend send(ok); send.stop = stop;
   send(nullptr, 960); body(send); send(nullptr, 960);           // a little silence before and after, so nothing is cut off
   delay(120);                                                   // let the last of it out of the buffers
-  return spkEnd(xp, ok);
+  if (spkI2cLock) xSemaphoreTake(spkI2cLock, portMAX_DELAY);
+  const bool ended = spkEnd(xp, ok);
+  if (spkI2cLock) xSemaphoreGive(spkI2cLock);
+  return ended;
 }
 template <class Expander> static bool spkPlaySamples(Expander &xp, const int16_t *samples, size_t count, bool (*stop)() = nullptr) {
   if (!samples || !count) return false;

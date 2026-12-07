@@ -1,0 +1,287 @@
+// LoRa Voice (experimental): the voice part of a call, inside the application.
+// Include after the board's speaker.h (SpkSend), RadioLib, codec2.h and voicelink.h. The application supplies what differs per device (VsHw) and
+// calls vsRun() once the call is on the voice channel; vsRun() returns when the call is over. While it runs, other work waits: APRS is paused anyway.
+// Sending: while push-to-talk is held, microphone blocks (16 kHz) are cut to 8 kHz, Codec2-encoded in 20 ms frames, and sent as one packet per 8
+// frames (160 ms); the radio sends in the background while the next audio is encoded. Receiving: a short buffer, then live playback, silence for lost
+// packets. After each transmission the receiver reports back (packets heard, signal, margin). Our call sign goes out first and last.
+#pragma once
+#include <esp_task_wdt.h>
+#include "voicelink.h"
+
+struct VsHw {
+  bool (*micStart)();                                  // the microphone running
+  void (*micStop)();
+  bool (*micBlock)(int16_t *m256);                     // 256 mono samples at 16 kHz; false = no data
+  bool (*speak)(bool (*next)(SpkSend &));              // a speaker session that calls next(send) until it returns false
+  bool (*pttHeld)();                                   // push-to-talk is down (the app polls the keys)
+  void (*service)();                                   // often: call timers, the screen, the watchdog, the end key
+  bool (*sessionOn)();                                 // the call is still on
+  bool (*endRequested)();                              // the user pressed the end key (the app then ends the call after we stopped)
+  bool (*sendBlocking)(const uint8_t *d, int n);       // honours the no-transmit builds
+  bool (*sendStart)(const uint8_t *d, int n);          // starts a send in the background; true = started
+  void (*heard)();                                     // a packet from the peer arrived
+  bool (*peerHeard)();                                 // the peer has been heard at least once in this call
+  void (*bye)(const char *who);                        // the peer's goodbye
+};
+
+// What the screen draws.
+struct VsUi {
+  int mode = 0;                                        // 0 listening, 1 talking, 2 hearing the other station, 3 busy
+  uint32_t since = 0;
+  int micPct = 0;                                      // microphone level now, 0 to 100
+  float rssi = -130, snr = 0;                          // of the last packet heard
+  int8_t trace[48]; int traceN = 0; bool traceMic = false;          // per packet: RSSI in dBm while hearing, microphone level in % while talking (traceMic)
+  bool haveReport = false; vl::Result rep; float margin = 0; uint32_t repAt = 0;     // the other side's report of our last transmission
+  int rxGot = 0, rxTotal = 0;                          // the transmission being received: packets so far, packets expected
+  uint32_t talkedMs = 0;
+  char note[40] = "";                                  // a short remark: "Channel busy", "No report: too far?"
+  uint32_t noteUntil = 0;
+};
+static VsUi vsUi;
+
+static VsHw vs;
+static SX1262 *vsR = nullptr;
+static volatile bool vsFlag = false;
+static void IRAM_ATTR vsIsr() { vsFlag = true; }
+static char vsMe[12] = "", vsPeer[12] = "";
+static int vsMode = vl::MODE_2400, vsSf = 7, vsDbm = 10;
+static float vsTxGain = 1.2f;
+
+static void vsNote(const char *t) { strncpy(vsUi.note, t, sizeof vsUi.note - 1); vsUi.note[sizeof vsUi.note - 1] = 0; vsUi.noteUntil = millis() + 3000; if (!vsUi.noteUntil) vsUi.noteUntil = 1; }
+static void vsTrace(int v) { if (vsUi.traceN < 48) vsUi.trace[vsUi.traceN++] = (int8_t)constrain(v, -128, 127); else { memmove(vsUi.trace, vsUi.trace + 1, 47); vsUi.trace[47] = (int8_t)constrain(v, -128, 127); } }
+static void vsMode_(int m) { if (vsUi.mode != m) { vsUi.mode = m; vsUi.since = millis(); } }
+
+// ---- filters (16 kHz <-> 8 kHz), streaming: windowed sinc, 31 taps, 3.6 kHz
+static float vsH[31]; static int16_t vsDecHist[31], vsUpHist[31]; static int vsDecPhase = 0;
+static void vsFirInit() {
+  const float fc = 3600.0f / 16000.0f; float sum = 0;
+  for (int k = 0; k < 31; k++) { float x = k - 15; float h = x == 0 ? 2 * fc : sinf(6.2831853f * fc * x) / (3.14159265f * x); h *= 0.54f - 0.46f * cosf(6.2831853f * k / 30); vsH[k] = h; sum += h; }
+  for (int k = 0; k < 31; k++) vsH[k] /= sum;
+}
+static int vsDecimate(const int16_t *in, int n, int16_t *out) {
+  int o = 0;
+  for (int i = 0; i < n; i++) {
+    memmove(vsDecHist, vsDecHist + 1, 30 * 2); vsDecHist[30] = in[i];
+    if (vsDecPhase++ & 1) { float a = 0; for (int k = 0; k < 31; k++) a += vsH[k] * vsDecHist[30 - k]; out[o++] = (int16_t)constrain((int)(a * vsTxGain), -32768, 32767); }
+  }
+  return o;
+}
+static void vsUpsample(const int16_t *in, int n, int16_t *out) {
+  for (int i = 0; i < n; i++) for (int ph = 0; ph < 2; ph++) {
+    memmove(vsUpHist, vsUpHist + 1, 30 * 2); vsUpHist[30] = ph ? 0 : in[i];
+    float a = 0; for (int k = 0; k < 31; k++) a += vsH[k] * vsUpHist[30 - k];
+    out[2 * i + ph] = (int16_t)constrain((int)(2 * a), -32768, 32767);
+  }
+}
+
+// ---- receiving
+struct VsSlot { volatile bool got; uint8_t d[64]; };
+static VsSlot *vsSlots = nullptr; static float *vsRssi = nullptr, *vsSnr = nullptr;
+static bool vsReceiving = false;
+static volatile bool vsEnd = false, vsPlayDone = false;                 // (volatile: with VS_SPLIT_AUDIO the radio side writes them and the playback task reads them)
+static volatile int vsMax = -1, vsTotal = -1;
+static int vsPlayIdx = 0, vsRxMode = vl::MODE_2400;
+static volatile uint32_t vsLastPkt = 0; static uint32_t vsFirstPkt = 0;
+static CODEC2 *vsDec = nullptr;
+static int16_t vsRing[8192]; static int vsRingN = 0, vsRingPos = 0;
+
+static void vsRxReset() {
+  memset(vsSlots, 0, sizeof(VsSlot) * vl::MAX_PACKETS); vsMax = -1; vsTotal = -1; vsPlayIdx = 0; vsEnd = false; vsPlayDone = false; vsRingN = vsRingPos = 0;
+  memset(vsUpHist, 0, sizeof vsUpHist); vsUi.rxGot = vsUi.rxTotal = 0; vsUi.traceN = 0; vsUi.traceMic = false;
+}
+static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
+  vl::Kind k; int mode; uint16_t seq; if (!vl::getHeader(p, len, k, mode, seq)) return;
+  const uint32_t now = millis();
+  if (k == vl::K_HELLO) { char who[12]; if (vl::unpackHello(p, len, who) && !strcasecmp(who, vsPeer)) vs.heard(); return; }
+  if (k == vl::K_BYE) { char who[12]; if (vl::unpackBye(p, len, who) && !strcasecmp(who, vsPeer)) { vs.heard(); vs.bye(who); } return; }
+  if (k == vl::K_CFG && len >= 6 && !vsReceiving) {
+    char who[12]; int cl = min(len - 6, 11); memcpy(who, p + 6, cl); who[cl] = 0;
+    if (strcasecmp(who, vsPeer) != 0) return;                         // somebody else's call on the same channel
+    vsRxReset(); vsReceiving = true; vsRxMode = p[5]; vsFirstPkt = vsLastPkt = now; vs.heard(); vsMode_(2); vsUi.rssi = rssi; vsUi.snr = snr;
+  } else if (k == vl::K_VOICE && vsReceiving && seq < vl::MAX_PACKETS && len >= 3 + vl::payloadBytes(mode)) {
+    memcpy(vsSlots[seq].d, p + 3, vl::payloadBytes(mode)); __sync_synchronize(); vsSlots[seq].got = true; vsRssi[seq] = rssi; vsSnr[seq] = snr; if ((int)seq > vsMax) vsMax = seq; vsLastPkt = now;
+    vsUi.rssi = rssi; vsUi.snr = snr; vsTrace((int)lroundf(rssi)); vsUi.rxGot++; vsUi.rxTotal = vsMax + 1; vs.heard();
+  } else if (k == vl::K_END && len >= 5 && vsReceiving) {
+    vsTotal = p[3] | (p[4] << 8); vsEnd = true; vsLastPkt = now; vsUi.rxTotal = vsTotal; vs.heard();
+  }
+}
+static void vsPoll() {
+  if (!vsFlag) return; vsFlag = false;
+  uint8_t b[256]; int len = vsR->getPacketLength(); if (len > 255) len = 255;
+  int st = vsR->readData(b, len); float rssi = vsR->getRSSI(), snr = vsR->getSNR();
+  if (st == RADIOLIB_ERR_NONE) vsHandle(b, len, rssi, snr);
+  vsR->startReceive();
+}
+static int16_t vsPcm[vl::FRAMES * 160]; static int vsDecFrames = 0;      // the packet being decoded, one frame (7 ms) at a time so the radio is never left waiting long
+static bool vsFeed() {                                                // decodes packet vsPlayIdx (or silence for a lost one) into the ring, 16 kHz
+  if (vsRingN - vsRingPos >= 4096) return true;                       // decode ahead: a packet takes eight steps, and the speaker takes 256 samples a step
+  if (vsRingPos > 0 && vsRingN + 2560 > (int)(sizeof vsRing / 2)) { memmove(vsRing, vsRing + vsRingPos, (vsRingN - vsRingPos) * 2); vsRingN -= vsRingPos; vsRingPos = 0; }
+  if (vsEnd && vsPlayIdx >= vsTotal) { vsPlayDone = true; return false; }
+  if (vsPlayIdx <= vsMax) {
+    if (vsSlots[vsPlayIdx].got) {
+      __sync_synchronize();
+      const int bpf = vl::frameBytes(vsRxMode);
+      codec2_decode(vsDec, vsPcm + vsDecFrames * 160, vsSlots[vsPlayIdx].d + vsDecFrames * bpf);
+      if (++vsDecFrames < vl::FRAMES) return true;                    // the rest next time
+      vsDecFrames = 0; vsUpsample(vsPcm, vl::FRAMES * 160, vsRing + vsRingN);
+    } else memset(vsRing + vsRingN, 0, 2560 * 2);
+    vsRingN += 2560; vsPlayIdx++; return true;
+  }
+  if (millis() - vsLastPkt > 1500) { vsPlayDone = true; return false; }
+  return false;
+}
+static bool vsPlayNext(SpkSend &send) {
+  vs.service(); vsPoll();
+  if (!vs.sessionOn() || vs.endRequested()) return false;
+  vsFeed();
+  const int avail = vsRingN - vsRingPos;
+  if (avail >= 256) { send(vsRing + vsRingPos, 256); vsRingPos += 256; return true; }
+  if (vsPlayDone) { if (avail > 0) { send(vsRing + vsRingPos, avail); vsRingPos = vsRingN; return true; } return false; }
+  send(nullptr, 256); return true;
+}
+#ifdef VS_SPLIT_AUDIO
+// Playback on the other core: decoding and the speaker run in their own task (core 0) while this core keeps the radio, the keys and the screen.
+// A slow redraw or a key poll can then never make the radio miss a packet, and a decode can never hold up the radio.
+static volatile bool vsPlayStop = false, vsPlayFinished = true; static TaskHandle_t vsTask = nullptr; static SemaphoreHandle_t vsGo = nullptr;
+static bool vsTaskNext(SpkSend &send) {
+  if (vsPlayStop) return false;
+  vsFeed();
+  const int avail = vsRingN - vsRingPos;
+  if (avail >= 256) { send(vsRing + vsRingPos, 256); vsRingPos += 256; return true; }
+  if (vsPlayDone) { if (avail > 0) { send(vsRing + vsRingPos, avail); vsRingPos = vsRingN; return true; } return false; }
+  send(nullptr, 256); return true;
+}
+static void vsPlayTaskFn(void *) {
+  for (;;) {
+    xSemaphoreTake(vsGo, portMAX_DELAY);
+    for (int i = 0; i < 60 && vsRingN - vsRingPos < 3072 && !vsPlayDone && !vsPlayStop; i++) if (!vsFeed()) vTaskDelay(2);       // prime the buffer
+    vs.speak(vsTaskNext);
+    vsPlayFinished = true;
+  }
+}
+#endif
+static void vsSendReport(int got, int n, float rs, float rmin, float ss) {
+  bool heard[vl::MAX_PACKETS]; for (int i = 0; i < n && i < vl::MAX_PACKETS; i++) heard[i] = vsSlots[i].got;
+  uint8_t r[64]; const int m = vl::packResult(r, vsRxMode, got, n, got ? rs / got : 0, rmin, got ? ss / got : 0, heard, vsMe);
+  delay(80); vsR->setOutputPower(10); vs.sendBlocking(r, m); vsR->setOutputPower(vsDbm); vsFlag = false;
+}
+static void vsReceiveSession() {
+  vsDec = codec2_create(vsRxMode == vl::MODE_3200 ? CODEC2_MODE_3200 : CODEC2_MODE_2400);
+  vsPlayDone = false; vsRingN = vsRingPos = 0; vsDecFrames = 0; const uint32_t p0 = millis();
+#ifdef VS_SPLIT_AUDIO
+  if (vsDec) {
+    vsPlayStop = false; vsPlayFinished = false; xSemaphoreGive(vsGo);
+    while (!vsPlayFinished) { vs.service(); vsPoll(); if (!vs.sessionOn() || vs.endRequested()) vsPlayStop = true; delay(1); }     // this core: radio, keys, screen
+  }
+#else
+  if (vsDec) { for (int i = 0; i < 40 && vsRingN - vsRingPos < 3072 && !vsPlayDone; i++) { vsPoll(); vsFeed(); }          // prime the buffer so the first sounds do not stutter
+               vs.speak(vsPlayNext); }
+#endif
+  if (vsDec) { codec2_destroy(vsDec); vsDec = nullptr; }
+  const int n = vsTotal > 0 ? vsTotal : vsMax + 1;
+  int got = 0; float rs = 0, ss = 0, rmin = 0;
+  for (int i = 0; i < n && i < vl::MAX_PACKETS; i++) if (vsSlots[i].got) { if (!got || vsRssi[i] < rmin) rmin = vsRssi[i]; got++; rs += vsRssi[i]; ss += vsSnr[i]; }
+  vsReceiving = false; vsMode_(0);
+  const bool report = n > 0 && vs.sessionOn() && !vs.endRequested();
+  Serial.printf("voice: heard a transmission: got %d of %d packets, RSSI avg %.0f worst %.0f; played for %lu ms; %s\n", got, n, got ? rs / got : 0, rmin, (unsigned long)(millis() - p0), report ? "sending the report" : "no report");
+  if (report) vsSendReport(got, n, rs, rmin, ss);
+  vsR->startReceive();
+}
+
+// ---- sending
+static bool vsWaitTx(uint32_t ms) {
+  const uint32_t until = millis() + ms;
+  while (!vsFlag) { if ((int32_t)(millis() - until) >= 0) return false; delay(1); }
+  vsFlag = false; vsR->finishTransmit(); return true;
+}
+static void vsShowReport(const uint8_t *rb, int rl) {
+  vl::Result r; if (!vl::unpackResult(rb, rl, r)) return;
+  vsUi.rep = r; vsUi.haveReport = true; vsUi.repAt = millis();
+  vsUi.margin = r.snr < 10.0f ? r.snr - vl::snrLimit(vsSf) : (r.rssiMin - vl::sensitivity(vsSf));       // the SNR reading stops at about +12 dB: then the worst RSSI
+  Serial.printf("voice: report from %s: heard %d of %d, RSSI avg %d worst %d, SNR %.1f, margin %+.1f dB\n", r.call, r.got, r.total, r.rssiAvg, r.rssiMin, r.snr, vsUi.margin);
+}
+static void vsTransmit() {
+  vsR->standby();
+  if (vsR->scanChannel() == RADIOLIB_LORA_DETECTED) { vsNote("Channel busy"); vsR->startReceive(); return; }
+  vsFlag = false;
+  const int mode = vsMode, bpf = vl::frameBytes(mode), MAXPK = 187;           // 187 packets of 160 ms: 30 s at most
+  uint8_t cfg[20]; int n = vl::putHeader(cfg, vl::K_CFG, mode, 0); cfg[n++] = (uint8_t)vsSf; cfg[n++] = 0; cfg[n++] = (uint8_t)mode;
+  const int cl = min<int>(strlen(vsMe), 9); memcpy(cfg + n, vsMe, cl); n += cl;
+  if (!vs.sendBlocking(cfg, n)) { vsNote("Not sent"); vsR->startReceive(); return; }
+  if (!vs.micStart()) { vsNote("Microphone failed"); vsR->startReceive(); return; }
+  vsFlag = false;
+  CODEC2 *c = codec2_create(mode == vl::MODE_3200 ? CODEC2_MODE_3200 : CODEC2_MODE_2400);
+  vsMode_(1); vsUi.traceN = 0; vsUi.traceMic = true; vsUi.haveReport = false;
+  memset(vsDecHist, 0, sizeof vsDecHist); vsDecPhase = 0;
+  static int16_t acc[1024]; int accN = 0; static uint8_t pk[80]; int frames = 0, seq = 0; bool busy = false;
+  int16_t blk[256], dec8[256]; const uint32_t t0 = millis(); long peak = 0, blockPeak = 0; int blocks = 0;
+  auto flush = [&]() {
+    if (busy && !vsWaitTx(400)) busy = false;
+    vl::putHeader(pk, vl::K_VOICE, mode, (uint16_t)seq);
+    if (vs.sendStart(pk, 3 + vl::FRAMES * bpf)) busy = true;
+    seq++; frames = 0;
+  };
+  while (vs.pttHeld() && vs.sessionOn() && !vs.endRequested() && seq < MAXPK) {
+    if (!vs.micBlock(blk)) break;
+    const int d = vsDecimate(blk, 256, dec8);
+    long bp = 0; for (int i = 0; i < d; i++) bp = max<long>(bp, labs(dec8[i])); peak = max(peak, bp); blockPeak = max(blockPeak, bp);
+    vsUi.micPct = bp > 0 ? constrain((int)((20.0f * log10f(bp / 32768.0f) + 60.0f) * 100.0f / 60.0f), 0, 100) : 0;
+    if (++blocks % 10 == 0) { vsTrace(blockPeak > 0 ? constrain((int)((20.0f * log10f(blockPeak / 32768.0f) + 60.0f) * 100.0f / 60.0f), 0, 100) : 0); blockPeak = 0; }
+    memcpy(acc + accN, dec8, d * 2); accN += d;
+    while (accN >= 160) {
+      codec2_encode(c, pk + 3 + frames * bpf, acc); accN -= 160; memmove(acc, acc + 160, accN * 2); frames++;
+      if (frames == vl::FRAMES) flush();
+    }
+    if (busy && vsFlag) { vsFlag = false; vsR->finishTransmit(); busy = false; }
+    vsUi.talkedMs = millis() - t0; vs.service();
+  }
+  if (frames > 0) { int16_t z[160] = {0}; while (frames < vl::FRAMES) { codec2_encode(c, pk + 3 + frames * bpf, z); frames++; } flush(); }
+  if (busy) vsWaitTx(400);
+  codec2_destroy(c); vs.micStop();
+  uint8_t end[20]; int m = vl::putHeader(end, vl::K_END, mode, 0); end[m++] = (uint8_t)seq; end[m++] = (uint8_t)(seq >> 8); memcpy(end + m, vsMe, cl); m += cl;
+  vs.sendBlocking(end, m);
+  Serial.printf("voice: sent %d packets (%.1f s) in %lu ms; microphone peak %ld\n", seq, seq * 0.16f, (unsigned long)(millis() - t0), peak);
+  vsMode_(0); vsFlag = false; vsR->startReceive();
+  if (!vs.sessionOn() || vs.endRequested()) return;
+  bool got = false; const uint32_t until = millis() + 3500;                   // the other side's report
+  while (!got && (int32_t)(millis() - until) < 0 && vs.sessionOn() && !vs.endRequested()) {
+    vs.service();
+    if (!vsFlag) { delay(2); continue; }
+    vsFlag = false; uint8_t rb[96]; int rl = vsR->getPacketLength(); if (rl > 95) rl = 95;
+    if (vsR->readData(rb, rl) == RADIOLIB_ERR_NONE) { vl::Kind kk; int md; uint16_t sq; if (vl::getHeader(rb, rl, kk, md, sq) && kk == vl::K_RESULT && rl >= 9) { vs.heard(); vsShowReport(rb, rl); got = true; }
+                                                       else if (kk == vl::K_BYE) { char who[12]; if (vl::unpackBye(rb, rl, who) && !strcasecmp(who, vsPeer)) { vs.heard(); vs.bye(who); } } }
+    vsR->startReceive();
+  }
+  if (!got) vsNote("No report: too far?");
+}
+
+// The session: until the call is over. `peer` and our call sign come from the call, mode/sf/dbm from its settings.
+static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *peer, int mode, int sf, int dbm, float gain) {
+  vs = hw; vsR = radio; strncpy(vsMe, me, 11); vsMe[11] = 0; strncpy(vsPeer, peer, 11); vsPeer[11] = 0; vsMode = mode; vsSf = sf; vsDbm = dbm; vsTxGain = gain;
+  if (!vsSlots) { vsSlots = (VsSlot *)ps_calloc(vl::MAX_PACKETS, sizeof(VsSlot)); vsRssi = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsSnr = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsFirInit(); }
+#ifdef VS_SPLIT_AUDIO
+  if (!spkI2cLock) spkI2cLock = xSemaphoreCreateMutex();
+  if (!vsTask) { vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0); }
+#endif
+  vsUi = VsUi(); vsReceiving = false; vsFlag = false;
+  vsR->setPacketReceivedAction(vsIsr); vsR->setPacketSentAction(vsIsr); vsR->startReceive();
+  uint32_t helloAt = 0, helloGap = 0;
+  while (vs.sessionOn() && !vs.endRequested()) {
+    vs.service(); vsPoll();
+    if (!vs.peerHeard() && !vsReceiving && millis() - helloAt >= helloGap) {                // say hello until the other station has been heard
+      helloAt = millis(); helloGap = 1500 + (esp_random() % 1000);
+      if (vsR->scanChannel() != RADIOLIB_LORA_DETECTED) { uint8_t h[16]; vs.sendBlocking(h, vl::packHello(h, vsMe)); vsFlag = false; }
+      vsR->startReceive();
+    }
+    if (vsReceiving) {
+      int ready = 0; for (int i = 0; i <= vsMax && i < 3; i++) if (vsSlots[i].got) ready++;
+      if (ready >= 3 || vsEnd || (millis() - vsFirstPkt > 800 && ready >= 1)) vsReceiveSession();
+      else if (millis() - vsLastPkt > 3000) { vsReceiving = false; vsMode_(0); vsR->startReceive(); }
+    } else if (vs.pttHeld()) vsTransmit();
+    delay(1);
+  }
+  vsR->standby();
+#ifdef VS_SPLIT_AUDIO
+  if (vsTask) { vsPlayStop = true; while (!vsPlayFinished) delay(2); vTaskDelete(vsTask); vsTask = nullptr; vSemaphoreDelete(vsGo); vsGo = nullptr; }     // the task is idle here: free its stack
+#endif
+}
