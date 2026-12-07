@@ -12,16 +12,16 @@
     }
   },
   "tdeck": {
-    "tag": "v0.1.0-alpha.10",
-    "date": "2026-12-06",
+    "tag": "v0.1.0-alpha.11",
+    "date": "2026-12-07",
     "files": {
       "full": {
-        "name": "lora-aprs-pager-v0.1.0-alpha.10-tdeck-plus-sx1262.bin",
-        "sha256": "1f2c098717a10d5ea865a802a23ed222fa7383290eebd807837e5c891485632b"
+        "name": "lora-aprs-pager-v0.1.0-alpha.11-tdeck-plus-sx1262.bin",
+        "sha256": "98997eafd4e5a08932f9a112d56f304c4b5cb64852575762e2f749c09232e866"
       },
       "app": {
-        "name": "lora-aprs-pager-v0.1.0-alpha.10-tdeck-plus-sx1262-app-only.bin",
-        "sha256": "0c5a708b81ac686054a914a2943a8005a99159857ec8b60c5aa9dec0c027336f"
+        "name": "lora-aprs-pager-v0.1.0-alpha.11-tdeck-plus-sx1262-app-only.bin",
+        "sha256": "83c170b39305bf0869d72091432bb2a4d2bd4915c89b4f7fb584334bb4baa8ed"
       }
     }
   }
