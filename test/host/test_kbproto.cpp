@@ -17,5 +17,20 @@ int main() {
   assert(kbBeginParse(f, len, size, got) && size == 345678 && !strcmp(got, md5));
   f[2] = 'X'; assert(!kbBeginParse(f, len, size, got)); f[2] = 'B';
   f[9] = 'G'; assert(!kbBeginParse(f, len, size, got));
+  // ---- the permission to sleep is a lease
+  static_assert(KB_SLEEP_RESEND_MS * 2 <= KB_SLEEP_LEASE_MS, "the lease must outlast at least one missed renewal");
+  static_assert(KB_SLEEP_LEASE_MS > 20000, "the 20 s a freshly started chip stays awake is not what decides");
+  uint32_t at = 0; uint8_t sf[4];
+  assert(kbSleepFrame(true, sf) == 2 && sf[0] == KB_CMD_SLEEP && sf[1] == 1 && kbSleepFrame(false, sf) == 2 && sf[1] == 0);
+  assert(!kbSleepAllowed(0, 123456));                                              // never told: scans all the time, like LilyGO's firmware
+  uint8_t grant[2] = {KB_CMD_SLEEP, 1}, cancel[2] = {KB_CMD_SLEEP, 0};
+  assert(kbSleepParse(grant, 2, 5000, at) && at == 5000);
+  assert(kbSleepAllowed(at, 5000) && kbSleepAllowed(at, 5000 + KB_SLEEP_LEASE_MS - 1) && !kbSleepAllowed(at, 5000 + KB_SLEEP_LEASE_MS));   // runs out by itself
+  assert(kbSleepParse(grant, 2, 0, at) && at != 0 && kbSleepAllowed(at, 1));       // a grant at millis() == 0 must not look like "none" (it is kept as 1)
+  assert(kbSleepParse(grant, 2, 0xFFFFFFF0u, at) && kbSleepAllowed(at, 0x10) && !kbSleepAllowed(at, 0xFFFFFFF0u + KB_SLEEP_LEASE_MS));    // across the wrap
+  assert(kbSleepParse(cancel, 2, 9000, at) && at == 0 && !kbSleepAllowed(at, 9001));                                                      // cancel
+  assert(!kbSleepParse(grant, 1, 9000, at));                                       // too short
+  uint8_t other[2] = {KB_CMD_RAW, 1}; assert(!kbSleepParse(other, 2, 9000, at));   // another command
+  assert(KB_VERSION == 2);
   puts("kbproto ok");
 }

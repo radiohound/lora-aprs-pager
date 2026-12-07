@@ -2,7 +2,9 @@
 //
 // Based on LilyGO's Keyboard_ESP32C3 example (MIT licence, Copyright (c) 2023 Shenzhen Xin Yuan Electronic Technology Co., Ltd): the same key
 // table, shifting, Alt+B backlight, Alt+C, commands and one-byte reads. What is different:
-//   * LilyGO's scans the keys without end. This one light-sleeps while no key is down, and a key wakes it. It stays awake until the typed
+//   * LilyGO's scans the keys without end. This one can light-sleep while no key is down, and a key wakes it, BUT ONLY WHEN THE MAIN PROCESSOR
+//     HAS ALLOWED IT: the command KB_CMD_SLEEP (kbproto.h) is a lease of KB_SLEEP_LEASE_MS that the main program renews. Without it, or once it has
+//     run out, this firmware scans the keys all the time and always answers on I2C, as LilyGO's does. Allowed, it stays awake until the typed
 //     character has been read (or 3 s), while a key is held, while the keyboard backlight is on, in raw mode, and for 20 s after power-on
 //     (so a program that looks for the keyboard at start-up finds it). While asleep it does not answer on I2C; it wakes briefly once a
 //     second by itself.
@@ -31,6 +33,7 @@ static bool down[NC][NR], was[NC][NR];
 static volatile char typed = 0; static volatile bool typedWaiting = false; static uint32_t typedAt = 0;
 static bool rawMode = false, backlight = false; static uint8_t brightness = 0, altBLevel = 127;
 static volatile uint32_t commandAt = 0;                      // millis() of the last command heard
+static volatile uint32_t sleepOkAt = 0;                      // millis() when the main processor last allowed sleep (0 = never, or cancelled): see kbSleepAllowed
 static uint32_t sleeps = 0; static volatile bool infoAsked = false;
 
 // ---- update over I2C
@@ -48,6 +51,7 @@ static void onReceive(int len) {
     case KB_CMD_RAW: rawMode = true; break;
     case KB_CMD_KEYS: rawMode = false; break;
     case KB_CMD_INFO: infoAsked = true; break;
+    case KB_CMD_SLEEP: { uint32_t g; if (kbSleepParse(f, n, millis(), g)) sleepOkAt = g; break; }
     case KB_CMD_UP_BEGIN: case KB_CMD_UP_DATA: case KB_CMD_UP_END: case KB_CMD_UP_ABORT:
       if (!inboxLen && n <= sizeof inbox && (updating || f[0] == KB_CMD_UP_BEGIN)) { if (f[0] == KB_CMD_UP_BEGIN) updating = true; memcpy(inbox, f, n); upState = KB_UP_BUSY; inboxLen = n; }
       break;
@@ -55,7 +59,7 @@ static void onReceive(int len) {
 }
 static void onRequest() {
   if (updating) { uint8_t s[KB_STATUS_LEN] = {'U', upState, (uint8_t)upNext, (uint8_t)(upNext >> 8)}; Wire.write(s, sizeof s); return; }
-  if (infoAsked) { infoAsked = false; uint8_t s[KB_INFO_LEN] = {'L', 'P', KB_VERSION, 0, (uint8_t)sleeps, (uint8_t)(sleeps >> 8), (uint8_t)(sleeps >> 16), (uint8_t)(sleeps >> 24)}; Wire.write(s, sizeof s); return; }
+  if (infoAsked) { infoAsked = false; uint8_t s[KB_INFO_LEN] = {'L', 'P', KB_VERSION, (uint8_t)(kbSleepAllowed(sleepOkAt, millis()) ? 1 : 0), (uint8_t)sleeps, (uint8_t)(sleeps >> 8), (uint8_t)(sleeps >> 16), (uint8_t)(sleeps >> 24)}; Wire.write(s, sizeof s); return; }
   if (rawMode) { for (int c = 0; c < NC; c++) { uint8_t v = 0; for (int r = 0; r < NR; r++) v |= was[c][r] << r; Wire.write(v); } return; }
   if (typedWaiting) { Wire.write((uint8_t)typed); typedWaiting = false; } else Wire.write((uint8_t)0);
 }
@@ -156,7 +160,7 @@ void setup() {
 void loop() {
   if (updating) { updateStep(); delay(1); return; }
   const uint32_t now = millis();
-  const bool wanted = now < 20000 || anyDown() || backlight || rawMode || (typedWaiting && now - typedAt < 3000) || now - commandAt < 300 || inboxLen;
+  const bool wanted = !kbSleepAllowed(sleepOkAt, now) || now < 20000 || anyDown() || backlight || rawMode || (typedWaiting && now - typedAt < 3000) || now - commandAt < 300 || inboxLen;
   if (wanted) { keys(); if (updating) upAt = millis(); }
   else { typedWaiting = false; nap(); }
 }

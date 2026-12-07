@@ -9,12 +9,26 @@ static const uint8_t KB_I2C_ADDR = 0x55;
 // LilyGO's commands, kept: backlight, its Alt+B level, raw mode, key mode
 static const uint8_t KB_CMD_BRIGHT = 0x01, KB_CMD_ALT_B_BRIGHT = 0x02, KB_CMD_RAW = 0x03, KB_CMD_KEYS = 0x04;
 // Ours
-static const uint8_t KB_CMD_INFO = 0x24;      // the next read gives KB_INFO_LEN bytes: 'L','P', version, 0, sleeps (4, low first)
+static const uint8_t KB_CMD_INFO = 0x24;      // the next read gives KB_INFO_LEN bytes: 'L','P', version, 1 if sleep is allowed now (a valid lease) else 0, sleeps (4, low first)
 static const uint8_t KB_CMD_UP_BEGIN = 0x20;  // 'K','B','U','P', image size (4, low first), its MD5 as 32 hex characters
 static const uint8_t KB_CMD_UP_DATA = 0x21;   // block number (2, low first), length (1..KB_BLOCK), the bytes, their check byte
 static const uint8_t KB_CMD_UP_END = 0x22;    // check the whole image and, if it is right, start it
 static const uint8_t KB_CMD_UP_ABORT = 0x23;
-static const uint8_t KB_VERSION = 1;
+// Permission to sleep. The keyboard chip scans the keys all the time, as LilyGO's firmware does, unless the main processor has told it that it may sleep:
+// the command is KB_CMD_SLEEP, then 1 (you may sleep) or 0 (stop sleeping now). Permission is a lease: it lasts KB_SLEEP_LEASE_MS from the last "1", so the
+// main processor says it again every KB_SLEEP_RESEND_MS. If it stops (a crash, another main program, an update) the lease runs out and the keys are scanned
+// again, so a keyboard can never be left asleep with nobody who knows how to wake it.
+static const uint8_t KB_CMD_SLEEP = 0x05;
+static const uint32_t KB_SLEEP_LEASE_MS = 60000, KB_SLEEP_RESEND_MS = 20000;
+static const uint8_t KB_VERSION = 2;                      // 1: slept whenever idle, no command; 2: sleeps only on a lease (KB_CMD_SLEEP)
+inline size_t kbSleepFrame(bool allow, uint8_t *out) { out[0] = KB_CMD_SLEEP; out[1] = allow ? 1 : 0; return 2; }
+// The chip's side: `grantedAt` is millis() when the last "1" arrived (0 = none, or cancelled); true while the lease lasts. Safe when millis() wraps.
+inline bool kbSleepAllowed(uint32_t grantedAt, uint32_t now) { return grantedAt != 0 && (uint32_t)(now - grantedAt) < KB_SLEEP_LEASE_MS; }
+// What to store when a frame arrives: the time of a grant (never 0, which means none), or 0 for a cancel. Returns false if it is not a sleep frame.
+inline bool kbSleepParse(const uint8_t *f, size_t len, uint32_t now, uint32_t &grantedAt) {
+  if (len < 2 || f[0] != KB_CMD_SLEEP) return false;
+  grantedAt = f[1] ? (now ? now : 1) : 0; return true;
+}
 static const int KB_BLOCK = 64, KB_INFO_LEN = 8, KB_STATUS_LEN = 4;
 static const int KB_BEGIN_LEN = 1 + 4 + 4 + 32, KB_DATA_HEAD = 4, KB_DATA_MOST = KB_DATA_HEAD + KB_BLOCK + 1;
 // During an update a read gives: 'U', state, next block wanted (2, low first)

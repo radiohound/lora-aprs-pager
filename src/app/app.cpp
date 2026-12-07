@@ -3433,6 +3433,9 @@ static void touchTick() {                                     // every pass of t
 void loop() {
   esp_task_wdt_reset(); pstage(5);
   rstHistAlive();
+#ifdef BOARD_TDECK
+  kbLeaseTick();                                                  // our keyboard firmware may sleep only while this keeps being said (kbproto.h)
+#endif
 #ifdef TDECK_MEASURE
   tdMeasureTick();
 #endif
