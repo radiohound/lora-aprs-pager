@@ -55,6 +55,16 @@ struct PagerSettings {
   bool headingUp = true;            // turn the map so the way I am moving is at the top (only while it follows me); H key, menu, phone page
   int terrain = 0;                  // shaded terrain under the vector map: 0 full, 1 lightened, 2 off, which draws faster (menu, phone page)
   bool trailEdge = false;           // a light edge round trails on the close-up map (menu, phone page)
+  // LoRa Voice (experimental), src/voicecall.h: one-to-one push-to-talk calls on a side channel. Off until switched on in the menu.
+  bool voiceOn = false;             // voice calls on this device
+  int voiceKHz = 433200;            // the voice channel in kHz (420000 to 450000)
+  int voiceSf = 7;                  // its spreading factor, 5 to 12 (125 kHz wide)
+  int voiceDbm = 10;                // transmit power for voice, 2 to 22 dBm
+  int voiceRate = 2400;             // speech rate in bit/s: 2400 or 3200 (Codec2)
+  int voiceGain = 18;               // microphone gain in dB: 12 to 30
+  bool voiceRing = true;            // ring (sound and vibration) on an incoming call
+  bool voiceAuto = false;           // answer a call by itself, but only for the call signs in voiceAllow (a base station)
+  char voiceAllow[63] = "";          // call signs allowed to be answered by itself, separated by commas; empty = only my own call sign (any SSID)
   int gpsBackstopMin = 60;         // with the motion sensor: how often the GPS wakes anyway while nothing moves (keeps its satellite data fresh), minutes
 };
 
@@ -122,6 +132,13 @@ inline bool settingsValidStatus(const std::string &c) {
   if (c.size() > 62) return false;                                    // the most a status report without a time stamp may hold
   for (unsigned char ch : c) if (ch < 32 || ch > 126 || ch == '|' || ch == '~') return false;
   return true;
+}
+// "K6ATV,W1AW-7": call signs (with or without SSID) separated by commas, up to 62 characters; empty is fine.
+inline bool settingsValidAllow(const std::string &l) {
+  if (l.size() > 62) return false;
+  size_t i = 0;
+  while (i < l.size()) { size_t e = l.find(',', i); if (e == std::string::npos) e = l.size(); std::string c = l.substr(i, e - i); if (!settingsValidCall(c)) return false; i = e + 1; if (e == l.size()) break; }
+  return l.empty() || l.back() != ',';
 }
 inline bool settingsValidSymbol(char table, char code) {
   bool t = table == '/' || table == '\\' || (table >= '0' && table <= '9') || (table >= 'A' && table <= 'Z');
@@ -229,6 +246,17 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
   n.predictPos = b;
   if (!num("tedge", 0, 1, b, "Trail outline: 0 or 1")) return false;
   n.trailEdge = b;
+  // LoRa Voice: not on the phone page yet, so each key is optional
+  { int vb = 0;
+    if (get("voice", v)) { if (!toInt(v, 0, 1, vb)) { err = "LoRa Voice: 0 or 1"; return false; } n.voiceOn = vb; }
+    if (get("vkhz", v) && !toInt(v, 420000, 450000, n.voiceKHz)) { err = "Voice channel: 420000 to 450000 kHz"; return false; }
+    if (get("vsf", v) && !toInt(v, LORA_SF_MIN, LORA_SF_MAX, n.voiceSf)) { err = "Voice spreading factor: 5 to 12"; return false; }
+    if (get("vdbm", v) && !toInt(v, 2, 22, n.voiceDbm)) { err = "Voice power: 2 to 22 dBm"; return false; }
+    if (get("vrate", v)) { if (!toInt(v, 2400, 3200, n.voiceRate) || (n.voiceRate != 2400 && n.voiceRate != 3200)) { err = "Voice speech rate: 2400 or 3200"; return false; } }
+    if (get("vgain", v) && !toInt(v, 12, 30, n.voiceGain)) { err = "Voice microphone gain: 12 to 30 dB"; return false; }
+    if (get("vring", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice ring: 0 or 1"; return false; } n.voiceRing = vb; }
+    if (get("vauto", v)) { if (!toInt(v, 0, 1, vb)) { err = "Answer by itself: 0 or 1"; return false; } n.voiceAuto = vb; }
+    if (get("vallow", v)) { std::string a = upper(trim(v)); if (!settingsValidAllow(a)) { err = "Allowed call signs: up to 62 characters, call signs separated by commas"; return false; } strcpy(n.voiceAllow, a.c_str()); } }
   out = n; return true;
 }
 
@@ -238,13 +266,13 @@ inline std::string settingsJsonEscape(const char *s) {
   return o;
 }
 inline std::string settingsToJson(const PagerSettings &s) {
-  char b[1200];
-  std::string cm = settingsJsonEscape(s.comment), pa = settingsJsonEscape(s.path), st = settingsJsonEscape(s.status);
+  char b[1600];
+  std::string cm = settingsJsonEscape(s.comment), pa = settingsJsonEscape(s.path), st = settingsJsonEscape(s.status), va = settingsJsonEscape(s.voiceAllow);
   char t[3] = {s.table, 0, 0}; std::string tb = settingsJsonEscape(t); char y[2] = {s.sym, 0}; std::string sy = settingsJsonEscape(y);
   snprintf(b, sizeof b, "{\"call\":\"%s\",\"path\":\"%s\",\"table\":\"%s\",\"sym\":\"%s\",\"comment\":\"%s\",\"txdbm\":%d,\"moving\":%d,"
-           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"startsnd\":%d,\"msgsnd\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d,\"comev\":%d,\"status\":\"%s\",\"stmin\":%d,\"smart\":%d,\"bfmt\":%d,\"balt\":%d,\"sf\":%d,\"bw\":%g,\"freq\":%.4f,\"hgyro\":%d,\"ppos\":%d}",
+           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"startsnd\":%d,\"msgsnd\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d,\"voice\":%d,\"vkhz\":%d,\"vsf\":%d,\"vdbm\":%d,\"vrate\":%d,\"vgain\":%d,\"vring\":%d,\"vauto\":%d,\"vallow\":\"%s\",\"comev\":%d,\"status\":\"%s\",\"stmin\":%d,\"smart\":%d,\"bfmt\":%d,\"balt\":%d,\"sf\":%d,\"bw\":%g,\"freq\":%.4f,\"hgyro\":%d,\"ppos\":%d}",
            s.call, pa.c_str(), tb.c_str(), sy.c_str(), cm.c_str(), s.txDbm, s.movingSec, s.stationaryMin, s.moveMetres,
-           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.startSound ? 1 : 0, s.msgSound, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.commentEvery, st.c_str(), s.statusMin, s.smartBeacon ? 1 : 0, s.beaconFormat, s.sendAltitude ? 1 : 0, s.sf, (double)s.bwKHz, s.freqMHz, s.gyroHeading ? 1 : 0, s.predictPos ? 1 : 0);
+           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.startSound ? 1 : 0, s.msgSound, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.voiceOn ? 1 : 0, s.voiceKHz, s.voiceSf, s.voiceDbm, s.voiceRate, s.voiceGain, s.voiceRing ? 1 : 0, s.voiceAuto ? 1 : 0, va.c_str(), s.commentEvery, st.c_str(), s.statusMin, s.smartBeacon ? 1 : 0, s.beaconFormat, s.sendAltitude ? 1 : 0, s.sf, (double)s.bwKHz, s.freqMHz, s.gyroHeading ? 1 : 0, s.predictPos ? 1 : 0);
   return b;
 }
 

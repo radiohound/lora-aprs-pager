@@ -6,7 +6,7 @@
 #include <string>
 #include "settings_core.h"
 
-enum MenuGroup : int { MG_BEACON = 0, MG_CONTENT, MG_MAP, MG_SCREEN, MG_GPS, MG_COUNT };
+enum MenuGroup : int { MG_BEACON = 0, MG_CONTENT, MG_MAP, MG_SCREEN, MG_GPS, MG_VOICE, MG_COUNT };
 enum MenuOptKind : int { MO_FLAG, MO_LIST, MO_BRIGHT, MO_VOLUME, MO_MSGSOUND, MO_HEADING, MO_TOUCHCAL };     // the last five have their own handling
 struct MenuOpt { int group, kind; const char *key, *label; bool PagerSettings::*flag; int PagerSettings::*num; const int *vals; int n; const char *const *names; const char *unit; };
 
@@ -14,8 +14,9 @@ namespace menuopt_lists {
 static const int MOVING[] = {30, 45, 60, 90, 120, 180, 300}, STILL[] = {5, 10, 15, 20, 30, 60}, DIST[] = {50, 100, 150, 200, 300, 500, 1000};
 static const int POWER[] = {2, 5, 10, 14, 17, 20, 22}, FORMAT[] = {0, 1}, EVERY[] = {1, 2, 3, 5, 10, 20}, STATUS[] = {10, 15, 30, 60, 120, 360};
 static const int TERR[] = {0, 1, 2}, DIM[] = {0, 15, 30, 60, 120, 300}, OFF[] = {0, 60, 120, 300, 600, 1800}, GPSMV[] = {30, 60, 120, 300}, GPSST[] = {2, 5, 10, 15, 30, 60};
+static const int VKHZ[] = {433200, 433300, 433400, 433600}, VSF[] = {5, 6, 7, 8, 9}, VRATE[] = {2400, 3200}, VGAIN[] = {12, 18, 24, 30};
 static const int TZ[] = {-12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
-static const char *const FORMAT_N[] = {"plain", "compressed"}, *const TERR_N[] = {"full", "light", "off (faster map)"};
+static const char *const VKHZ_N[] = {"433.200 MHz", "433.300 MHz", "433.400 MHz", "433.600 MHz"}, *const FORMAT_N[] = {"plain", "compressed"}, *const TERR_N[] = {"full", "light", "off (faster map)"};
 static const char *const DIM_N[] = {"never", "15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes"}, *const OFF_N[] = {"never", "1 minute", "2 minutes", "5 minutes", "10 minutes", "30 minutes"};
 }
 #define MO_F(g, key, label, m) {g, MO_FLAG, key, label, &PagerSettings::m, nullptr, nullptr, 0, nullptr, nullptr}
@@ -58,9 +59,17 @@ static const MenuOpt MENU_OPTS[] = {
   MO_F(MG_GPS, "slow40", "40 MHz with screen off", slow40),
   MO_L(MG_GPS, "tz", "Time zone, hours from UTC", utcOffset, TZ, nullptr, ""),
   MO_F(MG_GPS, "dst", "US daylight saving", usDst),
+  MO_F(MG_VOICE, "voice", "Voice calls", voiceOn),
+  MO_L(MG_VOICE, "vkhz", "Voice channel", voiceKHz, VKHZ, menuopt_lists::VKHZ_N, nullptr),
+  MO_L(MG_VOICE, "vsf", "Spreading factor", voiceSf, VSF, nullptr, ""),
+  MO_L(MG_VOICE, "vdbm", "Voice power", voiceDbm, POWER, nullptr, "dBm"),
+  MO_L(MG_VOICE, "vrate", "Speech", voiceRate, VRATE, nullptr, "bit/s"),
+  MO_L(MG_VOICE, "vgain", "Microphone gain", voiceGain, VGAIN, nullptr, "dB"),
+  MO_F(MG_VOICE, "vring", "Ring on a call", voiceRing),
+  MO_F(MG_VOICE, "vauto", "Answer by itself", voiceAuto),
 };
 static const int MENU_OPT_COUNT = sizeof MENU_OPTS / sizeof MENU_OPTS[0];
-inline const char *menuGroupTitle(int g) { static const char *const T[MG_COUNT] = {"Beacons", "Beacon contents", "Map", "Screen and sound", "GPS, power and clock"}; return g >= 0 && g < MG_COUNT ? T[g] : ""; }
+inline const char *menuGroupTitle(int g) { static const char *const T[MG_COUNT] = {"Beacons", "Beacon contents", "Map", "Screen and sound", "GPS, power and clock", "LoRa Voice (experimental)"}; return g >= 0 && g < MG_COUNT ? T[g] : ""; }
 // "label: value" for a flag or list setting.
 inline std::string menuOptText(const PagerSettings &s, const MenuOpt &o) {
   std::string t = o.label; t += ": ";
