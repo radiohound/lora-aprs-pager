@@ -2442,6 +2442,12 @@ static void chaseTick() {
   if (fabs(ax - bx) >= 1.0 || fabs(ay - by) >= 1.0) { clat = lat; clon = lon; dirty = true; }
 }
 static void screenTick() {
+  // Backlight audit (a screen was seen lit while the app believed it was off, twice, 2026-12-07): with the screen off, every 5 s check the brightness the
+  // display driver holds. Not 0: logged as 'L' (brightness, audit number) and set to 0. Clean audits are logged as 'l' once a minute. The USB command PL says
+  // the same on demand and sets 0 again, to see whether a lit backlight with a clean audit goes dark (then the pin, not the app, was stuck).
+  { static uint32_t auditAt = 0, audits = 0;
+    if (screenState != 2) auditAt = millis();
+    else if (millis() - auditAt >= 5000) { auditAt = millis(); audits++; int b = tft.getBrightness(); if (b != 0) { plog('L', b, (int)audits); tft.setBrightness(0); } else if (audits % 12 == 1) plog('l', 0, (int)audits); } }
   if (panelRetryUntil && screenState != 2) {                  // the panel's sleep-out, repeated for 3 s after a wake (harmless when it is already out)
     if ((int32_t)(millis() - panelRetryUntil) >= 0) panelRetryUntil = 0;
     else if (millis() - panelRetryAt > 500) { panelRetryAt = millis(); tft.wakeup(); tft.setBrightness(S.brightness); dirty = true; plog('x'); }
@@ -3589,6 +3595,7 @@ void loop() {
             else if (m == 3) { tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); }
             dirty = true;
           }
+          else if (cmd[1] == 'L') { int b = tft.getBrightness(); Serial.printf("backlight: driver holds %d, screen state %d (0 on, 1 dim, 2 off)\n", b, screenState); if (screenState == 2) { tft.setBrightness(0); Serial.println("set to 0 again"); } }
           else if (cmd[1] == 'O') {                                               // PO<seconds>: screen-off time, saved (dim comes at half of it)
             int v = atoi(cmd + 2);
             if (v >= 0 && v <= 3600) { S.offSec = v; if (v && S.dimSec >= v) S.dimSec = v / 2; saveSettings(S); applySettings(); Serial.printf("screen off after %d s, dim after %d s (saved)\n", S.offSec, S.dimSec); }
