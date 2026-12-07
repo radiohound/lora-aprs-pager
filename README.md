@@ -512,7 +512,7 @@ does). It has been used with a vector map card; raster tiles have not been tried
   power](docs/tdeck-low-power.md)**.
 - **Touch screen** (from v0.1.0-alpha.9): tap menu rows, stations in the lists, station icons on the map, and the boxes; the first start runs a
   nine-cross **calibration**, which you can repeat under Menu, Settings, Screen and sound. Not yet on the message screens, for typing, or in the
-  frequency window. What a tap does, how well it hits and the limits of the screen: **[touch notes](docs/tdeck-touch.md)**.
+  frequency window. **Drag one finger to move the map and pinch two fingers to zoom** (one level at a time). What a tap does, how well it hits and the limits of the screen: **[touch notes](docs/tdeck-touch.md)**.
 - **Crowded stations** on the map are shown as small dots in their icon's colour, at their true positions, without labels; the selected station
   and the one being followed stay full icons with labels, and only the selected one is yellow. Zooming in separates the dots.
 - With the **chevron** showing (once a direction of travel is known) there is no call sign label beside it; before that, your symbol in a blue ring

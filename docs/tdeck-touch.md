@@ -17,6 +17,21 @@ The T-Deck Plus has a capacitive touch screen (a GT911 controller). It is used o
 Every tap shows a small ring and a red dot for about half a second **where the T-Deck read your finger**, so you can see how well your presses and the
 screen agree.
 
+## Moving the map with your fingers
+
+On the plain map screen (no menu, help page or message screen open):
+
+| Gesture | What it does |
+|---|---|
+| **Drag one finger** | the map follows your finger, as if you slid the paper. A drag that begins on the station list does not move the map |
+| **Pinch two fingers apart** | zoom in, one level for each time the distance between your fingers grows by about a quarter; a big spread can take up to three levels at once |
+| **Pinch two fingers together** | zoom out in the same way |
+
+The zoom goes level by level, as the **I** and **O** keys do, not smoothly: the map has fixed zoom levels. Each step gives a small click. Dragging
+pauses the map following your position for a while, as the trackball does (**C** or a long press on the trackball centres on you again). Where there is no
+close-up map, zooming stops at the last level that has one. A finger that moves more than a few millimetres is a drag, not a tap, so it does not select anything.
+These were tried by the author on one T-Deck Plus; they have not been tried with the map turned to your heading.
+
 **Not touchable yet:** the message screens, typing and editing text, and the frequency window. Use the keys and trackball there. The touch works
 whenever the screen is on, also after it has dimmed.
 
