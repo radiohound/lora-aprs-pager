@@ -1,0 +1,43 @@
+#include <stdio.h>
+#include "voicelink.h"
+static int fails = 0;
+static void expect(bool ok, const char *what) { if (!ok) { fails++; printf("FAIL: %s\n", what); } }
+int main() {
+  using namespace vl;
+  uint8_t b[300]; Kind k; int mode; uint16_t seq;
+  expect(putHeader(b, K_VOICE, MODE_2400, 513) == 3 && getHeader(b, 3, k, mode, seq) && k == K_VOICE && mode == MODE_2400 && seq == 513, "header round trip, sequence over 255");
+  expect(!getHeader(b, 2, k, mode, seq), "a header needs 3 bytes");
+  b[0] = 0x00; expect(!getHeader(b, 3, k, mode, seq), "kind 0 is not a packet of ours");
+  b[0] = 0x70; expect(!getHeader(b, 3, k, mode, seq), "kind 7 is not one either");
+  expect(payloadBytes(MODE_2400) == 48 && payloadBytes(MODE_3200) == 64 && 3 + payloadBytes(MODE_3200) <= 72, "voice payload: 8 frames of 6 or 8 bytes");
+  expect(snrLimit(7) == -7.5f && snrLimit(5) == -2.5f && snrLimit(12) == -20.0f, "SNR limits by spreading factor");
+  expect(sensitivity(7) == -118.0f && sensitivity(9) == -123.0f, "sensitivity by spreading factor");
+  expect(bwKHz(0) == 125.0f && bwKHz(1) == 250.0f && bwKHz(2) == 500.0f && bwKHz(9) == 125.0f, "bandwidth codes");
+  // a report
+  bool heard[MAX_PACKETS]; for (int i = 0; i < MAX_PACKETS; i++) heard[i] = true; heard[0] = false; heard[9] = false; heard[37] = false;
+  int n = packResult(b, MODE_2400, 35, 38, -79.4f, -81.6f, 12.25f, heard, "K6ATV-6");
+  Result r; expect(unpackResult(b, n, r), "a report unpacks");
+  expect(r.got == 35 && r.total == 38 && r.rssiAvg == -79 && r.rssiMin == -82 && r.snr == 12.5f && r.mapBytes == 5 && strcmp(r.call, "K6ATV-6") == 0, "report fields (RSSI rounded to dB, SNR to half dB)");
+  expect(r.lost(0) && r.lost(9) && r.lost(37) && !r.lost(1) && !r.lost(8) && !r.lost(36) && !r.lost(38) && !r.lost(-1), "loss map, edges included");
+  expect(n == 3 + 6 + 5 + 7, "report length: header 3, six fields, map, call sign");
+  // the longest transmission: 187 packets, 30 s, and a long call sign (cut at 9)
+  n = packResult(b, MODE_3200, 187, 187, -50, -64, 12.5f, heard, "K6ATV-12345");
+  expect(unpackResult(b, n, r) && r.total == 187 && r.mapBytes == 24 && strcmp(r.call, "K6ATV-123") == 0 && n <= 3 + 6 + 26 + 9, "a 30 s report fits, call sign cut at 9");
+  expect(r.lost(0) && r.lost(9) && !r.lost(100), "loss map of the long report");
+  // positive-looking and extreme values
+  n = packResult(b, MODE_2400, 0, 0, 0, 0, -20.0f, heard, "");
+  expect(unpackResult(b, n, r) && r.got == 0 && r.total == 0 && r.mapBytes == 0 && r.snr == -20.0f && r.call[0] == 0, "an empty report, negative SNR, no call sign");
+  // damaged ones are refused
+  n = packResult(b, MODE_2400, 35, 38, -79, -80, 12, heard, "K6ATV-6");
+  expect(!unpackResult(b, 8, r), "too short");
+  expect(!unpackResult(b, 9 + 2, r), "a loss map that does not fit in the packet is refused");
+  b[0] = (uint8_t)((K_VOICE << 4) | MODE_2400); expect(!unpackResult(b, n, r), "a voice packet is not a report");
+  b[0] = (uint8_t)((K_RESULT << 4) | MODE_2400); b[4] = 250; expect(!unpackResult(b, n, r), "a total beyond the limit is refused");
+  // the goodbye
+  { uint8_t g[20]; char who[12]; int n = packBye(g, "K6ATV-12345"); expect(n == 3 + 9 && unpackBye(g, n, who) && strcmp(who, "K6ATV-123") == 0, "bye carries the call sign, cut at 9");
+    n = packBye(g, "K6ATV-4"); expect(unpackBye(g, n, who) && strcmp(who, "K6ATV-4") == 0, "bye round trip");
+    putHeader(g, K_VOICE, MODE_2400, 1); expect(!unpackBye(g, 8, who), "a voice packet is not a bye"); expect(getHeader(g, 3, k, mode, seq) && k == K_VOICE, "header unchanged"); }
+  { uint8_t g[20]; char who[12]; int n = packHello(g, "K6ATV-4"); expect(n == 3 + 7 && unpackHello(g, n, who) && strcmp(who, "K6ATV-4") == 0, "hello round trip");
+    expect(!unpackBye(g, n, who) && getHeader(g, n, k, mode, seq) && k == K_HELLO, "a hello is not a bye"); n = packBye(g, "K6ATV-4"); expect(!unpackHello(g, n, who), "and a bye is not a hello"); }
+  if (!fails) printf("all voicelink tests passed\n"); return fails ? 1 : 0;
+}
