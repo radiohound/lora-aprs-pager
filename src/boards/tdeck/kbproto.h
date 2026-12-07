@@ -20,7 +20,13 @@ static const uint8_t KB_CMD_UP_ABORT = 0x23;
 // again, so a keyboard can never be left asleep with nobody who knows how to wake it.
 static const uint8_t KB_CMD_SLEEP = 0x05;
 static const uint32_t KB_SLEEP_LEASE_MS = 60000, KB_SLEEP_RESEND_MS = 20000;
-static const uint8_t KB_VERSION = 2;                      // 1: slept whenever idle, no command; 2: sleeps only on a lease (KB_CMD_SLEEP)
+// KB_LEASE is OFF by default (a normal build and every release): the keyboard firmware then sleeps whenever it is idle, as the published one does (version 1),
+// and the app says nothing about sleeping. -DKB_LEASE=1 (the envs tdeck_app_lease and tdeck_keyboard_lease) gives the lease described above (version 2). Both
+// halves have to be built the same way for the lease to work; a lease app with a plain keyboard (or the other way round) just leaves the keyboard as it was.
+#ifndef KB_LEASE
+#define KB_LEASE 0
+#endif
+static const uint8_t KB_VERSION = KB_LEASE ? 2 : 1;       // 1: slept whenever idle, no command; 2: sleeps only on a lease (KB_CMD_SLEEP)
 inline size_t kbSleepFrame(bool allow, uint8_t *out) { out[0] = KB_CMD_SLEEP; out[1] = allow ? 1 : 0; return 2; }
 // The chip's side: `grantedAt` is millis() when the last "1" arrived (0 = none, or cancelled); true while the lease lasts. Safe when millis() wraps.
 inline bool kbSleepAllowed(uint32_t grantedAt, uint32_t now) { return grantedAt != 0 && (uint32_t)(now - grantedAt) < KB_SLEEP_LEASE_MS; }

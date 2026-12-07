@@ -23,8 +23,13 @@ static void kbInfo() {                                       // serial command &
   uint8_t s[KB_INFO_LEN]; if (Wire.requestFrom((uint8_t)KB_I2C_ADDR, (uint8_t)KB_INFO_LEN) != KB_INFO_LEN) { Serial.println("keyboard: no answer to the question"); return; }
   for (auto &b : s) b = Wire.read();
   if (s[0] != 'L' || s[1] != 'P') { Serial.println("keyboard: not our low-power firmware"); return; }
+#if KB_LEASE
   Serial.printf("keyboard: low-power firmware version %u, sleep %s, slept %lu times\n", s[2], s[3] ? "allowed now" : "not allowed", (unsigned long)(s[4] | s[5] << 8 | s[6] << 16 | (uint32_t)s[7] << 24));
+#else
+  Serial.printf("keyboard: low-power firmware version %u, slept %lu times\n", s[2], (unsigned long)(s[4] | s[5] << 8 | s[6] << 16 | (uint32_t)s[7] << 24));
+#endif
 }
+#if KB_LEASE
 // The permission to sleep (KB_CMD_SLEEP) is a lease the keyboard firmware gives up by itself, so it is said again every KB_SLEEP_RESEND_MS. One try a
 // call and no waiting: while it sleeps the chip answers only for a moment each second, so a try it does not take is made again on the next pass.
 // LilyGO's own keyboard firmware does not know the command and ignores it.
@@ -36,6 +41,7 @@ static void kbLeaseTick() {
   Wire.beginTransmission(KB_I2C_ADDR); Wire.write(f, n);
   if (Wire.endTransmission() == 0) { at = now; have = true; }
 }
+#endif
 static bool kbWaitFor(uint16_t wantNext, uint8_t &state, uint16_t &next, uint32_t most) {
   uint32_t t0 = millis();
   while (millis() - t0 < most) { delay(2); esp_task_wdt_reset(); if (kbStatus(state, next) && state != KB_UP_BUSY) return state != KB_UP_FAILED && next == wantNext; }

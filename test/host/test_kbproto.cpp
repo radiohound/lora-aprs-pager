@@ -31,6 +31,6 @@ int main() {
   assert(kbSleepParse(cancel, 2, 9000, at) && at == 0 && !kbSleepAllowed(at, 9001));                                                      // cancel
   assert(!kbSleepParse(grant, 1, 9000, at));                                       // too short
   uint8_t other[2] = {KB_CMD_RAW, 1}; assert(!kbSleepParse(other, 2, 9000, at));   // another command
-  assert(KB_VERSION == 2);
+  assert(KB_VERSION == (KB_LEASE ? 2 : 1));                                        // the lease is a switch, off in a normal build and every release
   puts("kbproto ok");
 }
