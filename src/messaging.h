@@ -31,6 +31,12 @@ static const int STORE_TEXT = 168;              // characters we keep of a recei
 static const uint32_t RETRY_S[6] = {30, 60, 120, 240, 480, 960};   // wait after try 1, 2, ... (LoRa at SF12 is slow)
 static const int MAX_TRIES = 6;
 static const uint32_t BUSY_RETRY_MS = 30000, MSG_GAP_MS = 3000, ACK_DELAY_MS = 1500, ACK_SPACING_MS = 30000;
+// "Fast" messages (LoRa Voice call requests, src/voicecall.h): a call is asked for within 20 s, so they are retried at 6, 8, 10 and 12 s, a busy
+// channel is tried again after 3 s, and the other side acknowledges them after 0.4 s unless a digipeater may repeat them. The flag is bit 7 of
+// Msg::tries, so the saved file keeps its layout.
+static const uint8_t TRY_FAST = 0x80, TRY_COUNT = 0x7F;
+static const uint32_t FAST_RETRY_S[4] = {6, 8, 10, 12}, FAST_BUSY_RETRY_MS = 3000, ACK_DELAY_VOICE_MS = 400, ACK_SPACING_VOICE_MS = 4000;
+static const int FAST_TRIES = 4;
 // If a digipeater may be about to repeat the message, an ack sent at once collides with that repeat at the sender, which then hears neither.
 // So wait about long enough for the repeat to finish (a short packet at SF12 takes 2 to 3 s, plus the digipeater's own wait). A starting figure.
 static const uint32_t ACK_DELAY_RELAY_MS = 6000;
@@ -122,7 +128,23 @@ struct Msg {
   int16_t rssi = 0;
   bool open() const { return out && (state == S_QUEUED || state == S_WAIT); }
 };
-struct TxItem { std::string info, to; uint32_t seq = 0; bool isAck = false; };
+inline int triesOf(const Msg &x) { return x.tries & TRY_COUNT; }
+inline bool fastMsg(const Msg &x) { return (x.tries & TRY_FAST) != 0; }
+inline int maxTriesOf(const Msg &x) { return fastMsg(x) ? FAST_TRIES : MAX_TRIES; }
+// A voice call control message ("VOICE? ...", "VOICE OK ...", "VOICE NO", "VOICE CANCEL"): the same test as vc::parseMessage's first word.
+inline bool isVoiceText(const std::string &t) {
+  size_t i = 0; while (i < t.size() && t[i] == ' ') i++;
+  auto isWord = [&](size_t at, const char *w) {                   // the word w (any case) at `at`, ending the text or followed by a space
+    size_t n = strlen(w); if (t.size() < at + n) return false;
+    for (size_t k = 0; k < n; k++) if (toupper((unsigned char)t[at + k]) != w[k]) return false;
+    return t.size() == at + n || t[at + n] == ' ';
+  };
+  if (t.size() >= i + 6 && isWord(i, "VOICE?")) return true;
+  if (!isWord(i, "VOICE")) return false;
+  size_t j = i + 6; while (j < t.size() && t[j] == ' ') j++;
+  return isWord(j, "OK") || isWord(j, "NO") || isWord(j, "CANCEL");
+}
+struct TxItem { std::string info, to; uint32_t seq = 0; bool isAck = false; bool direct = false; };    // direct: send without a digipeater path (voice call control)
 struct Conv { std::string peer; int count = 0, unread = 0; uint32_t lastSeq = 0; size_t lastIdx = 0; };
 enum Event { EV_NONE, EV_NEW, EV_ACKED, EV_REJECTED, EV_DUP };
 
@@ -154,13 +176,14 @@ public:
         // a repeated copy while our ack is still waiting: the repeat we waited for has been sent, so answer shortly
         if (!p.mayRepeat) for (auto &a : acks) if (!strcmp(a.to, p.from) && !strcmp(a.id, p.id) && !due(now + ACK_DELAY_MS, a.at)) { a.at = now + ACK_DELAY_MS; s.lastAckAt = a.at; return EV_DUP; }
         // acks of one message stay ACK_SPACING_MS apart on the air (digipeaters drop duplicates for 30 s): compare send times, not arrival
-        if (due(now + wait, s.lastAckAt + ACK_SPACING_MS)) { queueAck(p.from, p.id, now, wait); s.lastAckAt = now + wait; }
+        const uint32_t spacing = isVoiceText(text) ? ACK_SPACING_VOICE_MS : ACK_SPACING_MS;      // a call request is retried within seconds: its ack must be too
+        if (due(now + wait, s.lastAckAt + spacing)) { queueAck(p.from, p.id, now, wait, isVoiceText(text)); s.lastAckAt = now + wait; }
         return EV_DUP;
       }
       seen.push_back({{}, {}, text, now, now + ackWait(p)});
       strcpy(seen.back().from, p.from); strcpy(seen.back().id, p.id);
       if (seen.size() > 60) seen.erase(seen.begin());
-      queueAck(p.from, p.id, now, ackWait(p));
+      queueAck(p.from, p.id, now, ackWait(p), isVoiceText(text));
     } else {                                                          // unnumbered: never acked; same text within the window is a repeat
       for (auto &s : seen) if (!strcmp(s.from, p.from) && !s.id[0] && s.text == text && (uint32_t)(now - s.firstAt) < DUP_WINDOW_MS) return EV_DUP;
       seen.push_back({{}, {}, text, now, 0}); strcpy(seen.back().from, p.from);
@@ -172,14 +195,14 @@ public:
 
   // ---- sending ----
   // Returns the new message's seq, or 0 with `err` set.
-  uint32_t send(const char *to, const std::string &text, uint32_t now, uint32_t epoch, const char **err) {
+  uint32_t send(const char *to, const std::string &text, uint32_t now, uint32_t epoch, const char **err, bool fast = false) {
     std::string t = upperStr(to);
     if (!callOk()) { *err = "Set your call sign first"; return 0; }
     if (!validCall(t)) { *err = "To: not a call sign"; return 0; }
     if (text.empty()) { *err = "Nothing to send"; return 0; }
     if ((int)text.size() > MAX_TEXT) { *err = "Longer than 67 characters"; return 0; }
     for (unsigned char c : text) if (c < 32 || c > 126 || c == '{' || c == '|' || c == '~') { *err = "Unsupported character"; return 0; }
-    Msg x; x.seq = nextSeq++; x.out = true; x.read = true; x.state = S_QUEUED; x.epoch = epoch; x.nextAt = now;
+    Msg x; x.seq = nextSeq++; x.out = true; x.read = true; x.state = S_QUEUED; x.epoch = epoch; x.nextAt = now; if (fast) x.tries = TRY_FAST;
     strncpy(x.peer, t.c_str(), 9); snprintf(x.id, sizeof x.id, "%u", (unsigned)idCounter);
     idCounter = idCounter >= 99999 ? 1 : idCounter + 1;
     strncpy(x.text, text.c_str(), STORE_TEXT - 1);
@@ -192,7 +215,8 @@ public:
     if (inflight) return false;
     if (lastTxAt && !due(now, lastTxAt + MSG_GAP_MS)) return false;
     for (size_t i = 0; i < acks.size(); i++) if (due(now, acks[i].at)) {
-      out.info = ackInfo(acks[i].to, acks[i].id); out.to = acks[i].to; out.seq = 0; out.isAck = true;
+      out.info = ackInfo(acks[i].to, acks[i].id); out.to = acks[i].to; out.seq = 0; out.isAck = true; out.direct = acks[i].direct;
+      curAck = acks[i]; haveCurAck = true;
       acks.erase(acks.begin() + i); inflight = true; inflightSeq = 0; return true;
     }
     std::vector<std::string> seenPeers;
@@ -202,8 +226,8 @@ public:
       if (std::find(seenPeers.begin(), seenPeers.end(), peer) != seenPeers.end()) continue;   // one open message per addressee
       seenPeers.push_back(peer);
       if (!due(now, x.nextAt)) continue;
-      if (x.tries >= MAX_TRIES) { x.state = S_FAILED; changed = true; continue; }              // last wait is over, no ack: give up
-      out.info = messageInfo(x.peer, x.text, x.id); out.to = x.peer; out.seq = x.seq; out.isAck = false;
+      if (triesOf(x) >= maxTriesOf(x)) { x.state = S_FAILED; changed = true; continue; }              // last wait is over, no ack: give up
+      out.info = messageInfo(x.peer, x.text, x.id); out.to = x.peer; out.seq = x.seq; out.isAck = false; out.direct = fastMsg(x);
       inflight = true; inflightSeq = x.seq; return true;
     }
     return false;
@@ -212,10 +236,14 @@ public:
     if (!inflight) return;
     inflight = false;
     if (sent) lastTxAt = now ? now : 1;
-    if (!inflightSeq) return;
+    if (!inflightSeq) {                                              // an ack: when the channel was busy it is tried again soon (it used to be dropped, and the sender waited for its own retry)
+      if (!sent && haveCurAck && curAck.busy < 6) { curAck.busy++; curAck.at = now + FAST_BUSY_RETRY_MS; acks.push_back(curAck); }
+      haveCurAck = false; return;
+    }
     for (auto &x : m) if (x.seq == inflightSeq && x.open()) {
-      if (sent) { x.tries++; x.state = S_WAIT; x.nextAt = now + RETRY_S[std::min<int>(x.tries, MAX_TRIES) - 1] * 1000UL; }
-      else x.nextAt = now + BUSY_RETRY_MS;                          // channel busy: try again soon, without using up a try
+      if (sent) { const int n = triesOf(x) + 1; x.tries = (uint8_t)((x.tries & TRY_FAST) | n); x.state = S_WAIT;
+                  x.nextAt = now + (fastMsg(x) ? FAST_RETRY_S[std::min(n, FAST_TRIES) - 1] : RETRY_S[std::min(n, MAX_TRIES) - 1]) * 1000UL; }
+      else x.nextAt = now + (fastMsg(x) ? FAST_BUSY_RETRY_MS : BUSY_RETRY_MS);                          // channel busy: try again soon, without using up a try
       changed = true;
     }
   }
@@ -228,6 +256,7 @@ public:
   std::vector<Conv> conversations() const {
     std::vector<Conv> v;
     for (size_t i = 0; i < m.size(); i++) {
+      if (isVoiceText(m[i].text)) continue;                         // call control is not for the lists
       Conv *c = nullptr; for (auto &k : v) if (k.peer == m[i].peer) { c = &k; break; }
       if (!c) { v.push_back({}); c = &v.back(); c->peer = m[i].peer; }
       c->count++; if (!m[i].read) c->unread++;
@@ -237,12 +266,15 @@ public:
     return v;
   }
   std::vector<size_t> thread(const std::string &peer) const {
-    std::vector<size_t> v; for (size_t i = 0; i < m.size(); i++) if (peer == m[i].peer) v.push_back(i); return v;   // m is kept in seq order
+    std::vector<size_t> v; for (size_t i = 0; i < m.size(); i++) if (peer == m[i].peer && !isVoiceText(m[i].text)) v.push_back(i); return v;   // m is kept in seq order
   }
-  int unreadTotal() const { int n = 0; for (auto &x : m) if (!x.read) n++; return n; }
+  int unreadTotal() const { int n = 0; for (auto &x : m) if (!x.read && !isVoiceText(x.text)) n++; return n; }
   void markRead(const std::string &peer) { for (auto &x : m) if (peer == x.peer && !x.read) { x.read = true; changed = true; } }
 
   // ---- delete with undo (the deleted messages wait in the trash for UNDO_MS) ----
+  // Takes a message out for good, without the trash and without touching a pending undo (voice control messages are not for the thread).
+  void silentRemove(uint32_t seq) { for (size_t i = 0; i < m.size(); i++) if (m[i].seq == seq) { m.erase(m.begin() + i); changed = true; return; } }
+  const Msg *find(uint32_t seq) const { for (auto &x : m) if (x.seq == seq) return &x; return nullptr; }
   void removeMessage(uint32_t seq, uint32_t now) { take([&](const Msg &x) { return x.seq == seq; }, now); }
   void removeConversation(const std::string &peer, uint32_t now) { take([&](const Msg &x) { return peer == x.peer; }, now); }
   void removeAll(uint32_t now) { take([](const Msg &) { return true; }, now); }
@@ -275,16 +307,17 @@ public:
   }
   // After loading: timers are relative to the boot clock, so restart them. Sent-but-unacked messages try again in 30 s.
   void restoreTimers(uint32_t now) {
-    for (auto &x : m) if (x.open()) x.nextAt = now + (x.tries ? 30000 : 5000);
+    for (auto &x : m) if (x.open()) { if (fastMsg(x)) { x.state = S_CANCELLED; changed = true; } else x.nextAt = now + (triesOf(x) ? 30000 : 5000); }    // a call request from before a restart is stale
   }
   void startIds(uint32_t seed) { if (idCounter <= 1) idCounter = 1 + seed % 90000; }
 
 private:
-  struct AckJob { char to[10]; char id[7]; uint32_t at; };
+  struct AckJob { char to[10]; char id[7]; uint32_t at; bool direct; uint8_t busy; };      // busy: how often the channel was busy when it was tried
   struct Seen { char from[10]; char id[7]; std::string text; uint32_t firstAt, lastAckAt; };
   char call[10] = "N0CALL";
   uint32_t nextSeq = 1, idCounter = 1, lastTxAt = 0, undoUntil = 0, inflightSeq = 0;
   bool inflight = false;
+  AckJob curAck{}; bool haveCurAck = false;
   std::vector<AckJob> acks; std::vector<Seen> seen; std::vector<Msg> trash;
 
   void add(const Msg &x) {
@@ -296,10 +329,10 @@ private:
     }
     changed = true;
   }
-  static uint32_t ackWait(const Parsed &p) { return p.mayRepeat ? ACK_DELAY_RELAY_MS : ACK_DELAY_MS; }
-  void queueAck(const char *to, const char *id, uint32_t now, uint32_t wait) {
+  static uint32_t ackWait(const Parsed &p) { return p.mayRepeat ? ACK_DELAY_RELAY_MS : isVoiceText(p.text) ? ACK_DELAY_VOICE_MS : ACK_DELAY_MS; }
+  void queueAck(const char *to, const char *id, uint32_t now, uint32_t wait, bool direct = false) {
     for (auto &a : acks) if (!strcmp(a.to, to) && !strcmp(a.id, id)) return;
-    AckJob a{}; strncpy(a.to, to, 9); strncpy(a.id, id, 6); a.at = now + wait; acks.push_back(a);
+    AckJob a{}; strncpy(a.to, to, 9); strncpy(a.id, id, 6); a.at = now + wait; a.direct = direct; acks.push_back(a);
   }
   bool hasOut(const char *from, const char *id) const { for (auto &x : m) if (x.out && !strcmp(x.peer, from) && !strcmp(x.id, id)) return true; return false; }
   bool settle(const char *from, const char *id, State to) {

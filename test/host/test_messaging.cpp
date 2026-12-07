@@ -26,6 +26,19 @@ int main() {
     p = P("K6ATV-4>APLRT1::K6ATV-6 :short"); expect(p.kind == K_NONE, "8-char addressee field is not a message");
     p = P("garbage"); expect(p.kind == K_NONE, "garbage"); }
 
+  // ---- an ack that finds the channel busy is tried again, not lost ----
+  { Messenger M = mk(); uint32_t t = 100000;
+    M.onRx(P("K6ATV-4>X::K6ATV-6  :hi{5"), t, 0, -90);
+    TxItem it; expect(M.nextTx(t + 1600, it) && it.isAck, "ack due");
+    M.txDone(false, t + 1600);                                                       // busy
+    expect(!M.nextTx(t + 1700, it), "not at once");
+    expect(M.nextTx(t + 1600 + 3100, it) && it.isAck && it.info == ":K6ATV-4  :ack5", "tried again after 3 s");
+    M.txDone(true, t + 4700);
+    expect(!M.nextTx(t + 60000, it), "and sent once it got through");
+    for (int i = 0; i < 8; i++) { M.onRx(P("K6ATV-4>X::K6ATV-6  :hi2{6"), t + 70000, 0, -90); break; }
+    uint32_t n = t + 80000; int tries = 0; while (M.nextTx(n, it) && it.isAck) { M.txDone(false, n); n += 3100; if (++tries > 20) break; }
+    expect(tries <= 7, "but not for ever"); }
+
   // ---- receiving: ack every copy, show once ----
   { Messenger M = mk(); uint32_t t = 100000;
     expect(M.onRx(P("K6ATV-4>X::K6ATV-6  :hi{5"), t, 0, -90) == EV_NEW && M.m.size() == 1 && !M.m[0].read && !M.m[0].out, "new message stored unread");
@@ -169,6 +182,38 @@ int main() {
     double a = airtimeMs((int)n); printf("beacon %zu bytes -> %.0f ms (measured on air: 2636 ms)\n", n, a);
     expect(fabs(a - 2636) < 60, "airtime formula matches the measured beacon"); }
 
+  // ---- fast messages (voice call control) ----
+  { Messenger M = mk(); uint32_t t = 1000; const char *err = nullptr; TxItem it;
+    expect(isVoiceText("VOICE? 433.200 SF7 2400") && isVoiceText("  voice ok 433.200 SF7 2400") && isVoiceText("VOICE NO") && !isVoiceText("VOICEMAIL? yes") && !isVoiceText("voice mail is broken") && !isVoiceText("VOICE NOTES ready") && isVoiceText("VOICE NO busy") && isVoiceText("voice cancel") && isVoiceText("VOICE OK") && !isVoiceText("VOICE MAYBE") && !isVoiceText("voice") && !isVoiceText("hello VOICE? x") && !isVoiceText(""), "which texts are voice control messages");
+    uint32_t seq = M.send("K6ATV-4", "VOICE? 433.200 SF7 2400", t, 0, &err, true);
+    expect(seq == 1 && fastMsg(*M.find(seq)) && triesOf(*M.find(seq)) == 0 && M.find(99) == nullptr, "a fast message is marked, with no tries yet");
+    expect(M.nextTx(t, it) && it.info == ":K6ATV-4  :VOICE? 433.200 SF7 2400{1", "it goes out like any message"); M.txDone(true, t);
+    expect(triesOf(*M.find(seq)) == 1 && fastMsg(*M.find(seq)) && M.find(seq)->state == S_WAIT, "after try 1 the flag stays and the count is 1");
+    expect(!M.nextTx(t + 5900, it) && M.nextTx(t + 6000, it), "first retry after 6 s"); M.txDone(true, t + 6000);
+    expect(!M.nextTx(t + 6000 + 7900, it) && M.nextTx(t + 6000 + 8000, it), "second after 8 s"); M.txDone(true, t + 14000);
+    expect(M.nextTx(t + 14000 + 10000, it), "third after 10 s"); M.txDone(true, t + 24000);
+    expect(!M.nextTx(t + 24000 + 11900, it) && M.m[0].state == S_WAIT, "the fourth wait is 12 s"); expect(!M.nextTx(t + 36000, it) && M.m[0].state == S_FAILED, "four tries and it gives up");
+    Messenger N = mk(); N.send("K6ATV-4", "VOICE? 433.200 SF7 2400", t, 0, &err, true); N.nextTx(t, it); N.txDone(false, t);
+    expect(!N.nextTx(t + 2900, it) && N.nextTx(t + 3000, it) && triesOf(N.m[0]) == 0, "a busy channel: try again in 3 s without using a try");
+    Messenger O = mk(); O.send("K6ATV-4", "hello", t, 0, &err); O.nextTx(t, it); O.txDone(true, t);
+    expect(!fastMsg(O.m[0]) && triesOf(O.m[0]) == 1 && !O.nextTx(t + 29000, it) && O.nextTx(t + 30000, it), "an ordinary message still waits 30 s");
+    Messenger R = mk(); R.onRx(P("K6ATV-4>X::K6ATV-6  :VOICE? 433.200 SF7 2400{7"), t, 0, -90);
+    expect(!R.nextTx(t + 300, it) && R.nextTx(t + 400, it) && it.isAck && it.info == ":K6ATV-4  :ack7", "a voice request is acked after 0.4 s");
+    Messenger R2 = mk(); Parsed pr = P("K6ATV-4>X::K6ATV-6  :VOICE? 433.200 SF7 2400{8"); pr.mayRepeat = true; R2.onRx(pr, t, 0, -90);
+    expect(!R2.nextTx(t + 5900, it) && R2.nextTx(t + 6000, it), "unless a digipeater may repeat it: then 6 s");
+    Messenger U = mk(); U.onRx(P("K6ATV-4>X::K6ATV-6  :one{1"), t, 0, -90); U.onRx(P("K6ATV-4>X::K6ATV-6  :VOICE NO{2"), t + 10, 0, -90);
+    U.removeMessage(1, t + 20); expect(U.canUndo(t + 30) && U.m.size() == 1, "one message deleted by the user, undo waiting");
+    U.silentRemove(U.m[0].seq); expect(U.m.empty() && U.canUndo(t + 40), "the voice message goes without touching the undo");
+    Messenger V = mk(); V.send("K6ATV-4", "VOICE? 433.200 SF7 2400", t, 0, &err, true); V.send("W1AW", "hello", t, 0, &err); V.nextTx(t, it); V.txDone(true, t);
+    std::string blob = V.serialize(); Messenger W = mk(); expect(W.deserialize((const uint8_t *)blob.data(), blob.size()) && W.m.size() == 2 && fastMsg(W.m[0]) && !fastMsg(W.m[1]), "the saved file keeps the flag");
+    W.restoreTimers(5000); expect(W.m[0].state == S_CANCELLED && W.m[1].state == S_QUEUED, "after a restart the old call request is cancelled and the text message is not"); }
+
+  // ---- direct: voice call control is sent without a digipeater path
+  { Messenger M = mk(); uint32_t t = 1000; const char *err = nullptr; TxItem it;
+    M.send("K6ATV-4", "VOICE? 433.200 SF7 2400", t, 0, &err, true); expect(M.nextTx(t, it) && it.direct && !it.isAck, "a fast message goes direct"); M.txDone(true, t);
+    Messenger N = mk(); N.send("K6ATV-4", "hello", t, 0, &err); expect(N.nextTx(t, it) && !it.direct, "an ordinary message does not");
+    Messenger R = mk(); R.onRx(P("K6ATV-4>X::K6ATV-6  :VOICE? 433.200 SF7 2400{7"), t, 0, -90); expect(R.nextTx(t + 400, it) && it.isAck && it.direct, "the ack of a voice message goes direct");
+    Messenger R2 = mk(); R2.onRx(P("K6ATV-4>X::K6ATV-6  :hello{8"), t, 0, -90); expect(R2.nextTx(t + 1500, it) && it.isAck && !it.direct, "the ack of an ordinary message does not"); }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }

@@ -117,7 +117,7 @@ static std::string stateText(const msg::Msg &x, uint32_t now) {
   char b[48];
   switch (x.state) {
     case msg::S_QUEUED: return "queued";
-    case msg::S_WAIT: snprintf(b, sizeof b, "sent %d/%d  retry in %us", x.tries, msg::MAX_TRIES, (unsigned)M.secondsToRetry(x, now)); return b;
+    case msg::S_WAIT: snprintf(b, sizeof b, "sent %d/%d  retry in %us", msg::triesOf(x), msg::maxTriesOf(x), (unsigned)M.secondsToRetry(x, now)); return b;
     case msg::S_ACKED: return "delivered";
     case msg::S_REJECTED: return "rejected";
     case msg::S_FAILED: return "failed: no ack";
