@@ -5,6 +5,7 @@
 #include <Wire.h>
 #include "pins.h"
 #include "touchmath.h"
+#include "touchgesture.h"
 
 static uint8_t gtAddr = 0;
 static bool gtRead(uint16_t reg, uint8_t *b, size_t n) {
@@ -39,4 +40,17 @@ static int touchPoll(TmPt &raw) {
   }
   if (in && millis() - lastReport > 90) { in = false; raw = {sx / n, sy / n}; return 2; }
   return in ? 1 : 0;
+}
+// For the gestures (touchgesture.h): what the controller reports now. -1: nothing new. 0: nobody is touching. 1 or 2: that many fingers (2 = two or more);
+// a and b are where the first two are, in the controller's units. Each point is 8 bytes (track number, x, y, size) from register 0x814F.
+static int touchReport(TgPt &a, TgPt &b) {
+  uint8_t st = 0;
+  if (!gtRead(0x814E, &st, 1) || !(st & 0x80)) return -1;
+  int cnt = st & 0x0F; uint8_t p[16] = {0};
+  bool ok = cnt >= 1 && cnt <= 5 && gtRead(0x814F, p, cnt >= 2 ? 16 : 8);
+  gtWrite(0x814E, 0);
+  if (!ok) return cnt == 0 ? 0 : -1;
+  a = {(float)(p[1] | (p[2] << 8)), (float)(p[3] | (p[4] << 8))};
+  if (cnt >= 2) { b = {(float)(p[9] | (p[10] << 8)), (float)(p[11] | (p[12] << 8))}; return 2; }
+  return 1;
 }

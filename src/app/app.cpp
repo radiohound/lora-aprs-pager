@@ -3420,6 +3420,24 @@ static void touchTap(float rx, float ry) {                    // a finger lifted
     if (r >= 0) { mainMenu.sel = r; haptic.play(H_CLICK); mainMenuAct(mainMenu.act[r]); dirty = true; }
   }
 }
+// Dragging and pinching move the map only where the trackball and I / O would: the map screen, with nothing open on top of it.
+static bool touchMapFree() { return !creditsOn && !refusalOn && !(mailOn && !ui.active()) && !helpOn && !ui.active() && !gpsScreen && !mainMenu.on && stEdit < 0 && !freqAdj && stView != 3; }
+static void touchPan(const TgEvent &e) {                       // one finger dragging: the map follows the finger
+  if (screenTouch() || !touchMapFree()) return;                // the first touch on a dark screen only wakes it
+  const TmPt s = touchCal.map(e.at.x, e.at.y);
+  if (stView == 0 && s.x < LIST_W) return;                     // a drag that began on the station list does not move the map
+  const TmPt f = touchCal.map(e.from.x, e.from.y), t = touchCal.map(e.to.x, e.to.y);
+  chaseLook(chase, millis());                                  // like the trackball: panning stops the map following me for a while
+  int z = ZOOMS[zi]; double cx, cy; toPx(clat, clon, z, cx, cy);
+  cx -= t.x - f.x; cy -= t.y - f.y;                            // the map moves with the finger, so its centre goes the other way
+  fromPx(cx, cy, z, clat, clon); dirty = true;
+}
+static void touchZoom(int steps) {                             // two fingers moving apart / together: one zoom level each time, as I and O
+  if (screenTouch() || !touchMapFree()) return;
+  int n = constrain(zi + steps, 0, NZ - 1);
+  if (n >= NZ_RASTER && !noMaps && !sdUnpowered && !vmCovers(clat, clon)) n = NZ_RASTER - 1;   // no close-up map here
+  if (n != zi) { zi = n; haptic.play(H_TICK); dirty = true; }
+}
 static void touchTick() {                                     // every pass of the main loop
   static uint32_t retryAt = 0;
   const bool want = touchAllowed();
@@ -3427,7 +3445,11 @@ static void touchTick() {                                     // every pass of t
   else if (!want && touchLive && !tcalOn()) { boardTouchSleep(); touchLive = false; }
   if (tapMarkOn && millis() - tapMarkAt > 400) { tapMarkOn = false; dirty = true; }       // the ring is over: draw the screen again without it
   if (!touchLive || tcalOn()) return;
-  TmPt r; if (touchPoll(r) == 2) touchTap(r.x, r.y);
+  static TgState tg; TgPt a{0, 0}, b{0, 0};
+  const TgEvent e = tg.feed(millis(), touchReport(a, b), a, b);
+  if (e.kind == TG_TAP) touchTap(e.at.x, e.at.y);
+  else if (e.kind == TG_PAN) touchPan(e);
+  else if (e.kind == TG_ZOOM) touchZoom(e.steps);
 }
 #endif
 void loop() {
