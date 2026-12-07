@@ -40,7 +40,11 @@ struct PagerSettings {
   int dimSec = 60;                 // screen dims after this many seconds without a key or knob (0 = never)
   int offSec = 300;                // backlight off after this many seconds (0 = never); any key or knob wakes it at once, there is no lock screen
   bool batIcon = true;             // battery shape in the top right corner
+#ifdef BOARD_TDECK
+  bool gpsSleep = false;           // the T-Deck has no motion sensor to cut a long GPS sleep short: off until a better way is found (a saved choice is kept)
+#else
   bool gpsSleep = true;            // while the screen is off the GPS sleeps and wakes now and then for a fix (off: it stays on, which costs battery)
+#endif
   int gpsMoveSec = 60;             // GPS wake interval while the pager is moving, seconds
   int gpsStillMin = 5;             // GPS wake interval once the pager has stayed put, minutes (without the motion sensor)
   bool gpsMotion = false;          // the motion sensor (Bosch BHI260AP) wakes the GPS when the pager moves; off until the sensor wake is proven on the pager

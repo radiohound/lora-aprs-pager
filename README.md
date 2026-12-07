@@ -505,10 +505,12 @@ does). It has been used with a vector map card; raster tiles have not been tried
   Then your own **symbol and call sign** show on their own for a moment (a key press skips the logo, not this).
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
-- **Power saving:** with the screen off it draws about **19.5 mA asleep and 25 mA on average** with our optional keyboard firmware (32.5 and 37 mA
-  with LilyGO's), roughly 2 to 3 days on a 2000 mAh battery, calculated, not run down. The screen dims after 30 s and goes off after a minute; the GPS
-  sleeps between fixes (after standing still it can take a few minutes to notice you have set off: there is no motion sensor); the radio keeps
-  listening. Switch it off with its power switch. What was measured, how it was done and the keyboard firmware are in **[T-Deck low
+- **Power saving:** with the screen off and **"GPS sleeps (screen off)" switched on**, it draws about **19.5 mA asleep and 25 mA on average** with our optional keyboard
+  firmware (32.5 and 37 mA with LilyGO's), roughly 2 to 3 days on a 2000 mAh battery, calculated, not run down. **That setting is off by default on the T-Deck**
+  (from this version), because the T-Deck has no motion sensor: after standing still, a sleeping GPS can take a few minutes to notice you have set off. With it off
+  the GPS stays on and the processor cannot light-sleep, so the screen-off current is about **42 mA with our keyboard firmware (53 mA with LilyGO's)**, roughly 2 days
+  on 2000 mAh (calculated from the GPS-awake figure, not run down). Switch it on under Menu, Settings, GPS, power and clock; a choice you saved earlier is kept.
+  The screen dims after 30 s and goes off after a minute; the radio keeps listening. Switch it off with its power switch. What was measured, how it was done and the keyboard firmware are in **[T-Deck low
   power](docs/tdeck-low-power.md)**.
 - **Touch screen** (from v0.1.0-alpha.9): tap menu rows, stations in the lists, station icons on the map, and the boxes; the first start runs a
   nine-cross **calibration**, which you can repeat under Menu, Settings, Screen and sound. Not yet on the message screens, for typing, or in the
