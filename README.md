@@ -53,6 +53,14 @@ placed over a demo map.*
 Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
 notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.10 (2026-12-06): LoRa Voice (experimental), on both devices
+
+- 2026-12-06 **LoRa Voice (experimental)**: one-to-one push-to-talk voice between a T-Deck Plus and a pager, over LoRa at 433.200 MHz with the
+  Codec2 speech coder (LGPL-2.1, [credits](#credits-and-licences-of-things-in-the-firmware)); start a call with `V`, hold `Space` to talk,
+  `Backspace` (or the **END CALL** button on the T-Deck's touch screen) to end. Off by default. [How it works and what we measured](docs/voice.md)
+- 2026-12-06 **Messages:** an acknowledgement sent while the channel was busy was dropped; it is now tried again after 3 seconds
+- 2026-12-06 **T-Deck:** the `T` key and the menu entry for the auto-beacon are **remembered across restarts**
+
 ### v0.1.0-alpha.9 (2026-12-06): T-Deck touch screen (T-Deck files only)
 
 - 2026-12-06 **Touch screen on the T-Deck Plus**: tap menu rows, stations in the lists, station icons on the map, and the boxes; a nine-cross
@@ -187,6 +195,18 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
   quick replies on the knob, acks and retries (30 s, then doubling, six tries), one open message per addressee, delete with undo,
   ASCII emoticons drawn as pictures on the screen (the text on the air stays plain ASCII), RSSI and SNR on received messages.
   Messages are kept in the pager's flash.
+- **LoRa Voice (experimental; in release v0.1.0-alpha.10 and later).** **Push-to-talk voice between a T-Deck Plus and a pager**, one to one: select a station, press
+  **V**, the other device rings, and when it answers you **hold SPACE to talk** and let go to listen, like a small walkie-talkie. The call is set up
+  with ordinary APRS messages and then both radios move to **433.200 MHz** (SF7), where the speech is sent with the **Codec2** coder at 2400 bit/s;
+  APRS is paused for the length of the call. After each transmission the other side reports back how many packets it heard and how much margin
+  there was. Your call sign goes out at the start and end of every transmission. **It is off by default, not encrypted, and needs a licence for the
+  frequency you choose.** Measured so far: no lost packets in the house and about 116 m outdoors to a device behind a window; longer range and
+  battery use are untested. [How to use it, what it costs and what we measured](docs/voice.md).
+
+  | T-Deck Plus | Pager |
+  |---|---|
+  | ![T-Deck Plus talking in a call](docs/screenshots/voice-tdeck-talking.png) | ![Pager hearing the other station](docs/screenshots/voice-pager-receiving.png) |
+
 - **Setup from a phone** (or on the pager, above). Press Enter: the pager opens its own WiFi hotspot (random password, QR code on the screen) and serves a
   setup page at `http://192.168.4.1`: call sign, symbol (with a picker), comment, path, power, beacon intervals, haptics, brightness, screen timeout, time zone, the battery shape and how the GPS sleeps while the screen is off.
   The page also has the sounds and speaker volume, heading-up, terrain and trail outline, radio bursts and a Troubleshooting section.
@@ -374,7 +394,8 @@ The rotary knob works everywhere on its own; the keyboard types text and gives s
 | `C` | centre on me |
 | `H` | map heading-up / north-up (kept after a restart) |
 | `G` | GPS screen; `G`, `Backspace`, `Enter` or a knob press closes it |
-| `T` | auto-beacon on / off (off at every power-on unless set in setup) |
+| `T` | auto-beacon on / off (off at every power-on unless set in setup; **on the T-Deck it is remembered across restarts**) |
+| `V` | **LoRa Voice (experimental):** call the selected station by voice ([docs/voice.md](docs/voice.md)). In a call: hold `Space` to talk, `Backspace` to end |
 | `B` | send one beacon now |
 | `Backspace` | main menu: messages, phone setup, beacon now, follow a station / follow me, keep screen on, auto-beacon, Options, GPS satellites, help and restart history, power off |
 | `Enter` | phone setup |
@@ -643,7 +664,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; speech does not yet announce stations (with road names: tried only as samples on a computer); the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); there is no easy map downloader yet, and no terrain for the public base map.
+LoRa Voice is one to one only, between these two devices, with no menu row for its list of call signs to answer automatically (see [docs/voice.md](docs/voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); there is no easy map downloader yet, and no terrain for the public base map.
 
 
 ## Releases
@@ -670,6 +691,11 @@ These pictures are **not** covered by this project's own licence:
 **Speech:** PicoTTS by SVOX AG, with its American English voice, Apache License 2.0; the engine, voice data, licence text and the changes made
 to it are in [`lib/picotts`](lib/picotts) (from https://github.com/DiUS/esp-picotts, whose ESP32 resource loading is Apache 2.0, (c) 2024 DiUS
 Computing). The voice data files carry no notice of their own and are distributed as part of that engine.
+
+**LoRa Voice (speech coder):** Codec2 by David Rowe and contributors, LGPL-2.1 (https://github.com/drowe67/codec2), used through Phil Schatzmann's
+arduino-codec2 library (https://github.com/pschatzmann/arduino-codec2), **unchanged and pinned** to commit `08dcf502d20d5a8311103978dc2a01e75d34bf78`
+in `platformio.ini`; change that line to build with another version. The LGPL licence text is in the library's repository. The rest of this project
+stays MIT. More in [docs/voice.md](docs/voice.md#licence-and-credits).
 
 **T-Deck keyboard firmware:** `src/tdeck_keyboard` is based on LilyGO's keyboard example, MIT licence ([notice](docs/LilyGO-keyboard-LICENSE.txt)).
 
