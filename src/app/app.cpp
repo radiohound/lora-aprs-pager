@@ -693,11 +693,11 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   // Wide screens: the list on the left, the selected station on the right. Narrow ones: three rows of the list, the station below them.
   const int rowH = 26, top = 14, LW = SCREEN_NARROW ? SCREEN_W : 196, rows = SCREEN_NARROW ? 3 : (H - top - 12) / rowH;
   D.fillRect(0, 0, W, 13, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(4, 3);
-  { char rl[8]; loraLabel(rl, sizeof rl); D.printf(SCREEN_NARROW ? "%s  %d heard  %s" : "FULL LIST  %s   %d heard   %s first", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : SCREEN_NARROW ? "recent" : "most recent"); }
+  { char rl[8]; loraLabel(rl, sizeof rl); D.printf(SCREEN_NARROW ? "%s  %d heard  %s" : "FULL LIST  %s  %d heard  %s", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : SCREEN_NARROW ? "recent" : "newest"); }   // wide: at most 36 characters (216 px) so it ends before the clock (the old wording ran 24 to 48 px under it)
   bool follow = lastKnobAt == 0 || millis() - lastKnobAt > FOLLOW_PAUSE_MS;
   const char *ft = follow ? (SCREEN_NARROW ? "auto" : "Auto-showing each new packet") : (SCREEN_NARROW ? "paused" : "Paused: you turned the knob");   // the list jumps to each newly heard station until the knob is used, then waits 20 s
   D.setTextColor(follow ? TFT_GREEN : TFT_YELLOW); D.setCursor(W - 6 * (int)strlen(ft) - 4 - (S.batIcon ? 36 : 0), 3); D.print(ft);
-  drawClockBat(D, SCREEN_NARROW ? 164 : 226, 3, C_BAR, false); drawBatIcon(D, W);        // time only here: the date would run into the status text
+  drawClockBat(D, SCREEN_NARROW ? 164 : 234, 3, C_BAR, false); drawBatIcon(D, W);        // time only here: the date would run into the status text
   const int below = top + rows * rowH;                      // narrow: where the station below the list begins
   if (SCREEN_NARROW) D.drawFastHLine(0, below + 1, W, TFT_DARKGREY); else D.drawFastVLine(LW, top, H - top - 12, TFT_DARKGREY);
   int sel = selIndex(), first = constrain(sel - rows / 2, 0, std::max(0, nOrd - rows));
