@@ -70,4 +70,8 @@ static void boardGpsPowerCut(XL9555 &xp) {
 static void boardGpsPowerRestore(XL9555 &xp) { xp.output(XP_GPS_EN, HIGH); delay(5); xp.output(XP_GPS_RST, HIGH); delay(5); }   // reset goes straight to high, once powered
 
 // ---- Backlight: its PWM channel is set up again after light sleep (it can stop there)
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+static void boardBacklightReattach() { ledcAttachChannel(PIN_DISP_BL, 12000, 8, 7); }   // Arduino-ESP32 3.x: pin, frequency, resolution, channel (to be checked on the pager: does the backlight survive light sleep?)
+#else
 static void boardBacklightReattach() { ledcSetup(7, 12000, 8); ledcAttachPin(PIN_DISP_BL, 7); }
+#endif

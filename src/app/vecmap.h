@@ -9,7 +9,11 @@
 // Only a few files are open at a time (the card library has a fixed number of file slots). Everything is closed before the card is
 // powered down (vmClose) and opened again when next needed. Nothing is written to the card.
 #pragma once
-#include <esp32s3/rom/miniz.h>
+#if __has_include(<esp32s3/rom/miniz.h>)
+#include <esp32s3/rom/miniz.h>      // ESP-IDF 4.4
+#else
+#include <miniz.h>                    // ESP-IDF 5: the ROM decompressor header moved to esp_rom/include
+#endif
 #include "../vrender.h"
 #include "../vfiles.h"
 #include "../vterrain.h"

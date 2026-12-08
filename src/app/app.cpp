@@ -1821,10 +1821,22 @@ static void tdeckLimits() {
 #endif
 }
 #endif
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+static void plogPanicHook(arduino_panic_info_t *info, void *);
+#endif
 void setup() {
   Serial.begin(115200); delay(500);
   plogInit();
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  set_arduino_panic_handler(plogPanicHook, nullptr);
+#endif
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  esp_task_wdt_deinit();                                            // ESP-IDF 5: the call takes a settings struct (idle tasks not watched: to check against the 4.4 build)
+  { esp_task_wdt_config_t wc = {}; wc.timeout_ms = 30000; wc.idle_core_mask = 0; wc.trigger_panic = true; esp_task_wdt_init(&wc); }
+  esp_task_wdt_add(NULL);                                           // if the main loop stops for 30 s the pager resets itself (and the log survives)
+#else
   esp_task_wdt_deinit(); esp_task_wdt_init(30, true); esp_task_wdt_add(NULL);     // if the main loop stops for 30 s the pager resets itself (and the log survives)
+#endif
   S = loadSettings();
 #ifdef BOARD_TDECK
   tdeckLimits();
@@ -2188,6 +2200,17 @@ static RTC_NOINIT_ATTR PLogStore plogRtc;
 // What the chip was doing when a watchdog or crash reset hit: the panic handler is wrapped (link option -Wl,--wrap=esp_panic_handler in platformio.ini) so the
 // interrupted program counter, return address, stack pointer and a few code addresses found on the stack go into RTC memory before the normal handler runs.
 // Serial command PW prints them; look the addresses up with the toolchain's addr2line against the matching firmware.elf.
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+// Arduino-ESP32 3.x wraps the panic handler itself and offers a hook instead: it gives the core, the cause as text, the interrupted address and an unwound backtrace.
+// Stored in the same fields as before: pPc = interrupted address, pA0 = first return address, pStack = the next return addresses. pSp and pExc have no equivalent (0).
+static void IRAM_ATTR plogPanicHook(arduino_panic_info_t *info, void *) {
+  if (info && plogRtc.magic == 0x504C4F4E) {
+    plogRtc.panics++; plogRtc.pCore = info->core; plogRtc.pExc = 0; plogRtc.pMs = millis();
+    plogRtc.pPc = (uint32_t)(uintptr_t)info->pc; plogRtc.pSp = 0; plogRtc.pA0 = info->backtrace_len > 1 ? info->backtrace[1] : 0;
+    for (int i = 0; i < 8; i++) plogRtc.pStack[i] = (unsigned)(i + 2) < info->backtrace_len ? info->backtrace[i + 2] : 0;
+  }
+}
+#else
 extern "C" void __real_esp_panic_handler(panic_info_t *info);
 extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t *info) {
   if (info && plogRtc.magic == 0x504C4F4E) {
@@ -2205,6 +2228,7 @@ extern "C" void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t *info) {
   }
   __real_esp_panic_handler(info);
 }
+#endif
 #define plogBuf plogRtc.buf
 #define plogN plogRtc.n
 static inline void pstage(uint32_t st) { plogRtc.stage = st; plogRtc.stageMs = millis(); }   // 1 arming wake sources, 2 about to sleep, 3 woke, 4 pins restored, 5 loop pass started, 6 received packets, 7 screen/GPS (30 screen, 31 gyro, 32 heading, 33 GPS health, 34 position save, 35 GPS wake, 36 motion, 37 GPS duty, 38 following, 39 haptic, 40 GPS screen, 41 credits, 42-45 clock + battery; the number is the call about to run) duty, 8 keyboard check, 9 auto beacon, 10 message queue (19-24 inside a transmission: 19 beacon start, 20 listening, 21 listened, 22 transmitting, 23 sent, 24 done), 11 message screens, 12 redraw
