@@ -22,14 +22,17 @@ static const int SOUND_REFUSAL = 100;       // in msgSoundDue: the spoken refusa
 // "You've got packet!": 16 kHz 16 bit samples built into the firmware
 extern const uint8_t voiceStart[] asm("_binary_src_voice_packet_pcm_start");
 extern const uint8_t voiceEnd[] asm("_binary_src_voice_packet_pcm_end");
-#ifdef BOARD_TDECK
-extern const uint8_t startupStart[] asm("_binary_src_boards_tdeck_startup_pcm_start");     // the start-up sound: HELLO in Morse (tools/make_startup_sound.py)
+extern const uint8_t startupStart[] asm("_binary_src_boards_tdeck_startup_pcm_start");     // the start-up sound: HELLO in Morse (tools/make_startup_sound.py), both boards
 extern const uint8_t startupEnd[] asm("_binary_src_boards_tdeck_startup_pcm_end");
+#ifdef BOARD_TDECK
 extern const uint8_t splashStart[] asm("_binary_src_boards_tdeck_splash_png_start");       // the start-up picture (tools/make_splash.py)
 extern const uint8_t splashEnd[] asm("_binary_src_boards_tdeck_splash_png_end");
+#else
+extern const uint8_t splashStart[] asm("_binary_src_boards_tpager_splash_png_start");      // the pager's start-up picture (tools/make_splash_pager.py)
+extern const uint8_t splashEnd[] asm("_binary_src_boards_tpager_splash_png_end");
+#endif
 #ifndef FW_VERSION
 #define FW_VERSION ""
-#endif
 #endif
 static void loraLabel(char *t, size_t n);
 static int radioSf = 12; static float radioBw = 125.0f; static double radioFreq = 433.775;   // the channel the radio is set to now (the settings give it; loraparams.h)
@@ -791,15 +794,18 @@ static bool gpsEverFix = false;                                      // any GPS 
 #include "gpsscreen.h"
 static bool helpOn = false; static int helpPage = 0;       // Help screen: page 0 = keys, page 1 = QR code for the SD card guide
 static const char *HELP_URL = "https://github.com/radiohound/lora-aprs-pager";
-#ifdef BOARD_TDECK
-// The start-up picture (the top half of the screen), with the version under it.
+// The start-up picture (the top half of the screen), with the version under it (T-Deck: centred under the picture; pager: at the right, between the tag line and the web address).
 static void drawSplash(lgfx::LovyanGFX &D) {
   D.drawPng(splashStart, (uint32_t)(splashEnd - splashStart), 0, 0);
   D.setTextSize(1); D.setFont(smooth11()); D.setTextColor(D.color565(120, 140, 165), D.color565(6, 14, 28));
-  D.setCursor((SCREEN_W - (int)D.textWidth(FW_VERSION)) / 2, 105); D.print(FW_VERSION);
+#if SCREEN_NARROW
+  D.setCursor((SCREEN_W - (int)D.textWidth(FW_VERSION)) / 2, 105);
+#else
+  D.setCursor(264, 77);
+#endif
+  D.print(FW_VERSION);
   D.setFont(&lgfx::fonts::Font0);
 }
-#endif
 // ---- Map credits: the credits.txt files that come with the maps (/LoRa_Tracker/Vector/ and the raster region's folder). Shown at start-up
 // for at least 5 s, until there is a GPS fix (60 s at most) or any key or the knob closes it; again in Help.
 static std::vector<std::string> creditLines, creditHelp;                // wrapped for the small window, and for the Help page
@@ -1533,9 +1539,7 @@ static void render() {
     D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(cx - 6 * (int)strlen(a), 146); D.print(a);
     D.setTextColor(TFT_WHITE); D.setCursor(cx - 6 * (int)strlen(b), 168); D.print(b); D.setTextSize(1);
   }
-#ifdef BOARD_TDECK
   if (creditsOn && creditsOnSplash) drawSplash(D);
-#endif
   if (creditsOn) drawCredits(D);
   if (mainMenu.on) drawMainMenu(D);
   if (helpOn) drawHelp(D);
@@ -1870,11 +1874,9 @@ void setup() {
 #endif
   tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
-#ifdef BOARD_TDECK
   // the start-up picture, with the version under it: reading the card takes a moment
   drawSplash(tft);
   tft.setTextColor(TFT_GREEN, TFT_BLACK);
-#endif
   if (xpOk) { haptic.begin(xp); haptic.enabled = S.haptic; }
   fb.setPsram(true); fb.setColorDepth(16); fbOk = fb.createSprite(tft.width(), tft.height()) != nullptr;
 
@@ -1929,13 +1931,10 @@ void setup() {
   say("TEST BUILD: transmitting is OFF");
 #endif
   creditsLoad(); creditsOn = !noMaps || haveVector; creditsAt = millis();
-#ifdef BOARD_TDECK
   creditsOnSplash = creditsOn;
   if (creditsOn) drawCredits(tft);                            // under the start-up picture already on the screen
-#endif
   if (noMaps && !haveVector && !rstIsCrash((int)esp_reset_reason())) say(noCard ? "No SD card: positions only, no maps" : "No maps on the card: positions only");
   if (noCard && cardWhy != CARD_NO_ANSWER) { say(cardFormatMessage(cardWhy)); noticeUntil = millis() + 20000; }     // a card is there: say what is wrong, long enough to read
-#ifdef BOARD_TDECK
   // The start-up sound over the start-up picture, which stays until the sound has finished. Not after a crash or a restart of its own (a fault in a
   // pocket should not announce itself), and with the sound switched off the map comes straight away.
   { const int why = (int)esp_reset_reason();
@@ -1948,7 +1947,6 @@ void setup() {
         creditsAt = millis();                                 // the map credits' time starts when they can be seen
       }
     } }
-#endif
   appReady = true;
   render();
 #ifdef BOARD_TDECK
