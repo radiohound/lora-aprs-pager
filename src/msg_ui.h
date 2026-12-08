@@ -251,6 +251,11 @@ struct MsgUi {
       else if (ch == 'm') close();                       // M = back to the map from the list or a thread (in compose it is a letter)
       else if (raw == KEY_ENTER) openCompose(peer.c_str());
       else if (ch == 'd') act(A_DEL_MSG);
+      else if (ch == 'r') {                              // R = read the selected message aloud, the way a new one is (nothing is sent: no acknowledgement)
+        auto th = M.thread(peer);
+        if (thrSel >= 0 && thrSel < (int)th.size() && !M.m[th[thrSel]].out) { const msg::Msg &mm = M.m[th[thrSel]]; speakDue = speakMessage(mm.peer, mm.text); msgSoundDue = SOUND_SAY; }
+        else say("R reads a received message aloud");
+      }
     } else if (scr == UI_COMPOSE) {
       TextEdit &te = focus == 0 ? to : body;
       TextEdit::R r = te.feed(raw, down);
@@ -448,7 +453,7 @@ struct MsgUi {
     }
     D.setTextSize(1);
     if (th.empty()) { D.setTextColor(C_GRAY, C_BG); D.setCursor(20, 90); D.print("No messages with this station."); }
-    footer(D, SCREEN_NARROW ? "roll: select  press: reply  hold: menu  M: map" : "turn: select  press: reply  hold: menu  Backspace: list  M: map");
+    footer(D, SCREEN_NARROW ? "roll: select  press: reply  hold: menu  M: map" : "turn: select  press: reply  hold: menu  R: read aloud  Backspace: list  M: map");
   }
   // a queued message that has an earlier open message to the same station ahead of it
   bool heldBehind(const std::vector<size_t> &th, size_t pos) const {
