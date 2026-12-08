@@ -2040,6 +2040,9 @@ static int batNotice = 0;                                 // a battery warning (
 // ---- Screen timeout: dims, then the backlight goes off. No lock screen: any key or knob turn brings it back at once, showing what was there.
 // When the backlight was fully off, that first touch only wakes the screen (a key pressed in a pocket does nothing); when merely dimmed it also acts.
 static int screenState = 0;                               // 0 full, 1 dim, 2 off
+#ifdef GAUGE_LOG
+#include "gaugelog.h"                                  // measurement build only: gauge current log (serial command PG)
+#endif
 static uint32_t lastActivity = 0;
 static void vcKeepAwake() { lastActivity = millis(); }
 #ifdef BOARD_TDECK
@@ -3286,7 +3289,13 @@ static void lightSleepOnce() {
   // So the speed is 80 MHz for the sleep itself, and goes back down afterwards.
   const bool slowClock = getCpuFrequencyMhz() < 80;
   if (slowClock) cpuSet(80);
+#ifdef GAUGE_LOG
+  const uint32_t glT0 = millis();
+#endif
   esp_light_sleep_start();
+#ifdef GAUGE_LOG
+  glNaps++; glNapMs += millis() - glT0;
+#endif
   if (slowClock) cpuSet(40);
   pstage(3); plogRtc.beats++;
   lightSlept = true;
@@ -3485,6 +3494,9 @@ static void touchTick() {                                     // every pass of t
 void loop() {
   esp_task_wdt_reset(); pstage(5);
   rstHistAlive();
+#ifdef GAUGE_LOG
+  glTick();
+#endif
 #if defined(BOARD_TDECK) && KB_LEASE
   kbLeaseTick();                                                  // (-DKB_LEASE=1 only) our keyboard firmware may sleep only while this keeps being said (kbproto.h)
 #endif
@@ -3619,6 +3631,9 @@ void loop() {
             else if (m == 3) { tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); }
             dirty = true;
           }
+#ifdef GAUGE_LOG
+          else if (cmd[1] == 'Q') { glPrint(); }                                  // PQ: the gauge log (PG is taken: GPS power)
+#endif
           else if (cmd[1] == 'L') { int b = tft.getBrightness(); Serial.printf("backlight: driver holds %d, screen state %d (0 on, 1 dim, 2 off)\n", b, screenState); if (screenState == 2) { tft.setBrightness(0); Serial.println("set to 0 again"); } }
           else if (cmd[1] == 'O') {                                               // PO<seconds>: screen-off time, saved (dim comes at half of it)
             int v = atoi(cmd + 2);
