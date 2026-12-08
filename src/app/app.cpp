@@ -600,37 +600,44 @@ static void drawListPanel(lgfx::LovyanGFX &D, int H) {
   ncText(D, smooth11(), 8, dy + 55, TFT_WHITE, NC_CARD, l);
 }
 #else
+static void drawRelayIcon(lgfx::LovyanGFX &D, int x, int y, uint16_t c);        // below (the Full List's relay symbol)
+// The list beside the map (view 0). Smooth bold call signs and the relay symbol; the small text (age, distance, the details) in the old pixel font; units with a space.
+// Rows are 26 px: the call sign (13 from row+2) and the line under it (8 from row+16). With the 50 px details block that leaves six rows on the 222 px screen.
 static void drawListPanel(lgfx::LovyanGFX &D, int H) {
   D.fillRect(0, 0, LIST_W, H, TFT_BLACK); D.drawFastVLine(LIST_W - 1, 0, H, TFT_DARKGREY);
-  D.setTextSize(1); D.setTextColor(TFT_CYAN, TFT_BLACK); D.setCursor(2, 2);
+  D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextColor(TFT_CYAN, TFT_BLACK); D.setCursor(2, 3);
   D.printf("%d heard  %s", nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "recent");
-  const int rowH = 12, y0 = 14, detailH = 50, rows = (H - y0 - detailH) / rowH;
+  const int rowH = 26, y0 = 14, detailH = 50, rows = (H - y0 - detailH) / rowH;
   int sel = selIndex(), first = constrain(sel - rows / 2, 0, nOrd > rows ? nOrd - rows : 0);
+  const uint16_t DARK_YELLOW = 0x8400, DARK_GREEN = 0x0400;                        // for the line under the call sign on the yellow selected row
   for (int r = 0; r < rows && first + r < nOrd; r++) {
     const Station &st = stations[order[first + r]];
     unsigned long age = (millis() - st.heard) / 1000;
-    char ds[10] = "--", as[8]; if (sdist[order[first + r]] >= 0) geoFmtDist(ds, sizeof ds, sdist[order[first + r]]);
-    geoFmtAge(as, sizeof as, age);
+    char as[8]; geoFmtAge(as, sizeof as, age);
     bool isSel = (first + r == sel);
-    uint16_t fg = isSel ? TFT_BLACK : (age > 3600 ? TFT_DARKGREY : TFT_WHITE), bg = isSel ? TFT_YELLOW : TFT_BLACK;
-    D.fillRect(0, y0 + r * rowH, LIST_W - 1, rowH, bg);
-    D.setTextColor(fg, bg); D.setCursor(2, y0 + r * rowH + 2);
-    D.printf("%-9.9s%5s %4s", st.call, ds, as);
+    uint16_t fg = isSel ? TFT_BLACK : (age > 3600 ? C_GRAY : TFT_WHITE), bg = isSel ? TFT_YELLOW : TFT_BLACK;
+    const int y = y0 + r * rowH;
+    D.fillRect(0, y, LIST_W - 1, rowH, bg);
+    const int cw = ncText(D, smooth12b(), 4, y + 2, fg, bg, st.call);
+    if (st.via[0]) drawRelayIcon(D, 4 + cw + 4, y + 2, isSel ? DARK_YELLOW : TFT_YELLOW);
+    D.setFont(&lgfx::fonts::Font0); D.setTextSize(1);
+    D.setTextColor(isSel ? (uint16_t)0x4208 : C_GRAY, bg); D.setCursor(LIST_W - 2 - 6 * (int)strlen(as) - 3, y + 4); D.print(as);
+    if (gps.fix.valid && !st.noPos && sdist[order[first + r]] >= 0) {
+      char ds[10], ln[24]; geoFmtDist(ds, sizeof ds, sdist[order[first + r]], true); double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); snprintf(ln, sizeof ln, "%s %s", ds, geoCompass(b));
+      D.setTextColor(isSel ? (st.via[0] ? DARK_YELLOW : DARK_GREEN) : (st.via[0] ? (uint16_t)TFT_YELLOW : (uint16_t)TFT_GREEN), bg); D.setCursor(4, y + 16); D.print(ln);
+    }
   }
   // detail of the selected station
   int dy = H - detailH; D.drawFastHLine(0, dy - 1, LIST_W - 1, TFT_DARKGREY);
-  D.setTextColor(TFT_WHITE, TFT_BLACK);
   if (nOrd) {
     const Station &st = stations[order[sel]];
-    D.setCursor(2, dy + 2); D.setTextColor(TFT_YELLOW, TFT_BLACK); D.printf("%-15.15s", st.call); drawSymbol(D, LIST_W - 17, dy + 10, st.table, st.sym);
-    D.setTextColor(TFT_WHITE, TFT_BLACK);
-    D.setCursor(2, dy + 14);
-    if (gps.fix.valid && !st.noPos) { double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[sel]]);
-                         D.printf("%3.0f %-2s  %-9s", b, geoCompass(b), ds); }
+    ncText(D, smooth12b(), 4, dy + 1, TFT_YELLOW, TFT_BLACK, st.call); drawSymbol(D, LIST_W - 17, dy + 10, st.table, st.sym);
+    D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextColor(TFT_WHITE, TFT_BLACK);
+    D.setCursor(2, dy + 16);
+    if (gps.fix.valid && !st.noPos) { double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[sel]], true); D.printf("%3.0f %-2s  %-9s", b, geoCompass(b), ds); }
     else D.printf(st.noPos ? "position not known  " : "no GPS: no distance ");
-    char as[8]; geoFmtAge(as, sizeof as, (millis() - st.heard) / 1000);
     D.setCursor(2, dy + 26); D.printf("rssi %.0f snr %+.1f", st.rssi, st.snr);
-    D.setCursor(2, dy + 38); if (st.noPos) D.print("repeated our packet"); else D.printf("%.4f %.4f", st.lat, st.lon);
+    D.setCursor(2, dy + 36); if (st.noPos) D.print("repeated our packet"); else D.printf("%.4f %.4f", st.lat, st.lon);
   }
 }
 #endif
@@ -1507,11 +1514,16 @@ static void render() {
     const int cw = ncWidth(D, smooth10(), c) + 10; D.fillRoundRect(W - cw - 2, H - 15, cw, 14, 6, TFT_BLACK); ncText(D, smooth10(), W - cw + 3, H - 14, TFT_WHITE, TFT_BLACK, c);
   }
 #else
-  D.setCursor(x0 + 2, H - 10);
-  D.setTextColor(TFT_WHITE, TFT_BLACK);
-  D.printf(" %.4f %.4f ", clat, clon);
-  if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); D.printf("TX %02d:%02d ", bt.hour, bt.min); }
-  drawClockBat(D, W - 3, H - 10, TFT_BLACK, !(SCREEN_NARROW && x0 > 0), true);   // narrow, beside the list: no room for the date
+  {   // the position and the clock, each on a rounded black patch with room round the small pixel-font text (as on the T-Deck)
+    char p[48]; int n = snprintf(p, sizeof p, "%.4f %.4f", clat, clon);
+    if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); snprintf(p + n, sizeof p - n, "  TX %02d:%02d", bt.hour, bt.min); }
+    D.fillRoundRect(x0 + 3, H - 17, 6 * (int)strlen(p) + 12, 14, 6, TFT_BLACK);
+    D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextColor(TFT_WHITE, TFT_BLACK); D.setCursor(x0 + 9, H - 14); D.print(p);
+    char c[32] = "--:--"; const uint32_t u = utcNow();
+    if (u) { LocalTime lt = clockLocal(u, S.utcOffset, S.usDst); clockFmt(c, sizeof c, lt); } else strcpy(c, "no time yet");
+    if (batPct >= 0 && !S.batIcon) snprintf(c + strlen(c), sizeof c - strlen(c), " %d%%%s", batPct, batCharging ? "+" : "");
+    const int cw = 6 * (int)strlen(c) + 12; D.fillRoundRect(W - cw - 3, H - 17, cw, 14, 6, TFT_BLACK); D.setCursor(W - cw + 3, H - 14); D.print(c);
+  }
 #endif
   drawBatIcon(D, W);
   if (nothingHere && !mainMenu.on && !helpOn) {
