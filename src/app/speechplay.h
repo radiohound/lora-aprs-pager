@@ -10,8 +10,7 @@ static std::atomic<bool> speechPlayed{false}, speechStopAsked{false};
 static bool speechSoundOk = true;
 static uint32_t speechAskedAt = 0, speechFirstAt = 0, speechWaits = 0;
 static std::string speechWords;
-#ifdef BOARD_TDECK
-static const int16_t *clipData = nullptr; static size_t clipCount = 0;     // a recorded sound played the same way as speech (the start-up sound)
+static const int16_t *clipData = nullptr; static size_t clipCount = 0;     // a recorded sound played the same way as speech (the start-up sound; both boards)
 static void clipTask(void *) {
   SpkSend send(speechSoundOk); send.feedDog = false;
   send(nullptr, 960);
@@ -20,7 +19,6 @@ static void clipTask(void *) {
   speechPlayed.store(true);
   vTaskDelete(nullptr);
 }
-#endif
 
 static void speechTask(void *) {
   SpkSend send(speechSoundOk); send.feedDog = false;
@@ -41,9 +39,7 @@ template <class Expander> static void speechFinish(Expander &xp, bool stopped) {
   if (!speechOn) return;
   speechStopAsked.store(true);
   if (speechSpeakerUp) { while (!speechPlayed.load()) { delay(5); esp_task_wdt_reset(); } spkEnd(xp, speechSoundOk); speechSpeakerUp = false; }
-#ifdef BOARD_TDECK
   if (clipData) { clipData = nullptr; speechOn = false; return; }
-#endif
   bool made = ttsEnd();
   speechOn = false;
   Serial.printf("tts: \"%s\" %s, first sound after %lu ms, made %.1f s in %lu ms, waited for the engine %lu times%s\n", speechWords.c_str(), made ? "said" : "FAILED",
@@ -57,7 +53,6 @@ template <class Expander> static bool speechBegin(Expander &xp, const std::strin
   speechOn = true;
   return true;
 }
-#ifdef BOARD_TDECK
 // Begins to play recorded samples (they must stay where they are) and returns at once. Anything else that takes the speaker stops them.
 template <class Expander> static bool clipBegin(Expander &xp, const int16_t *samples, size_t count) {
   speechFinish(xp, true);
@@ -67,13 +62,10 @@ template <class Expander> static bool clipBegin(Expander &xp, const int16_t *sam
   if (xTaskCreatePinnedToCore(clipTask, "clip", 4 * 1024, nullptr, 3, nullptr, 0) != pdPASS) { speechPlayed.store(true); speechFinish(xp, false); return false; }
   return true;
 }
-#endif
 // Every pass of the loop. Returns false when speech that was asked for could not be made or played.
 template <class Expander> static bool speechPoll(Expander &xp) {
   if (!speechOn) return true;
-#ifdef BOARD_TDECK
   if (clipData) { if (speechPlayed.load()) speechFinish(xp, false); return true; }
-#endif
   if (!speechSpeakerUp) {
     if (!ttsDone() && ttsMade() < SPEECH_LEAD) { if (ttsOverdue()) speechFinish(xp, true); return true; }   // (ttsEnd then waits, and the watchdog acts)
     if (!ttsMade() || !spkBegin(xp)) { speechFinish(xp, false); return false; }
