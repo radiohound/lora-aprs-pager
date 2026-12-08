@@ -24,6 +24,9 @@ int main() {
   char b2[16];
   geoFmtDist(b2, sizeof b2, 0.85); expect(strcmp(b2, "850m") == 0, "850 m");
   geoFmtDist(b2, sizeof b2, 7.46); expect(strcmp(b2, "7.5km") == 0, "7.5 km");
+  geoFmtDist(b2, sizeof b2, 0.85, true); expect(strcmp(b2, "850 m") == 0, "850 m with a space");
+  geoFmtDist(b2, sizeof b2, 7.46, true); expect(strcmp(b2, "7.5 km") == 0, "7.5 km with a space");
+  geoFmtDist(b2, sizeof b2, 23.4, true); expect(strcmp(b2, "23 km") == 0, "23 km with a space");
   geoFmtDist(b2, sizeof b2, 67.6); expect(strcmp(b2, "68km") == 0, "68 km");
   geoFmtAge(b2, sizeof b2, 45); expect(strcmp(b2, "45s") == 0, "45 s");
   geoFmtAge(b2, sizeof b2, 180); expect(strcmp(b2, "3m") == 0, "3 m");

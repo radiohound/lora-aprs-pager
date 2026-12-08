@@ -698,6 +698,7 @@ static void drawRelayIcon(lgfx::LovyanGFX &D, int x, int y, uint16_t c) {
 static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   D.fillScreen(TFT_BLACK);
   // Wide screens: the list on the left, the selected station on the right. Smoothed letters (smoothfonts.h) placed by the top of their cell:
+  // SMALL TEXT (the detail lines, the packet, the footer) uses the old pixel font: Walter compared it with smooth 10, 11 and 12 on the real screen and found it more readable at that size.
   // size 10 = 10 px high, 11 = 12, 12 = 13, 13 = 14, 15 bold = 16, 20 bold = 21. A row is 30 px: the name (16 from row+1) and the line under it (12 from row+17). A relayed station has the relay symbol after its name and its distance in yellow; no symbol = heard directly.
   const int rowH = 30, top = 14, LW = 196, rows = (H - top - 12) / rowH;
   D.fillRect(0, 0, W, 13, C_BAR);
@@ -721,8 +722,8 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     char as[8]; geoFmtAge(as, sizeof as, age); if (fresh) strcpy(as, "NEW"); ncRight(D, smooth13(), LW - 6, y + 3, fresh ? TFT_GREEN : C_GRAY, bg, as);
     if (isSel) D.drawRect(0, y, LW, rowH, TFT_YELLOW);                                                // the selected row keeps a yellow frame even when lit green
     char info[40] = "";                                                                                  // the distance and direction; empty with no GPS fix or no position
-    if (gps.fix.valid && !st.noPos) { char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[first + r]]); double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); snprintf(info, sizeof info, "%s %s", ds, geoCompass(b)); }
-    if (info[0]) ncText(D, smooth11(), 30, y + 17, st.via[0] ? TFT_YELLOW : TFT_GREEN, bg, info);
+    if (gps.fix.valid && !st.noPos) { char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[first + r]], true); double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); snprintf(info, sizeof info, "%s %s", ds, geoCompass(b)); }
+    if (info[0]) { D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextColor(st.via[0] ? TFT_YELLOW : TFT_GREEN, bg); D.setCursor(30, y + 19); D.print(info); }   // small text: the old pixel font
   }
   // detail of the selected station
   const int X = LW + 8; int y = 18; const int DW = W - X - 4;       // DW: the width the detail lines may use
@@ -730,9 +731,9 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     const Station &st = stations[order[sel]];
     if (!drawSymbol(D, X + 12, y + 9, st.table, st.sym)) D.fillCircle(X + 12, y + 9, 4, TFT_YELLOW);
     int cw = ncText(D, smooth20b(), X + 30, y - 1, TFT_YELLOW, TFT_BLACK, st.call);
-    if (!strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS) ncText(D, smooth11(), X + 30 + cw + 8, y + 4, TFT_GREEN, TFT_BLACK, "JUST HEARD");
+    if (!strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS) { D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextColor(TFT_GREEN, TFT_BLACK); D.setCursor(X + 30 + cw + 8, y + 9); D.print("JUST HEARD"); }
     y += 30;
-    auto L = [&](uint16_t col, const char *t) { ncText(D, smooth12(), X, y, col, TFT_BLACK, t); y += 14; };
+    auto L = [&](uint16_t col, const char *t) { D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextColor(col, TFT_BLACK); D.setCursor(X, y + 2); D.print(t); y += 13; };   // 13 px a line: 8 px letters with room between
     char a1[8], a2[8], b[96]; geoFmtAge(a1, sizeof a1, (millis() - st.heard) / 1000); geoFmtAge(a2, sizeof a2, (millis() - st.first) / 1000);
     if (st.heardUtc) { char h[24], f[24]; clockStamp(h, sizeof h, st.heardUtc, utcNow(), S.utcOffset, S.usDst); clockStamp(f, sizeof f, st.firstUtc, utcNow(), S.utcOffset, S.usDst); snprintf(b, sizeof b, "Heard %s (%s ago)  #%u  first %s", h, a1, (unsigned)st.count, f); }
     else snprintf(b, sizeof b, "Heard %s ago   packet %u   first %s ago", a1, (unsigned)st.count, a2);
@@ -741,16 +742,16 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     snprintf(b, sizeof b, "Path: %s", st.path[0] ? st.path : "(none)"); L(TFT_WHITE, b);
     snprintf(b, sizeof b, "RSSI %.0f dBm    SNR %+.1f dB", st.rssi, st.snr); L(TFT_WHITE, b);
     if (st.noPos) L(TFT_WHITE, "Position not known yet"); else { snprintf(b, sizeof b, "Position %.4f %.4f", st.lat, st.lon); L(TFT_WHITE, b); }
-    if (gps.fix.valid && !st.noPos) { double bg = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[sel]]); snprintf(b, sizeof b, "%s from you, %.0f deg %s", ds, bg, geoCompass(bg)); L(TFT_WHITE, b); }
+    if (gps.fix.valid && !st.noPos) { double bg = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[sel]], true); snprintf(b, sizeof b, "%s from you, %.0f deg %s", ds, bg, geoCompass(bg)); L(TFT_WHITE, b); }
     snprintf(b, sizeof b, "Symbol  table %c  code %c", st.table, st.sym); L(TFT_WHITE, b);
-    auto wrapPx = [&](const std::string &t, const lgfx::IFont *f) { return pixWrap(t, DW, [&](const std::string &x) { return ncWidth(D, f, x.c_str()); }); };
-    if (st.comment[0]) { auto w = wrapPx(std::string("Comment: ") + st.comment, smooth12()); for (size_t i = 0; i < w.size() && i < 2; i++) L(TFT_WHITE, w[i].c_str()); }
-    y += 3; ncText(D, smooth11(), X, y, C_GRAY, TFT_BLACK, "Packet:"); y += 13;
-    auto raw = wrapPx(st.raw, smooth11());
-    for (size_t i = 0; i < raw.size() && y + 12 <= H - 12; i++) { ncText(D, smooth11(), X, y, 0xC618, TFT_BLACK, raw[i].c_str()); y += 12; }
+    D.setFont(&lgfx::fonts::Font0); D.setTextSize(1);
+    if (st.comment[0]) { std::vector<std::string> w; wrapInto(w, std::string("Comment: ") + st.comment, 46); for (size_t i = 0; i < w.size() && i < 2; i++) L(TFT_WHITE, w[i].c_str()); }
+    y += 3; D.setTextColor(C_GRAY, TFT_BLACK); D.setCursor(X, y); D.print("Packet:"); y += 11; D.setTextColor(0xC618, TFT_BLACK);
+    std::vector<std::string> raw; wrapInto(raw, st.raw, 46);
+    for (size_t i = 0; i < raw.size() && y + 10 <= H - 12; i++) { D.setCursor(X, y); D.print(raw[i].c_str()); y += 10; }
   }
   D.fillRect(0, H - 12, W, 12, C_BAR);
-  ncText(D, smooth11(), 4, H - 12, C_GRAY, C_BAR, "turn: select  press: message  hold: show on map  S: sort  L: next view");
+  D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextColor(C_GRAY, C_BAR); D.setCursor(4, H - 10); D.print("turn: select  press: message  hold: show on map  S: sort  L: next view");
 }
 #endif
 

@@ -24,10 +24,12 @@ inline const char *geoCompass(double deg) {
   return n[(int)floor((deg + 22.5) / 45.0) % 8];
 }
 // "850m", "7.5km", "68km"
-inline void geoFmtDist(char *b, size_t n, double km) {
-  if (km < 1.0) snprintf(b, n, "%dm", (int)(km * 1000.0 + 0.5));
-  else if (km < 10.0) snprintf(b, n, "%.1fkm", km);
-  else snprintf(b, n, "%dkm", (int)(km + 0.5));
+// space: write "609 m" / "1.6 km" (the usual way, as "-54 dBm"); without it "609m" / "1.6km", which the narrow screens use because they have little room.
+inline void geoFmtDist(char *b, size_t n, double km, bool space = false) {
+  const char *sp = space ? " " : "";
+  if (km < 1.0) snprintf(b, n, "%d%sm", (int)(km * 1000.0 + 0.5), sp);
+  else if (km < 10.0) snprintf(b, n, "%.1f%skm", km, sp);
+  else snprintf(b, n, "%d%skm", (int)(km + 0.5), sp);
 }
 // Metres on the ground that one screen pixel covers, on the web map grid (256 px tiles) at this latitude and zoom.
 inline double geoMetresPerPixel(double lat, int zoom) { return 156543.03392 * cos(lat * 3.14159265358979323846 / 180.0) / (double)(1UL << zoom); }
