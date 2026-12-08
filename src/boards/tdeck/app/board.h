@@ -49,7 +49,10 @@ static bool boardPowerOn(XL9555 &) {
 // is driven high for a few milliseconds to wake it. It answers at one of two addresses.
 static uint8_t boardTouchAt = 0; static bool boardTouchSlept = false;      // where it answered (0: nowhere), and whether it took the command
 static void boardTouchSleep() {
-  for (uint8_t a : {0x5D, 0x14}) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { boardTouchAt = a; break; } }
+  for (int tries = 0; tries < 20 && !boardTouchAt; tries++) {         // it is not always ready right after the power is switched on (seen with Arduino-ESP32 3.x): ask again for up to 0.4 s
+    for (uint8_t a : {0x5D, 0x14}) { Wire.beginTransmission(a); if (Wire.endTransmission() == 0) { boardTouchAt = a; break; } }
+    if (!boardTouchAt) delay(20);
+  }
   if (!boardTouchAt) return;
   pinMode(PIN_TOUCH_INT, OUTPUT); digitalWrite(PIN_TOUCH_INT, LOW);
   Wire.beginTransmission(boardTouchAt); Wire.write(0x80); Wire.write(0x40); Wire.write(0x05);
