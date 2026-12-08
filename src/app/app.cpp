@@ -860,8 +860,7 @@ static void drawCredits(lgfx::LovyanGFX &D) {
   D.setFont(&lgfx::fonts::Font0);
 #endif
 }
-#ifdef BOARD_TDECK
-// The last beat of the start-up: the logo and credits fade out, my icon and call sign show for 1.25 s, then that fades out to the map.
+// The last beat of the start-up: the logo and credits fade out, my icon and call sign show for 1.25 s, then that fades out to the map. (Both boards.)
 // The fades are the backlight going down and up; the picture is changed while it is dark.
 static void fadeTo(int level, int ms) {
   const int from = tft.getBrightness(), steps = 12;
@@ -869,16 +868,17 @@ static void fadeTo(int level, int ms) {
 }
 static void drawMyStartScreen() {
   const uint16_t bg = tft.color565(6, 14, 28);
+  const int dy = (SCREEN_H - 240) / 2;                                      // the layout is for 240 px: the pager's screen is 222
   tft.fillScreen(bg);
   lgfx::LGFX_Sprite icon(&tft);                                             // my symbol at twice its size (more looks fuzzy)
   icon.setColorDepth(16);
   if (icon.createSprite(ICON, ICON)) {
     icon.fillScreen(bg);
-    if (drawSymbol(icon, ICON / 2, ICON / 2, S.table, S.sym)) { icon.setPivot(0, 0); icon.pushRotateZoom(&tft, SCREEN_W / 2 - ICON, 76, 0.0f, 2.0f, 2.0f); }
+    if (drawSymbol(icon, ICON / 2, ICON / 2, S.table, S.sym)) { icon.setPivot(0, 0); icon.pushRotateZoom(&tft, SCREEN_W / 2 - ICON, 76 + dy, 0.0f, 2.0f, 2.0f); }
     icon.deleteSprite();
   }
   tft.setTextSize(1); tft.setFont(&lgfx::fonts::DejaVu24); tft.setTextColor(TFT_WHITE, bg);
-  tft.setCursor((SCREEN_W - (int)tft.textWidth(S.call)) / 2, 138); tft.print(S.call);
+  tft.setCursor((SCREEN_W - (int)tft.textWidth(S.call)) / 2, 138 + dy); tft.print(S.call);
   tft.setFont(&lgfx::fonts::Font0);
 }
 static void myStartScreen() {
@@ -886,16 +886,11 @@ static void myStartScreen() {
   fadeTo(0, 300); drawMyStartScreen(); fadeTo(level, 300); delay(1250); fadeTo(0, 300);
   tft.fillScreen(TFT_BLACK); tft.setBrightness(level);                       // the map is drawn next (dirty), over the black
 }
-#endif
 static void creditsClose() {
   if (!creditsOn) return;
-#ifdef BOARD_TDECK
   const bool fromSplash = creditsOnSplash;
-#endif
   creditsOn = creditsOnSplash = false; dirty = true;
-#ifdef BOARD_TDECK
   if (fromSplash && S.call[0]) myStartScreen();
-#endif
 }
 static bool tcalOn();                                       // the touch screen set-up is on the screen: nothing else may draw over it
 static void creditsTick(bool visible) {
