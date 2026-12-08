@@ -689,11 +689,17 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   ncText(D, smooth10(), 6, H - 12, NC_SOFT, NC_PAGE, "roll: select  press: message  hold: map  S L: view");
 }
 #else
+// The relay symbol: a dot with a wave either side (the look of the antenna icon), 15 x 14 px. Marks a station heard through a digipeater.
+static void drawRelayIcon(lgfx::LovyanGFX &D, int x, int y, uint16_t c) {
+  const int cx = x + 7, cy = y + 6;
+  D.fillCircle(cx, cy, 2, c);
+  for (int r : {4, 7}) { D.fillArc(cx, cy, r - 1, r, 310, 360, c); D.fillArc(cx, cy, r - 1, r, 0, 50, c); D.fillArc(cx, cy, r - 1, r, 130, 230, c); }
+}
 static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   D.fillScreen(TFT_BLACK);
   // Wide screens: the list on the left, the selected station on the right. Smoothed letters (smoothfonts.h) placed by the top of their cell:
-  // size 10 = 10 px high, 11 = 12, 12 = 13, 15 bold = 16, 20 bold = 21. A row is 26 px: the name (16) and the line under it (10) fill it exactly.
-  const int rowH = 26, top = 14, LW = 196, rows = (H - top - 12) / rowH;
+  // size 10 = 10 px high, 11 = 12, 12 = 13, 13 = 14, 15 bold = 16, 20 bold = 21. A row is 30 px: the name (16 from row+1) and the line under it (12 from row+17). A relayed station has the relay symbol after its name and its distance in yellow; no symbol = heard directly.
+  const int rowH = 30, top = 14, LW = 196, rows = (H - top - 12) / rowH;
   D.fillRect(0, 0, W, 13, C_BAR);
   { char rl[8], hd[48]; loraLabel(rl, sizeof rl); snprintf(hd, sizeof hd, "FULL LIST  %s  %d heard  %s", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "newest"); ncText(D, smooth11(), 4, 0, TFT_CYAN, C_BAR, hd); }   // at most about 205 px: ends before the clock (214)
   bool follow = lastKnobAt == 0 || millis() - lastKnobAt > FOLLOW_PAUSE_MS;
@@ -709,14 +715,14 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     bool fresh = !strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS;                // heard a moment ago: lit up in green
     uint16_t bg = fresh ? 0x0460 : (isSel ? C_SEL : TFT_BLACK), fg = fresh ? TFT_WHITE : (isSel ? TFT_YELLOW : (age > 3600 ? C_GRAY : TFT_WHITE));
     D.fillRect(0, y, LW, rowH, bg);
-    if (!drawSymbol(D, 14, y + 13, st.table, st.sym)) D.fillCircle(14, y + 13, 4, TFT_YELLOW);
-    ncText(D, smooth15b(), 30, y, fg, bg, st.call);
-    char as[8]; geoFmtAge(as, sizeof as, age); if (fresh) strcpy(as, "NEW"); ncRight(D, smooth10(), LW - 6, y + 2, fresh ? TFT_GREEN : C_GRAY, bg, as);
+    if (!drawSymbol(D, 14, y + 15, st.table, st.sym)) D.fillCircle(14, y + 15, 4, TFT_YELLOW);
+    const int cw = ncText(D, smooth15b(), 30, y + 1, fg, bg, st.call);
+    if (st.via[0]) drawRelayIcon(D, 30 + cw + 6, y + 3, TFT_YELLOW);
+    char as[8]; geoFmtAge(as, sizeof as, age); if (fresh) strcpy(as, "NEW"); ncRight(D, smooth13(), LW - 6, y + 3, fresh ? TFT_GREEN : C_GRAY, bg, as);
     if (isSel) D.drawRect(0, y, LW, rowH, TFT_YELLOW);                                                // the selected row keeps a yellow frame even when lit green
-    char info[40] = "", line[64];
-    if (gps.fix.valid && !st.noPos) { char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[first + r]]); double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); snprintf(info, sizeof info, "%s %s  ", ds, geoCompass(b)); }
-    snprintf(line, sizeof line, "%s%s", info, st.via[0] ? "digipeated" : "direct");
-    ncText(D, smooth10(), 30, y + 15, st.via[0] ? TFT_YELLOW : TFT_GREEN, bg, line);
+    char info[40] = "";                                                                                  // the distance and direction; empty with no GPS fix or no position
+    if (gps.fix.valid && !st.noPos) { char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[first + r]]); double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); snprintf(info, sizeof info, "%s %s", ds, geoCompass(b)); }
+    if (info[0]) ncText(D, smooth11(), 30, y + 17, st.via[0] ? TFT_YELLOW : TFT_GREEN, bg, info);
   }
   // detail of the selected station
   const int X = LW + 8; int y = 18; const int DW = W - X - 4;       // DW: the width the detail lines may use
@@ -3466,6 +3472,21 @@ static void touchTick() {                                     // every pass of t
   else if (e.kind == TG_ZOOM) touchZoom(e.steps);
 }
 #endif
+#ifdef UI_DEMO
+// MEASUREMENT/SCREENSHOT BUILD ONLY (env:uidemo): sample conversations, all already delivered or received, so that nothing is queued for sending.
+static void uiDemoMessages(bool on) {
+  while (!M.m.empty()) M.silentRemove(M.m.back().seq);
+  if (!on) { dirty = true; return; }
+  struct D { const char *peer; const char *text; bool out; int agoS; int rssi; int snr4; bool unread; };
+  static const D rows[] = {
+    {"K6ATV-22", "ok 73", false, 10800, -104, 18, false}, {"N0DEMO-5", "Where are you now?", true, 4200, 0, 0, false}, {"N0DEMO-5", "On my way, back in 10 minutes", false, 3600, -88, 26, false},
+    {"K6ATV-6", "Are you on the hill today? I can hear you well.", false, 300, -97, 18, true}, {"K6ATV-6", "Yes, up here until about five.", true, 180, 0, 0, false},
+    {"K6ATV-6", "Great, I will call you from the trail.", false, 60, -97, 20, true}, {"K6ATV-6", "See you at the top. Bring water, it is hot.", true, 20, 0, 0, false}};
+  uint32_t seq = 9000, now = utcNow(); if (!now) now = 1800000000;
+  for (const D &r : rows) { msg::Msg x; x.seq = seq++; x.epoch = now - r.agoS; strncpy(x.peer, r.peer, 9); strncpy(x.text, r.text, sizeof x.text - 1); x.out = r.out; x.state = r.out ? msg::S_ACKED : msg::S_RECEIVED; x.read = !r.unread; x.rssi = r.rssi; x.snr4 = r.snr4; M.m.push_back(x); }
+  dirty = true;
+}
+#endif
 void loop() {
   esp_task_wdt_reset(); pstage(5);
   rstHistAlive();
@@ -3606,6 +3627,9 @@ void loop() {
             else if (m == 3) { tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); }
             dirty = true;
           }
+#ifdef UI_DEMO
+          else if (cmd[1] == 'M') { uiDemoMessages(cmd[2] == '1'); }              // PM1 loads sample conversations for screenshots (nothing is sent), PM0 removes them again
+#endif
 #ifdef GAUGE_LOG
           else if (cmd[1] == 'Q') { glPrint(); }                                  // PQ: the gauge log (PG is taken: GPS power)
 #endif
