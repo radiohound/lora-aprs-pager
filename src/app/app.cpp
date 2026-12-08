@@ -1645,6 +1645,9 @@ static void vsPollKeys() { if (spkI2cLock) { if (xSemaphoreTake(spkI2cLock, 0) !
 }    // Backspace counts once, when pressed
 static bool vsHwPtt() { vsPollKeys(); return vsKeys.space && !vsEndReq; }
 static bool vsHwOn() { return vcOnVoice && vcCall.state() == vc::IN_CALL; }
+#ifdef BOARD_TDECK
+static uint32_t vsDiagAt = 0;
+#endif
 static bool vsHwEnd() { return vsEndReq; }
 static bool vsHwSpeak(bool (*next)(SpkSend &)) { return spkPlayStream(xp, [&](SpkSend &s) { return next(s); }, nullptr); }
 static bool vsHwSend(const uint8_t *d, int n) {
@@ -1691,12 +1694,28 @@ static void vsHwService() {
   if (vsUi.mode == 2) { if (millis() - drawAt >= 300) { drawAt = millis(); drawVoiceLight(); } }
   else if (millis() - drawAt >= 250) { drawAt = millis(); const uint32_t d0 = millis(); render(); const uint32_t d = millis() - d0; drawSum += d; drawN++; if (d > drawMax) drawMax = d;
     if (drawN >= 20) { Serial.printf("voice: screen redraw avg %lu ms, longest %lu ms (last %u)\n", (unsigned long)(drawSum / drawN), (unsigned long)drawMax, (unsigned)drawN); drawN = drawSum = drawMax = 0; } }
+  {                                                              // failsafes: the session must never be able to hold the unit
+    const uint32_t now = millis();
+#ifdef BOARD_TDECK
+#if KB_LEASE
+    if (spkI2cLock && xSemaphoreTake(spkI2cLock, 0) == pdTRUE) { kbLeaseTick(); xSemaphoreGive(spkI2cLock); }        // the keyboard's sleep lease is not renewed by loop() during a session
+#endif
+    if (vmKeysOkAt && now - vmKeysOkAt > 6000 && !vsEndReq) { vsEndReq = true; Serial.println("voice: FAILSAFE: the keyboard has not answered for 6 s: ending the call"); }
+#endif
+    if (vsUi.mode != 0 && now - vsUi.since > 45000 && !vsEndReq) { vsEndReq = true; Serial.printf("voice: FAILSAFE: mode %d for %lu s (a transmission is 32 s at most): ending the call\n", vsUi.mode, (unsigned long)((now - vsUi.since) / 1000)); }
+#ifdef BOARD_TDECK
+    if (now - vsDiagAt >= 5000) { vsDiagAt = now; Serial.printf("voice: diag mode %d for %lu s, keys answered %lu ms ago, space %d back %d, endReq %d, peerHeard %d, rx %d/%d, call state %d, playFinished %d\n", vsUi.mode, (unsigned long)((now - vsUi.since) / 1000), (unsigned long)(vmKeysOkAt ? now - vmKeysOkAt : 0), (int)vsKeys.space, (int)vsKeys.back, (int)vsEndReq, (int)vcCall.peerHeard(), vsUi.rxGot, vsUi.rxTotal, (int)vcCall.state(), (int)vsPlayFinished); }
+#endif
+  }
   if (vsUi.mode != 1) vcTick();                                  // the call's own clock; not while talking, a goodbye would collide with our packets
 }
 static bool vcInCall() { return vcOnVoice && vcCall.state() == vc::IN_CALL; }
 static void voiceSession() {
   const vc::Params p = vcCall.params(); const std::string peer = vcCall.peer();
   vsKeys = VmKeys(); vsBackSeen = false; vsEndReq = false;
+#ifdef BOARD_TDECK
+  vmKeysOkAt = 0; vsDiagAt = 0;
+#endif
 #ifdef BOARD_TDECK
   vsTouchStart();
 #endif

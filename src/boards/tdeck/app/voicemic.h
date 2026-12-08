@@ -113,12 +113,14 @@ static bool vmStart(int gainDb) {
 static void vmStop() { i2s_driver_uninstall(I2S_NUM_1); vmic::esStop(); }
 static bool vmBlock(int16_t *m256) { return vmic::readBlock(m256, vmic::chanRms); }
 struct VmKeys { bool space = false, back = false, enter = false; };
+static uint32_t vmKeysOkAt = 0;                    // when the keyboard chip last answered a read (the voice session ends itself if it stops answering)
 static bool vmKeysStart() {
   for (int i = 0; i < 700 && !vmic::kbRaw; i++) { Wire.beginTransmission(KB_I2C_ADDR); Wire.write(KB_CMD_RAW); vmic::kbRaw = Wire.endTransmission() == 0; if (!vmic::kbRaw) delay(5); }     // it may be asleep: it answers only for a moment once a second, so look often
   return vmic::kbRaw;
 }
 static void vmKeysStop() { if (vmic::kbRaw) { Wire.beginTransmission(KB_I2C_ADDR); Wire.write(KB_CMD_KEYS); Wire.endTransmission(); vmic::kbRaw = false; } }
 static void vmKeysPoll(VmKeys &k) {                // space is column 0 row 5, Enter column 3 row 3, Backspace column 4 row 3 (tdeck_keyboard/main.cpp); the trackball press counts as space
-  if (vmic::kbRaw) { uint8_t b[5]; if (Wire.requestFrom((uint8_t)KB_I2C_ADDR, (uint8_t)5) == 5) { for (int i = 0; i < 5; i++) b[i] = Wire.read(); k.space = (b[0] & 0x20) != 0; k.enter = (b[3] & 0x08) != 0; k.back = (b[4] & 0x08) != 0; } }
+  if (vmic::kbRaw) { uint8_t b[5]; if (Wire.requestFrom((uint8_t)KB_I2C_ADDR, (uint8_t)5) == 5) { for (int i = 0; i < 5; i++) b[i] = Wire.read(); k.space = (b[0] & 0x20) != 0; k.enter = (b[3] & 0x08) != 0; k.back = (b[4] & 0x08) != 0; vmKeysOkAt = millis(); }
+    else k.space = false; }                        // no answer: never go on with a space press that was only remembered
   if (ballPressed()) k.space = true;
 }
