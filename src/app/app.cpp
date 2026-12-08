@@ -522,6 +522,7 @@ static void drawHaloLabel(lgfx::LovyanGFX &D, int x, int y, const char *t) {
 // ---- Messages screens (they use the stations table, drawSymbol(), haptic and M above) ----
 #include "emoticons.h"
 #include "msg_ui.h"
+#include "narrowui.h"                                        // smoothed text helpers (ncText...): used on both screens now
 static MsgUi ui;
 
 // Messages are kept in the pager's flash (LittleFS on the "spiffs" partition), never on the SD card.
@@ -690,18 +691,18 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 #else
 static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
   D.fillScreen(TFT_BLACK);
-  // Wide screens: the list on the left, the selected station on the right. Narrow ones: three rows of the list, the station below them.
-  const int rowH = 26, top = 14, LW = SCREEN_NARROW ? SCREEN_W : 196, rows = SCREEN_NARROW ? 3 : (H - top - 12) / rowH;
-  D.fillRect(0, 0, W, 13, C_BAR); D.setTextSize(1); D.setTextColor(TFT_CYAN); D.setCursor(4, 3);
-  { char rl[8]; loraLabel(rl, sizeof rl); D.printf(SCREEN_NARROW ? "%s  %d heard  %s" : "FULL LIST  %s  %d heard  %s", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : SCREEN_NARROW ? "recent" : "newest"); }   // wide: at most 36 characters (216 px) so it ends before the clock (the old wording ran 24 to 48 px under it)
+  // Wide screens: the list on the left, the selected station on the right. Smoothed letters (smoothfonts.h) placed by the top of their cell:
+  // size 10 = 10 px high, 11 = 12, 12 = 13, 15 bold = 16, 20 bold = 21. A row is 26 px: the name (16) and the line under it (10) fill it exactly.
+  const int rowH = 26, top = 14, LW = 196, rows = (H - top - 12) / rowH;
+  D.fillRect(0, 0, W, 13, C_BAR);
+  { char rl[8], hd[48]; loraLabel(rl, sizeof rl); snprintf(hd, sizeof hd, "FULL LIST  %s  %d heard  %s", rl, nOrd, (sortByDistance && gps.fix.valid) ? "nearest" : "newest"); ncText(D, smooth11(), 4, 0, TFT_CYAN, C_BAR, hd); }   // at most about 205 px: ends before the clock (214)
   bool follow = lastKnobAt == 0 || millis() - lastKnobAt > FOLLOW_PAUSE_MS;
-  const char *ft = follow ? (SCREEN_NARROW ? "auto" : "Auto-showing each new packet") : (SCREEN_NARROW ? "paused" : "Paused: you turned the knob");   // the list jumps to each newly heard station until the knob is used, then waits 20 s
-  D.setTextColor(follow ? TFT_GREEN : TFT_YELLOW); D.setCursor(W - 6 * (int)strlen(ft) - 4 - (S.batIcon ? 36 : 0), 3); D.print(ft);
-  drawClockBat(D, SCREEN_NARROW ? 164 : 234, 3, C_BAR, false); drawBatIcon(D, W);        // time only here: the date would run into the status text
-  const int below = top + rows * rowH;                      // narrow: where the station below the list begins
-  if (SCREEN_NARROW) D.drawFastHLine(0, below + 1, W, TFT_DARKGREY); else D.drawFastVLine(LW, top, H - top - 12, TFT_DARKGREY);
+  const char *ft = follow ? "Auto-showing each new packet" : "Paused: you turned the knob";   // the list jumps to each newly heard station until the knob is used, then waits 20 s
+  ncRight(D, smooth11(), W - 4 - (S.batIcon ? 36 : 0), 0, follow ? TFT_GREEN : TFT_YELLOW, C_BAR, ft);
+  D.setFont(smooth11()); drawClockBat(D, 214, 0, C_BAR, false); D.setFont(&lgfx::fonts::Font0); drawBatIcon(D, W);        // time only here: the date would run into the status text
+  D.drawFastVLine(LW, top, H - top - 12, TFT_DARKGREY);
   int sel = selIndex(), first = constrain(sel - rows / 2, 0, std::max(0, nOrd - rows));
-  if (nOrd == 0) { D.setTextColor(C_GRAY); D.setCursor(10, 60); D.print("No stations heard yet."); }
+  if (nOrd == 0) ncText(D, smooth13(), 10, 56, C_GRAY, TFT_BLACK, "No stations heard yet.");
   for (int r = 0; r < rows && first + r < nOrd; r++) {
     const Station &st = stations[order[first + r]]; bool isSel = first + r == sel; int y = top + r * rowH;
     unsigned long age = (millis() - st.heard) / 1000;
@@ -709,43 +710,41 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
     uint16_t bg = fresh ? 0x0460 : (isSel ? C_SEL : TFT_BLACK), fg = fresh ? TFT_WHITE : (isSel ? TFT_YELLOW : (age > 3600 ? C_GRAY : TFT_WHITE));
     D.fillRect(0, y, LW, rowH, bg);
     if (!drawSymbol(D, 14, y + 13, st.table, st.sym)) D.fillCircle(14, y + 13, 4, TFT_YELLOW);
-    D.setTextSize(2); D.setTextColor(fg); D.setCursor(30, y + 1); D.print(st.call);
-    char as[8]; geoFmtAge(as, sizeof as, age); if (fresh) strcpy(as, "NEW"); D.setTextSize(1); D.setTextColor(fresh ? TFT_GREEN : C_GRAY); D.setCursor(LW - 6 * (int)strlen(as) - 4, y + 4); D.print(as);
+    ncText(D, smooth15b(), 30, y, fg, bg, st.call);
+    char as[8]; geoFmtAge(as, sizeof as, age); if (fresh) strcpy(as, "NEW"); ncRight(D, smooth10(), LW - 6, y + 2, fresh ? TFT_GREEN : C_GRAY, bg, as);
     if (isSel) D.drawRect(0, y, LW, rowH, TFT_YELLOW);                                                // the selected row keeps a yellow frame even when lit green
-    char info[40] = "";
+    char info[40] = "", line[64];
     if (gps.fix.valid && !st.noPos) { char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[first + r]]); double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); snprintf(info, sizeof info, "%s %s  ", ds, geoCompass(b)); }
-    D.setTextColor(st.via[0] ? TFT_YELLOW : TFT_GREEN); D.setCursor(30, y + 17);
-    D.print(info); D.print(st.via[0] ? "digipeated" : "direct");
+    snprintf(line, sizeof line, "%s%s", info, st.via[0] ? "digipeated" : "direct");
+    ncText(D, smooth10(), 30, y + 15, st.via[0] ? TFT_YELLOW : TFT_GREEN, bg, line);
   }
   // detail of the selected station
-  const int X = SCREEN_NARROW ? 4 : LW + 8; int y = SCREEN_NARROW ? below + 5 : 18;
+  const int X = LW + 8; int y = 18; const int DW = W - X - 4;       // DW: the width the detail lines may use
   if (nOrd) {
     const Station &st = stations[order[sel]];
-    if (!SCREEN_NARROW) {                                          // narrow: the framed row above already names it
-      if (!drawSymbol(D, X + 12, y + 9, st.table, st.sym)) D.fillCircle(X + 12, y + 9, 4, TFT_YELLOW);
-      D.setTextSize(2); D.setTextColor(TFT_YELLOW); D.setCursor(X + 30, y + 2); D.print(st.call);
-      if (!strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS) { D.setTextSize(1); D.setTextColor(TFT_GREEN); D.setCursor(X + 30 + 12 * (int)strlen(st.call) + 8, y + 9); D.print("JUST HEARD"); D.setTextSize(2); }
-      y += 30;
-    }
-    D.setTextSize(1);
-    char a1[8], a2[8]; geoFmtAge(a1, sizeof a1, (millis() - st.heard) / 1000); geoFmtAge(a2, sizeof a2, (millis() - st.first) / 1000);
-    D.setTextColor(TFT_WHITE); D.setCursor(X, y); if (st.heardUtc) { char h[24], f[24]; clockStamp(h, sizeof h, st.heardUtc, utcNow(), S.utcOffset, S.usDst); clockStamp(f, sizeof f, st.firstUtc, utcNow(), S.utcOffset, S.usDst); D.printf("Heard %s (%s ago)  #%u  first %s", h, a1, (unsigned)st.count, f); }
-    else D.printf("Heard %s ago   packet %u   first %s ago", a1, (unsigned)st.count, a2); y += 11;
-    D.setCursor(X, y);
-    if (st.via[0]) { D.setTextColor(TFT_YELLOW); D.printf("Digipeated by %s", st.via); } else { D.setTextColor(TFT_GREEN); D.print("Heard directly from the sender"); }
-    y += 11; D.setTextColor(TFT_WHITE); D.setCursor(X, y); D.printf("Path: %s", st.path[0] ? st.path : "(none)"); y += 11;
-    D.setCursor(X, y); D.printf("RSSI %.0f dBm    SNR %+.1f dB", st.rssi, st.snr); y += 11;
-    D.setCursor(X, y); if (st.noPos) D.print("Position not known yet"); else D.printf("Position %.4f %.4f", st.lat, st.lon); y += 11;
-    if (gps.fix.valid && !st.noPos) { double b = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[sel]]);
-                         D.setCursor(X, y); D.printf("%s from you, %.0f deg %s", ds, b, geoCompass(b)); y += 11; }
-    D.setCursor(X, y); D.printf("Symbol  table %c  code %c", st.table, st.sym); y += 11;
-    if (st.comment[0]) { std::vector<std::string> w; wrapInto(w, std::string("Comment: ") + st.comment, 46); for (size_t i = 0; i < w.size() && i < 2; i++) { D.setCursor(X, y); D.print(w[i].c_str()); y += 11; } }
-    y += 3; D.setTextColor(C_GRAY); D.setCursor(X, y); D.print("Packet:"); y += 11; D.setTextColor(0xC618);
-    std::vector<std::string> raw; wrapInto(raw, st.raw, 46);
-    for (size_t i = 0; i < raw.size() && y <= H - 22; i++) { D.setCursor(X, y); D.print(raw[i].c_str()); y += 10; }
+    if (!drawSymbol(D, X + 12, y + 9, st.table, st.sym)) D.fillCircle(X + 12, y + 9, 4, TFT_YELLOW);
+    int cw = ncText(D, smooth20b(), X + 30, y - 1, TFT_YELLOW, TFT_BLACK, st.call);
+    if (!strcmp(st.call, lastHeardCall) && millis() - lastHeardAt < FRESH_MS) ncText(D, smooth11(), X + 30 + cw + 8, y + 4, TFT_GREEN, TFT_BLACK, "JUST HEARD");
+    y += 30;
+    auto L = [&](uint16_t col, const char *t) { ncText(D, smooth12(), X, y, col, TFT_BLACK, t); y += 14; };
+    char a1[8], a2[8], b[96]; geoFmtAge(a1, sizeof a1, (millis() - st.heard) / 1000); geoFmtAge(a2, sizeof a2, (millis() - st.first) / 1000);
+    if (st.heardUtc) { char h[24], f[24]; clockStamp(h, sizeof h, st.heardUtc, utcNow(), S.utcOffset, S.usDst); clockStamp(f, sizeof f, st.firstUtc, utcNow(), S.utcOffset, S.usDst); snprintf(b, sizeof b, "Heard %s (%s ago)  #%u  first %s", h, a1, (unsigned)st.count, f); }
+    else snprintf(b, sizeof b, "Heard %s ago   packet %u   first %s ago", a1, (unsigned)st.count, a2);
+    L(TFT_WHITE, b);
+    if (st.via[0]) { snprintf(b, sizeof b, "Digipeated by %s", st.via); L(TFT_YELLOW, b); } else L(TFT_GREEN, "Heard directly from the sender");
+    snprintf(b, sizeof b, "Path: %s", st.path[0] ? st.path : "(none)"); L(TFT_WHITE, b);
+    snprintf(b, sizeof b, "RSSI %.0f dBm    SNR %+.1f dB", st.rssi, st.snr); L(TFT_WHITE, b);
+    if (st.noPos) L(TFT_WHITE, "Position not known yet"); else { snprintf(b, sizeof b, "Position %.4f %.4f", st.lat, st.lon); L(TFT_WHITE, b); }
+    if (gps.fix.valid && !st.noPos) { double bg = geoBearing(gps.fix.lat, gps.fix.lon, st.lat, st.lon); char ds[10]; geoFmtDist(ds, sizeof ds, sdist[order[sel]]); snprintf(b, sizeof b, "%s from you, %.0f deg %s", ds, bg, geoCompass(bg)); L(TFT_WHITE, b); }
+    snprintf(b, sizeof b, "Symbol  table %c  code %c", st.table, st.sym); L(TFT_WHITE, b);
+    auto wrapPx = [&](const std::string &t, const lgfx::IFont *f) { return pixWrap(t, DW, [&](const std::string &x) { return ncWidth(D, f, x.c_str()); }); };
+    if (st.comment[0]) { auto w = wrapPx(std::string("Comment: ") + st.comment, smooth12()); for (size_t i = 0; i < w.size() && i < 2; i++) L(TFT_WHITE, w[i].c_str()); }
+    y += 3; ncText(D, smooth11(), X, y, C_GRAY, TFT_BLACK, "Packet:"); y += 13;
+    auto raw = wrapPx(st.raw, smooth11());
+    for (size_t i = 0; i < raw.size() && y + 12 <= H - 12; i++) { ncText(D, smooth11(), X, y, 0xC618, TFT_BLACK, raw[i].c_str()); y += 12; }
   }
-  D.fillRect(0, H - 12, W, 12, C_BAR); D.setTextSize(1); D.setCursor(4, H - 10);
-  D.setTextColor(C_GRAY); D.print(SCREEN_NARROW ? "roll: select  press: message  hold: map  S L: view" : "turn: select  press: message  hold: show on map  S: sort  L: next view");
+  D.fillRect(0, H - 12, W, 12, C_BAR);
+  ncText(D, smooth11(), 4, H - 12, C_GRAY, C_BAR, "turn: select  press: message  hold: show on map  S: sort  L: next view");
 }
 #endif
 
