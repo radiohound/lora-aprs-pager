@@ -266,8 +266,8 @@ struct MsgUi {
     const int ty = 4;
 #endif
     D.setTextColor(TFT_CYAN, top); D.setCursor(4, ty); D.print(title);
-    D.setTextColor(M.callOk() ? (SCREEN_NARROW ? C_SOFT_OR : C_GRAY) : TFT_ORANGE, top); D.setCursor(SCREEN_NARROW ? 142 : 300, ty);
-    if (M.callOk()) D.printf("as %s", M.myCall()); else D.print(SCREEN_NARROW ? "no call sign" : "set your call sign: Enter on the map");
+    D.setTextColor(M.callOk() ? (SCREEN_NARROW ? C_SOFT_OR : C_GRAY) : TFT_ORANGE, top); D.setCursor(SCREEN_NARROW ? 142 : 284, ty);          // wide: ends before the clock (372): "as " + a 9-character call is 72 px at most
+    if (M.callOk()) D.printf("as %s", M.myCall()); else D.print("no call sign");   // the long wording ("set your call sign: Enter on the map") ran past the screen edge and under the clock; the body says how (below)
     if (unread > 0) { D.setTextColor(TFT_YELLOW, top); D.setCursor(SCREEN_NARROW ? 76 : 220, ty); D.printf("%d unread", unread); }
 #if SCREEN_NARROW
     plainFont(D);
@@ -315,7 +315,8 @@ struct MsgUi {
 #if SCREEN_NARROW
     if (cv.empty()) { bigFont(D); D.setTextColor(C_GRAY, C_BG); D.setCursor(20, 80); D.print("No messages yet."); D.setCursor(20, 106); D.print("Press N to write one."); plainFont(D); }
 #else
-    if (cv.empty()) { D.setTextSize(2); D.setTextColor(C_GRAY, C_BG); D.setCursor(20, 80); D.print("No messages yet."); D.setCursor(20, 104); D.print("Press N to write one."); }
+    if (cv.empty()) { D.setTextSize(2); D.setTextColor(C_GRAY, C_BG); D.setCursor(20, 80); D.print("No messages yet."); D.setCursor(20, 104); D.print("Press N to write one.");
+      if (!M.callOk()) { D.setTextSize(1); D.setTextColor(TFT_ORANGE, C_BG); D.setCursor(20, 136); D.print("Set your call sign first: on the map, press Enter."); } }
 #endif
     int first = constrain(convSel - rows / 2, 0, std::max(0, (int)cv.size() - rows));
     for (int r = 0; r < rows && first + r < (int)cv.size(); r++) {
