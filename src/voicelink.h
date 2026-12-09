@@ -12,10 +12,15 @@ static const int CONTROL_SF = 7;                 // control setting: SF7, 125 kH
 static const int FRAMES = 8;                     // Codec2 frames in a voice packet: 160 ms of speech (20 ms frames at 3200 and 2400 bit/s)
 static const int MAX_PACKETS = 200;              // 32 s
 enum Kind : uint8_t { K_CFG = 1, K_VOICE = 2, K_END = 3, K_RESULT = 4, K_BYE = 5, K_HELLO = 6 };
-enum Mode : uint8_t { MODE_3200 = 0, MODE_2400 = 1 };
+enum Mode : uint8_t { MODE_3200 = 0, MODE_2400 = 1, MODE_1200 = 2 };
 
+// 3200 and 2400: 20 ms frames (160 samples at 8 kHz), 8 per packet; 1200: 40 ms frames (320 samples), 4 per packet. Always 160 ms of speech per packet.
 inline int frameBytes(int mode) { return mode == MODE_3200 ? 8 : 6; }
-inline int payloadBytes(int mode) { return FRAMES * frameBytes(mode); }
+inline int frameSamples(int mode) { return mode == MODE_1200 ? 320 : 160; }
+inline int framesPer(int mode) { return mode == MODE_1200 ? 4 : FRAMES; }
+inline int payloadBytes(int mode) { return framesPer(mode) * frameBytes(mode); }
+inline int modeRate(int mode) { return mode == MODE_3200 ? 3200 : mode == MODE_1200 ? 1200 : 2400; }
+inline int modeFromRate(int rate) { return rate == 3200 ? MODE_3200 : rate == 1200 ? MODE_1200 : MODE_2400; }
 // The weakest signal-to-noise ratio the radio can still decode, at 125 kHz, by spreading factor (SX126x data sheet): SF7 -7.5 dB, each step 2.5 dB.
 inline float snrLimit(int sf) { return -2.5f * (sf - 4); }
 // Receiver sensitivity at 125 kHz, a little on the cautious side because of local noise: SF7 -118 dBm, each step 2.5 dB.

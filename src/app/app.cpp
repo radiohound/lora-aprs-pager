@@ -1726,7 +1726,7 @@ static void voiceSession() {
   VsHw hw = {vsHwMicStart, vsHwMicStop, vmBlock, vsHwSpeak, vsHwPtt, vsHwService, vsHwOn, vsHwEnd, vsHwSend, vsHwSendStart, vsHwHeard, vsHwPeerHeard, vsHwBye};
   const int cpuWas = (int)getCpuFrequencyMhz(); cpuSet(240);                                    // Codec2 needs full speed: screenTick, which lowers it after 5 s, does not run during the session
   Serial.printf("voice: session with %s starts (processor was %d MHz, now %d)\n", peer.c_str(), cpuWas, (int)getCpuFrequencyMhz());
-  vsRun(radio, hw, S.call, peer.c_str(), p.rate == 3200 ? vl::MODE_3200 : vl::MODE_2400, p.sf, S.voiceDbm, 1.2f);
+  vsRun(radio, hw, S.call, peer.c_str(), vl::modeFromRate(p.rate), p.sf, S.voiceDbm, 1.2f);
 #ifdef BOARD_TDECK
   vsTouchStop();
 #endif

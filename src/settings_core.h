@@ -62,9 +62,9 @@ struct PagerSettings {
   // LoRa Voice (experimental), src/voicecall.h: one-to-one push-to-talk calls on a side channel. Off until switched on in the menu.
   bool voiceOn = false;             // voice calls on this device
   int voiceKHz = 433200;            // the voice channel in kHz (420000 to 450000)
-  int voiceSf = 7;                  // its spreading factor, 5 to 12 (125 kHz wide)
+  int voiceSf = 8;                  // its spreading factor, 5 to 12 (125 kHz wide)
   int voiceDbm = 10;                // transmit power for voice, 2 to 22 dBm
-  int voiceRate = 2400;             // speech rate in bit/s: 2400 or 3200 (Codec2)
+  int voiceRate = 1200;             // speech rate in bit/s: 1200, 2400 or 3200 (Codec2); 1200 at SF8 is the long-range default
   int voiceGain = 18;               // microphone gain in dB: 12 to 30
   bool voiceRing = true;            // ring (sound and vibration) on an incoming call
   bool voiceAuto = false;           // answer a call by itself, but only for the call signs in voiceAllow (a base station)
@@ -256,7 +256,7 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
     if (get("vkhz", v) && !toInt(v, 420000, 450000, n.voiceKHz)) { err = "Voice channel: 420000 to 450000 kHz"; return false; }
     if (get("vsf", v) && !toInt(v, LORA_SF_MIN, LORA_SF_MAX, n.voiceSf)) { err = "Voice spreading factor: 5 to 12"; return false; }
     if (get("vdbm", v) && !toInt(v, 2, 22, n.voiceDbm)) { err = "Voice power: 2 to 22 dBm"; return false; }
-    if (get("vrate", v)) { if (!toInt(v, 2400, 3200, n.voiceRate) || (n.voiceRate != 2400 && n.voiceRate != 3200)) { err = "Voice speech rate: 2400 or 3200"; return false; } }
+    if (get("vrate", v)) { if (!toInt(v, 1200, 3200, n.voiceRate) || (n.voiceRate != 1200 && n.voiceRate != 2400 && n.voiceRate != 3200)) { err = "Voice speech rate: 1200, 2400 or 3200"; return false; } }
     if (get("vgain", v) && !toInt(v, 12, 30, n.voiceGain)) { err = "Voice microphone gain: 12 to 30 dB"; return false; }
     if (get("vring", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice ring: 0 or 1"; return false; } n.voiceRing = vb; }
     if (get("vauto", v)) { if (!toInt(v, 0, 1, vb)) { err = "Answer by itself: 0 or 1"; return false; } n.voiceAuto = vb; }

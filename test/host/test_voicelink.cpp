@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include "voicelink.h"
+#include "loraparams.h"
 static int fails = 0;
 static void expect(bool ok, const char *what) { if (!ok) { fails++; printf("FAIL: %s\n", what); } }
 int main() {
@@ -9,6 +10,8 @@ int main() {
   expect(!getHeader(b, 2, k, mode, seq), "a header needs 3 bytes");
   b[0] = 0x00; expect(!getHeader(b, 3, k, mode, seq), "kind 0 is not a packet of ours");
   b[0] = 0x70; expect(!getHeader(b, 3, k, mode, seq), "kind 7 is not one either");
+  expect(payloadBytes(MODE_1200) == 24 && framesPer(MODE_1200) * frameSamples(MODE_1200) == FRAMES * 160 && modeFromRate(1200) == MODE_1200 && modeRate(MODE_1200) == 1200, "1200: 4 frames of 40 ms, still 160 ms a packet");
+  expect(loraAirtimeMs(8, 125.0, 3 + payloadBytes(MODE_1200)) < 160.0 && loraAirtimeMs(8, 125.0, 3 + payloadBytes(MODE_2400)) > 160.0, "at SF8 only 1200 keeps up with real time");
   expect(payloadBytes(MODE_2400) == 48 && payloadBytes(MODE_3200) == 64 && 3 + payloadBytes(MODE_3200) <= 72, "voice payload: 8 frames of 6 or 8 bytes");
   expect(snrLimit(7) == -7.5f && snrLimit(5) == -2.5f && snrLimit(12) == -20.0f, "SNR limits by spreading factor");
   expect(sensitivity(7) == -118.0f && sensitivity(9) == -123.0f, "sensitivity by spreading factor");

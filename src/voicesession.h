@@ -121,8 +121,9 @@ static bool vsFeed() {                                                // decodes
     if (vsSlots[vsPlayIdx].got) {
       __sync_synchronize();
       const int bpf = vl::frameBytes(vsRxMode);
-      codec2_decode(vsDec, vsPcm + vsDecFrames * 160, vsSlots[vsPlayIdx].d + vsDecFrames * bpf);
-      if (++vsDecFrames < vl::FRAMES) return true;                    // the rest next time
+      const int fs = vl::frameSamples(vsRxMode);
+      codec2_decode(vsDec, vsPcm + vsDecFrames * fs, vsSlots[vsPlayIdx].d + vsDecFrames * bpf);
+      if (++vsDecFrames < vl::framesPer(vsRxMode)) return true;                    // the rest next time
       vsDecFrames = 0; vsUpsample(vsPcm, vl::FRAMES * 160, vsRing + vsRingN);
     } else memset(vsRing + vsRingN, 0, 2560 * 2);
     vsRingN += 2560; vsPlayIdx++; return true;
@@ -166,7 +167,7 @@ static void vsSendReport(int got, int n, float rs, float rmin, float ss) {
   delay(80); vsR->setOutputPower(10); vs.sendBlocking(r, m); vsR->setOutputPower(vsDbm); vsFlag = false;
 }
 static void vsReceiveSession() {
-  vsDec = codec2_create(vsRxMode == vl::MODE_3200 ? CODEC2_MODE_3200 : CODEC2_MODE_2400);
+  vsDec = codec2_create(vsRxMode == vl::MODE_3200 ? CODEC2_MODE_3200 : vsRxMode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
   vsPlayDone = false; vsRingN = vsRingPos = 0; vsDecFrames = 0; const uint32_t p0 = millis();
 #ifdef VS_SPLIT_AUDIO
   if (vsDec) {
@@ -204,13 +205,13 @@ static void vsTransmit() {
   vsR->standby();
   if (vsR->scanChannel() == RADIOLIB_LORA_DETECTED) { vsNote("Channel busy"); vsR->startReceive(); return; }
   vsFlag = false;
-  const int mode = vsMode, bpf = vl::frameBytes(mode), MAXPK = 187;           // 187 packets of 160 ms: 30 s at most
+  const int mode = vsMode, bpf = vl::frameBytes(mode), fpp = vl::framesPer(mode), fsm = vl::frameSamples(mode), MAXPK = 187;           // 187 packets of 160 ms: 30 s at most
   uint8_t cfg[20]; int n = vl::putHeader(cfg, vl::K_CFG, mode, 0); cfg[n++] = (uint8_t)vsSf; cfg[n++] = 0; cfg[n++] = (uint8_t)mode;
   const int cl = min<int>(strlen(vsMe), 9); memcpy(cfg + n, vsMe, cl); n += cl;
   if (!vs.sendBlocking(cfg, n)) { vsNote("Not sent"); vsR->startReceive(); return; }
   if (!vs.micStart()) { vsNote("Microphone failed"); vsR->startReceive(); return; }
   vsFlag = false;
-  CODEC2 *c = codec2_create(mode == vl::MODE_3200 ? CODEC2_MODE_3200 : CODEC2_MODE_2400);
+  CODEC2 *c = codec2_create(mode == vl::MODE_3200 ? CODEC2_MODE_3200 : mode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
   vsMode_(1); vsUi.traceN = 0; vsUi.traceMic = true; vsUi.haveReport = false;
   memset(vsDecHist, 0, sizeof vsDecHist); vsDecPhase = 0;
   static int16_t acc[1024]; int accN = 0; static uint8_t pk[80]; int frames = 0, seq = 0; bool busy = false;
@@ -218,7 +219,7 @@ static void vsTransmit() {
   auto flush = [&]() {
     if (busy && !vsWaitTx(400)) busy = false;
     vl::putHeader(pk, vl::K_VOICE, mode, (uint16_t)seq);
-    if (vs.sendStart(pk, 3 + vl::FRAMES * bpf)) busy = true;
+    if (vs.sendStart(pk, 3 + fpp * bpf)) busy = true;
     seq++; frames = 0;
   };
   while (vs.pttHeld() && vs.sessionOn() && !vs.endRequested() && seq < MAXPK) {
@@ -228,14 +229,14 @@ static void vsTransmit() {
     vsUi.micPct = bp > 0 ? constrain((int)((20.0f * log10f(bp / 32768.0f) + 60.0f) * 100.0f / 60.0f), 0, 100) : 0;
     if (++blocks % 10 == 0) { vsTrace(blockPeak > 0 ? constrain((int)((20.0f * log10f(blockPeak / 32768.0f) + 60.0f) * 100.0f / 60.0f), 0, 100) : 0); blockPeak = 0; }
     memcpy(acc + accN, dec8, d * 2); accN += d;
-    while (accN >= 160) {
-      codec2_encode(c, pk + 3 + frames * bpf, acc); accN -= 160; memmove(acc, acc + 160, accN * 2); frames++;
-      if (frames == vl::FRAMES) flush();
+    while (accN >= fsm) {
+      codec2_encode(c, pk + 3 + frames * bpf, acc); accN -= fsm; memmove(acc, acc + fsm, accN * 2); frames++;
+      if (frames == fpp) flush();
     }
     if (busy && vsFlag) { vsFlag = false; vsR->finishTransmit(); busy = false; }
     vsUi.talkedMs = millis() - t0; vs.service();
   }
-  if (frames > 0) { int16_t z[160] = {0}; while (frames < vl::FRAMES) { codec2_encode(c, pk + 3 + frames * bpf, z); frames++; } flush(); }
+  if (frames > 0) { int16_t z[320] = {0}; while (frames < fpp) { codec2_encode(c, pk + 3 + frames * bpf, z); frames++; } flush(); }
   if (busy) vsWaitTx(400);
   codec2_destroy(c); vs.micStop();
   uint8_t end[20]; int m = vl::putHeader(end, vl::K_END, mode, 0); end[m++] = (uint8_t)seq; end[m++] = (uint8_t)(seq >> 8); memcpy(end + m, vsMe, cl); m += cl;
