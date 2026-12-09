@@ -41,6 +41,7 @@ only one side talks at a time.
 | **Microphone gain** | 18 dB | 12, 18, 24 or 30 dB. Lower it if the meter pins at the top while you talk. |
 | **Ring on a call** | on | A sound and a buzz when a call comes in. |
 | **Answer by itself** | off | See [Answering by itself](#answering-by-itself). |
+| **Backup copy of speech** | off | Each packet also carries the previous packet's speech again at low quality (Codec2 700C, 14 bytes), so one lost packet is filled in from the next. See [Backup copy](#backup-copy). Only works when it fits: it is switched off by itself at SF8. **Experimental, not tested on the air yet.** |
 
 ### Which spreading factor goes with which speech rate
 
@@ -58,9 +59,9 @@ The program allows a packet at most 150 ms. Time on the air per packet (125 kHz,
 A combination that cannot keep up is **corrected automatically**: first to a lower speech rate (SF8 with 2400 or 3200 becomes 1600), and if that is not enough,
 to a lower spreading factor. A call request with such a combination from another device is refused. The default is **SF7 with 3200 bit/s**, the best sound. **SF8 with 1600 bit/s** reaches further, with only about 16 ms to spare in each 160 ms packet: use it for long-distance trials.
 
-### An idea, not built: a backup copy of the previous packet
+### Backup copy
 
-A LoRa packet either arrives whole or is lost, so a lost packet leaves a 160 ms gap. One way to fill it is to add a small **backup copy of the previous packet's speech**
+A LoRa packet either arrives whole or is lost, so a lost packet leaves a 160 ms gap. The **Backup copy of speech** setting adds a small **backup copy of the previous packet's speech**
 (Codec2 700C, 14 bytes) to each packet. A speech packet is then lost for good only if it **and** the one after it are lost (about 1 % at 10 % loss if drops were independent;
 real losses come in bursts, so less). The cost is more airtime, 160 ms more delay before a gap can be filled, a second encoder running during a call, and the repaired
 speech sounds like 700C. Time on the air with the backup added (125 kHz, by calculation, same 150 ms limit as above):
@@ -73,7 +74,9 @@ speech sounds like 700C. Time on the air with the backup added (125 kHz, by calc
 | SF8 | 175 ms: too slow | 216 ms: too slow | 257 ms: too slow |
 
 So at the default SF7, **2400 + backup** (123 ms, the same airtime as 3200 today) is the comfortable pairing; 3200 + backup only just fits. SF8 has no room for a backup
-copy at any speech rate. Not decided or built.
+copy at any speech rate, so the backup copy is switched off by itself there (with a note on the call screen). The sender announces the backup copy in the call-setup packet, so the
+receiver needs nothing set; an older receiver (alpha.12) ignores it and plays the normal speech, a lost packet simply stays a gap there. **Built on the `voice-backup` branch,
+host-tested (packing, the airtime fit, the setting); not yet tried between two devices, and the processor load of two encoders is not measured.**
 
 ## Making a call
 

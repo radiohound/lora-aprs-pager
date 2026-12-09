@@ -22,12 +22,33 @@ inline int framesPer(int mode) { return (mode == MODE_1200 || mode == MODE_1600)
 inline int payloadBytes(int mode) { return framesPer(mode) * frameBytes(mode); }
 // Does a packet (160 ms of speech) go out faster than real time at 125 kHz? Needed: under 150 ms on the air (SF7 up to 3200, SF8 only 1600, SF9 and above nothing).
 inline int modeFromRate(int rate) { return rate == 3200 ? MODE_3200 : rate == 1600 ? MODE_1600 : rate == 1200 ? MODE_1200 : MODE_2400; }
-inline bool fitsRealTime(int sf, int rate) { return loraAirtimeMs(sf, 125.0, 3 + payloadBytes(modeFromRate(rate))) < 150.0; }
+// Optional backup copy: each voice packet also carries the PREVIOUS packet's speech again, as four Codec2 700C frames (28 bits each, packed into 14 bytes), so a lost
+// packet can be filled in from the next one (heard at lower quality, and 160 ms later). The sender announces it in the CFG packet (CFG_BACKUP in the bandwidth byte);
+// an older receiver ignores that byte and the extra bytes at the end of the packet.
+static const int BACKUP_BYTES = 14;
+static const uint8_t CFG_BACKUP = 0x80;
+inline int packetBytes(int mode, bool backup) { return 3 + payloadBytes(mode) + (backup ? BACKUP_BYTES : 0); }
+inline bool fitsRealTime(int sf, int rate, bool backup = false) { return loraAirtimeMs(sf, 125.0, packetBytes(modeFromRate(rate), backup)) < 150.0; }
 // Brings a combination that cannot keep up to one that can: first a lower speech rate, then a lower spreading factor. True when it changed something.
 inline bool fixVoiceParams(int &sf, int &rate) {
   bool ch = false;
   while (!fitsRealTime(sf, rate) && (rate > 1600 || sf > 5)) { if (rate > 2400) rate = 2400; else if (rate > 1600) rate = 1600; else sf--; ch = true; }
   return ch;
+}
+// With the backup copy: it is dropped first if it does not fit (SF7 + 3200 + backup is 144 ms, SF8 has no room at any rate), so the range setting stays as chosen.
+inline bool fixVoiceParams(int &sf, int &rate, bool &backup) {
+  bool ch = false;
+  if (backup && !fitsRealTime(sf, rate, true)) { backup = false; ch = true; }
+  return fixVoiceParams(sf, rate) || ch;
+}
+// The 700C frames are 28 bits each (codec2_encode puts each in 4 bytes, the last 4 bits unused). Four of them go into 14 bytes, most significant bit first.
+inline void pack700c(const uint8_t *frames16, uint8_t *out14) {
+  memset(out14, 0, BACKUP_BYTES); int bit = 0;
+  for (int f = 0; f < 4; f++) for (int b = 0; b < 28; b++, bit++) if ((frames16[f * 4 + b / 8] >> (7 - b % 8)) & 1) out14[bit / 8] |= (uint8_t)(0x80 >> (bit % 8));
+}
+inline void unpack700c(const uint8_t *in14, uint8_t *frames16) {
+  memset(frames16, 0, 16); int bit = 0;
+  for (int f = 0; f < 4; f++) for (int b = 0; b < 28; b++, bit++) if ((in14[bit / 8] >> (7 - bit % 8)) & 1) frames16[f * 4 + b / 8] |= (uint8_t)(0x80 >> (b % 8));
 }
 inline int modeRate(int mode) { return mode == MODE_3200 ? 3200 : mode == MODE_1600 ? 1600 : mode == MODE_1200 ? 1200 : 2400; }
 // The weakest signal-to-noise ratio the radio can still decode, at 125 kHz, by spreading factor (SX126x data sheet): SF7 -7.5 dB, each step 2.5 dB.
@@ -38,7 +59,7 @@ inline float bwKHz(int code) { return code == 1 ? 250.0f : code == 2 ? 500.0f : 
 
 // byte 0: kind in the high four bits, Codec2 mode in the low four; bytes 1 and 2: sequence number (CFG: session number), low byte first.
 //   CFG payload:   spreading factor, bandwidth code (0 = 125, 1 = 250, 2 = 500 kHz), mode, then the call sign as text
-//   VOICE payload: FRAMES Codec2 frames
+//   VOICE payload: FRAMES Codec2 frames, then (only when the CFG packet announced it) BACKUP_BYTES: the previous packet's speech in Codec2 700C
 //   HELLO (just joined the voice channel; repeated until the other station has been heard): the call sign of the sender, as text
 //   BYE (the call is over, on the voice channel): the call sign of the one who ends it, as text
 //   END payload:   number of voice packets (2 bytes, low first), then the call sign as text

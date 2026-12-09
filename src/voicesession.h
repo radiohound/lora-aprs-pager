@@ -75,12 +75,13 @@ static void vsUpsample(const int16_t *in, int n, int16_t *out) {
 }
 
 // ---- receiving
-struct VsSlot { volatile bool got; uint8_t d[64]; };
+struct VsSlot { volatile bool got; uint8_t d[64]; volatile bool gotBk; uint8_t bk[vl::BACKUP_BYTES]; };      // bk: the PREVIOUS packet's speech in 700C, if the sender sends backups
 static VsSlot *vsSlots = nullptr; static float *vsRssi = nullptr, *vsSnr = nullptr;
 static bool vsReceiving = false;
 static volatile bool vsEnd = false, vsPlayDone = false;                 // (volatile: with VS_SPLIT_AUDIO the radio side writes them and the playback task reads them)
 static volatile int vsMax = -1, vsTotal = -1;
-static int vsPlayIdx = 0, vsRxMode = vl::MODE_2400;
+static int vsPlayIdx = 0, vsRxMode = vl::MODE_2400; static bool vsRxBackup = false, vsBackup = false;
+static CODEC2 *vsDec7 = nullptr;                    // 700C decoder for filling a lost packet from the next one's backup copy
 static volatile uint32_t vsLastPkt = 0; static uint32_t vsFirstPkt = 0;
 static CODEC2 *vsDec = nullptr;
 static int16_t vsRing[8192]; static int vsRingN = 0, vsRingPos = 0;
@@ -97,9 +98,11 @@ static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
   if (k == vl::K_CFG && len >= 6 && !vsReceiving) {
     char who[12]; int cl = min(len - 6, 11); memcpy(who, p + 6, cl); who[cl] = 0;
     if (strcasecmp(who, vsPeer) != 0) return;                         // somebody else's call on the same channel
-    vsRxReset(); vsReceiving = true; vsRxMode = p[5]; vsFirstPkt = vsLastPkt = now; vs.heard(); vsMode_(2); vsUi.rssi = rssi; vsUi.snr = snr;
+    vsRxReset(); vsReceiving = true; vsRxMode = p[5]; vsRxBackup = (p[4] & vl::CFG_BACKUP) != 0; vsFirstPkt = vsLastPkt = now; vs.heard(); vsMode_(2); vsUi.rssi = rssi; vsUi.snr = snr;
   } else if (k == vl::K_VOICE && vsReceiving && seq < vl::MAX_PACKETS && len >= 3 + vl::payloadBytes(mode)) {
-    memcpy(vsSlots[seq].d, p + 3, vl::payloadBytes(mode)); __sync_synchronize(); vsSlots[seq].got = true; vsRssi[seq] = rssi; vsSnr[seq] = snr; if ((int)seq > vsMax) vsMax = seq; vsLastPkt = now;
+    memcpy(vsSlots[seq].d, p + 3, vl::payloadBytes(mode));
+    if (vsRxBackup && len >= 3 + vl::payloadBytes(mode) + vl::BACKUP_BYTES) { memcpy(vsSlots[seq].bk, p + 3 + vl::payloadBytes(mode), vl::BACKUP_BYTES); vsSlots[seq].gotBk = true; }
+    __sync_synchronize(); vsSlots[seq].got = true; vsRssi[seq] = rssi; vsSnr[seq] = snr; if ((int)seq > vsMax) vsMax = seq; vsLastPkt = now;
     vsUi.rssi = rssi; vsUi.snr = snr; vsTrace((int)lroundf(rssi)); vsUi.rxGot++; vsUi.rxTotal = vsMax + 1; vs.heard();
   } else if (k == vl::K_END && len >= 5 && vsReceiving) {
     vsTotal = p[3] | (p[4] << 8); vsEnd = true; vsLastPkt = now; vsUi.rxTotal = vsTotal; vs.heard();
@@ -124,6 +127,11 @@ static bool vsFeed() {                                                // decodes
       const int fs = vl::frameSamples(vsRxMode);
       codec2_decode(vsDec, vsPcm + vsDecFrames * fs, vsSlots[vsPlayIdx].d + vsDecFrames * bpf);
       if (++vsDecFrames < vl::framesPer(vsRxMode)) return true;                    // the rest next time
+      vsDecFrames = 0; vsUpsample(vsPcm, vl::FRAMES * 160, vsRing + vsRingN);
+    } else if (vsRxBackup && vsDec7 && vsPlayIdx + 1 <= vsMax && vsPlayIdx + 1 < vl::MAX_PACKETS && vsSlots[vsPlayIdx + 1].gotBk) {      // lost, but the next packet carries it again (700C)
+      uint8_t f[16]; vl::unpack700c(vsSlots[vsPlayIdx + 1].bk, f);
+      codec2_decode(vsDec7, vsPcm + vsDecFrames * 320, f + vsDecFrames * 4);
+      if (++vsDecFrames < 4) return true;                                       // four frames of 40 ms, one step each
       vsDecFrames = 0; vsUpsample(vsPcm, vl::FRAMES * 160, vsRing + vsRingN);
     } else memset(vsRing + vsRingN, 0, 2560 * 2);
     vsRingN += 2560; vsPlayIdx++; return true;
@@ -168,6 +176,7 @@ static void vsSendReport(int got, int n, float rs, float rmin, float ss) {
 }
 static void vsReceiveSession() {
   vsDec = codec2_create(vsRxMode == vl::MODE_3200 ? CODEC2_MODE_3200 : vsRxMode == vl::MODE_1600 ? CODEC2_MODE_1600 : vsRxMode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
+  vsDec7 = vsRxBackup ? codec2_create(CODEC2_MODE_700C) : nullptr;
   vsPlayDone = false; vsRingN = vsRingPos = 0; vsDecFrames = 0; const uint32_t p0 = millis();
 #ifdef VS_SPLIT_AUDIO
   if (vsDec) {
@@ -179,6 +188,7 @@ static void vsReceiveSession() {
                vs.speak(vsPlayNext); }
 #endif
   if (vsDec) { codec2_destroy(vsDec); vsDec = nullptr; }
+  if (vsDec7) { codec2_destroy(vsDec7); vsDec7 = nullptr; }
   const int n = vsTotal > 0 ? vsTotal : vsMax + 1;
   int got = 0; float rs = 0, ss = 0, rmin = 0;
   for (int i = 0; i < n && i < vl::MAX_PACKETS; i++) if (vsSlots[i].got) { if (!got || vsRssi[i] < rmin) rmin = vsRssi[i]; got++; rs += vsRssi[i]; ss += vsSnr[i]; }
@@ -206,20 +216,28 @@ static void vsTransmit() {
   if (vsR->scanChannel() == RADIOLIB_LORA_DETECTED) { vsNote("Channel busy"); vsR->startReceive(); return; }
   vsFlag = false;
   const int mode = vsMode, bpf = vl::frameBytes(mode), fpp = vl::framesPer(mode), fsm = vl::frameSamples(mode), MAXPK = 187;           // 187 packets of 160 ms: 30 s at most
-  uint8_t cfg[20]; int n = vl::putHeader(cfg, vl::K_CFG, mode, 0); cfg[n++] = (uint8_t)vsSf; cfg[n++] = 0; cfg[n++] = (uint8_t)mode;
+  CODEC2 *c700 = vsBackup ? codec2_create(CODEC2_MODE_700C) : nullptr; const bool bk = c700 != nullptr;     // the backup copy (700C encoder) if it is on and could be made
+  uint8_t cfg[20]; int n = vl::putHeader(cfg, vl::K_CFG, mode, 0); cfg[n++] = (uint8_t)vsSf; cfg[n++] = bk ? vl::CFG_BACKUP : 0; cfg[n++] = (uint8_t)mode;
   const int cl = min<int>(strlen(vsMe), 9); memcpy(cfg + n, vsMe, cl); n += cl;
-  if (!vs.sendBlocking(cfg, n)) { vsNote("Not sent"); vsR->startReceive(); return; }
-  if (!vs.micStart()) { vsNote("Microphone failed"); vsR->startReceive(); return; }
+  if (!vs.sendBlocking(cfg, n)) { vsNote("Not sent"); if (c700) codec2_destroy(c700); vsR->startReceive(); return; }
+  if (!vs.micStart()) { vsNote("Microphone failed"); if (c700) codec2_destroy(c700); vsR->startReceive(); return; }
   vsFlag = false;
   CODEC2 *c = codec2_create(mode == vl::MODE_3200 ? CODEC2_MODE_3200 : mode == vl::MODE_1600 ? CODEC2_MODE_1600 : mode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
   vsMode_(1); vsUi.traceN = 0; vsUi.traceMic = true; vsUi.haveReport = false;
   memset(vsDecHist, 0, sizeof vsDecHist); vsDecPhase = 0;
-  static int16_t acc[1024]; int accN = 0; static uint8_t pk[80]; int frames = 0, seq = 0; bool busy = false;
+  static int16_t acc[1024], acc2[2048]; int accN = 0, acc2N = 0; static uint8_t pk[96]; int frames = 0, seq = 0; bool busy = false;
+  uint8_t cur700[16] = {0}, prev700[16] = {0}; int f700 = 0;                 // the 700C frames of this packet's speech, and of the previous packet's
   int16_t blk[256], dec8[256]; const uint32_t t0 = millis(); long peak = 0, blockPeak = 0; int blocks = 0;
   auto flush = [&]() {
     if (busy && !vsWaitTx(400)) busy = false;
     vl::putHeader(pk, vl::K_VOICE, mode, (uint16_t)seq);
-    if (vs.sendStart(pk, 3 + fpp * bpf)) busy = true;
+    int plen = 3 + fpp * bpf;
+    if (bk) {
+      int16_t z[320] = {0}; while (f700 < 4) { codec2_encode(c700, cur700 + f700 * 4, z); f700++; }          // a short last packet: the rest is silence
+      vl::pack700c(prev700, pk + plen); plen += vl::BACKUP_BYTES;                                           // the PREVIOUS packet's speech goes in this one
+      memcpy(prev700, cur700, 16); f700 = 0;
+    }
+    if (vs.sendStart(pk, plen)) busy = true;
     seq++; frames = 0;
   };
   while (vs.pttHeld() && vs.sessionOn() && !vs.endRequested() && seq < MAXPK) {
@@ -229,6 +247,8 @@ static void vsTransmit() {
     vsUi.micPct = bp > 0 ? constrain((int)((20.0f * log10f(bp / 32768.0f) + 60.0f) * 100.0f / 60.0f), 0, 100) : 0;
     if (++blocks % 10 == 0) { vsTrace(blockPeak > 0 ? constrain((int)((20.0f * log10f(blockPeak / 32768.0f) + 60.0f) * 100.0f / 60.0f), 0, 100) : 0); blockPeak = 0; }
     memcpy(acc + accN, dec8, d * 2); accN += d;
+    if (bk) { memcpy(acc2 + acc2N, dec8, d * 2); acc2N += d;
+      while (acc2N >= 320 && f700 < 4) { codec2_encode(c700, cur700 + f700 * 4, acc2); acc2N -= 320; memmove(acc2, acc2 + 320, acc2N * 2); f700++; } }       // the same speech again, 40 ms frames
     while (accN >= fsm) {
       codec2_encode(c, pk + 3 + frames * bpf, acc); accN -= fsm; memmove(acc, acc + fsm, accN * 2); frames++;
       if (frames == fpp) flush();
@@ -238,7 +258,7 @@ static void vsTransmit() {
   }
   if (frames > 0) { int16_t z[320] = {0}; while (frames < fpp) { codec2_encode(c, pk + 3 + frames * bpf, z); frames++; } flush(); }
   if (busy) vsWaitTx(400);
-  codec2_destroy(c); vs.micStop();
+  codec2_destroy(c); if (c700) codec2_destroy(c700); vs.micStop();
   uint8_t end[20]; int m = vl::putHeader(end, vl::K_END, mode, 0); end[m++] = (uint8_t)seq; end[m++] = (uint8_t)(seq >> 8); memcpy(end + m, vsMe, cl); m += cl;
   vs.sendBlocking(end, m);
   Serial.printf("voice: sent %d packets (%.1f s) in %lu ms; microphone peak %ld\n", seq, seq * 0.16f, (unsigned long)(millis() - t0), peak);
@@ -257,8 +277,8 @@ static void vsTransmit() {
 }
 
 // The session: until the call is over. `peer` and our call sign come from the call, mode/sf/dbm from its settings.
-static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *peer, int mode, int sf, int dbm, float gain) {
-  vs = hw; vsR = radio; strncpy(vsMe, me, 11); vsMe[11] = 0; strncpy(vsPeer, peer, 11); vsPeer[11] = 0; vsMode = mode; vsSf = sf; vsDbm = dbm; vsTxGain = gain;
+static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *peer, int mode, int sf, int dbm, float gain, bool backup = false) {
+  vsBackup = backup; vs = hw; vsR = radio; strncpy(vsMe, me, 11); vsMe[11] = 0; strncpy(vsPeer, peer, 11); vsPeer[11] = 0; vsMode = mode; vsSf = sf; vsDbm = dbm; vsTxGain = gain;
   if (!vsSlots) { vsSlots = (VsSlot *)ps_calloc(vl::MAX_PACKETS, sizeof(VsSlot)); vsRssi = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsSnr = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsFirInit(); }
 #ifdef VS_SPLIT_AUDIO
   if (!spkI2cLock) spkI2cLock = xSemaphoreCreateMutex();

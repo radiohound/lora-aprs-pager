@@ -136,6 +136,10 @@ int main() {
   // ---- LoRa Voice (experimental): off by default, every key optional, limits checked
   { M m = good(); m["vsf"] = "8"; m["vrate"] = "3200"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.voiceSf == 8 && u.voiceRate == 1600, "SF8 with 3200 is corrected to 1600"); }
   { M m = good(); m["vsf"] = "7"; m["vrate"] = "1200"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.voiceRate == 1600, "a saved 1200 becomes 1600"); }
+  { M m = good(); PagerSettings u; std::string e; expect(parse(m, u, e) && !u.voiceBackup, "default: no backup copy");
+    m["vbk"] = "1"; expect(parse(m, u, e) && u.voiceBackup && settingsToJson(u).find("\"vbk\":1,") != std::string::npos, "backup copy on at SF7 + 3200, and in the JSON");
+    m["vsf"] = "8"; m["vrate"] = "1600"; expect(parse(m, u, e) && !u.voiceBackup && u.voiceSf == 8 && u.voiceRate == 1600, "SF8 + backup: the backup is switched off, SF8 stays");
+    m["vbk"] = "2"; expect(!parse(m, u, e), "backup copy 2 refused"); }
   { M m = good(); PagerSettings u; std::string e; expect(parse(m, u, e) && !u.voiceOn && u.voiceKHz == 433200 && u.voiceSf == 7 && u.voiceDbm == 10 && u.voiceRate == 3200 && u.voiceGain == 18 && u.voiceRing, "voice is off by default and settings without voice keys still load");
     m["voice"] = "1"; m["vkhz"] = "433300"; m["vsf"] = "5"; m["vdbm"] = "22"; m["vrate"] = "3200"; m["vgain"] = "24"; m["vring"] = "0";
     expect(parse(m, u, e) && u.voiceOn && u.voiceKHz == 433300 && u.voiceSf == 5 && u.voiceDbm == 22 && u.voiceRate == 3200 && u.voiceGain == 24 && !u.voiceRing, "voice settings parsed");
@@ -145,7 +149,7 @@ int main() {
   { M m = good(); PagerSettings u; std::string e; expect(parse(m, u, e) && !u.voiceAuto && u.voiceAllow[0] == 0, "answering by itself is off by default, with no list");
     m["vauto"] = "1"; m["vallow"] = "k6atv, w1aw-7"; expect(!parse(m, u, e), "a list with a space is refused");
     m["vallow"] = "k6atv,W1AW-7"; expect(parse(m, u, e) && u.voiceAuto && std::string(u.voiceAllow) == "K6ATV,W1AW-7", "upper-cased and kept");
-    expect(settingsToJson(u).find("\"vring\":1,\"vauto\":1,\"vallow\":\"K6ATV,W1AW-7\",\"comev\"") != std::string::npos, "carried in the JSON");
+    expect(settingsToJson(u).find("\"vring\":1,\"vauto\":1,\"vbk\":0,\"vallow\":\"K6ATV,W1AW-7\",\"comev\"") != std::string::npos, "carried in the JSON");
     const char *bad[] = {"K6ATV,", ",K6ATV", "K6ATV,,W1AW", "NOCALL", "AB", "K6ATV-16", "K6ATV-1,W1AW-99"};
     for (auto b : bad) { M t = good(); t["vallow"] = b; PagerSettings w; expect(!parse(t, w, e), (std::string("refused list: ") + b).c_str()); }
     M t = good(); t["vallow"] = std::string(63, 'A'); PagerSettings w; expect(!parse(t, w, e), "too long");

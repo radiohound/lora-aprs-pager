@@ -46,5 +46,19 @@ int main() {
     putHeader(g, K_VOICE, MODE_2400, 1); expect(!unpackBye(g, 8, who), "a voice packet is not a bye"); expect(getHeader(g, 3, k, mode, seq) && k == K_VOICE, "header unchanged"); }
   { uint8_t g[20]; char who[12]; int n = packHello(g, "K6ATV-4"); expect(n == 3 + 7 && unpackHello(g, n, who) && strcmp(who, "K6ATV-4") == 0, "hello round trip");
     expect(!unpackBye(g, n, who) && getHeader(g, n, k, mode, seq) && k == K_HELLO, "a hello is not a bye"); n = packBye(g, "K6ATV-4"); expect(!unpackHello(g, n, who), "and a bye is not a hello"); }
+  // the backup copy
+  { uint8_t f[16], g[16], o[14]; for (int i = 0; i < 16; i++) f[i] = (uint8_t)(i * 37 + 11);
+    for (int fr = 0; fr < 4; fr++) f[fr * 4 + 3] &= 0xF0;                           // 28 bits per frame: the last 4 bits of the 4th byte are unused
+    pack700c(f, o); unpack700c(o, g); expect(memcmp(f, g, 16) == 0, "700C backup: four frames pack into 14 bytes and unpack unchanged");
+    for (int i = 0; i < 16; i++) f[i] = 0xFF; for (int fr = 0; fr < 4; fr++) f[fr * 4 + 3] = 0xF0; pack700c(f, o); unpack700c(o, g);
+    bool all = true; for (int i = 0; i < 14; i++) if (o[i] != 0xFF) all = false; expect(all && memcmp(f, g, 16) == 0, "all ones: 112 bits fill the 14 bytes exactly");
+    expect(BACKUP_BYTES == 14 && packetBytes(MODE_3200, true) == 3 + 64 + 14 && packetBytes(MODE_2400, false) == 3 + 48, "packet sizes with and without the backup copy"); }
+  expect(fitsRealTime(7, 3200, true) && fitsRealTime(7, 2400, true) && fitsRealTime(7, 1600, true), "SF7: every rate fits with the backup copy (144, 123, 98 ms)");
+  expect(!fitsRealTime(8, 1600, true) && fitsRealTime(8, 1600, false), "SF8: 1600 fits only without the backup copy (175 ms with, 144 without)");
+  expect(fitsRealTime(7, 3200) == fitsRealTime(7, 3200, false), "the default argument means no backup copy");
+  { int sf = 8, rate = 1600; bool bk = true; expect(fixVoiceParams(sf, rate, bk) && !bk && sf == 8 && rate == 1600, "SF8 + 1600 + backup: the backup goes, the range setting stays");
+    sf = 7; rate = 3200; bk = true; expect(!fixVoiceParams(sf, rate, bk) && bk && rate == 3200, "SF7 + 3200 + backup is left alone");
+    sf = 8; rate = 3200; bk = true; expect(fixVoiceParams(sf, rate, bk) && !bk && rate == 1600 && sf == 8, "SF8 + 3200 + backup: backup off, then 1600 as before");
+    sf = 9; rate = 1600; bk = false; expect(fixVoiceParams(sf, rate, bk) && sf == 8, "no backup asked: the old correction applies"); }
   if (!fails) printf("all voicelink tests passed\n"); return fails ? 1 : 0;
 }

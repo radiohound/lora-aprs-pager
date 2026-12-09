@@ -67,6 +67,7 @@ static const MenuOpt MENU_OPTS[] = {
   MO_L(MG_VOICE, "vgain", "Microphone gain", voiceGain, VGAIN, nullptr, "dB"),
   MO_F(MG_VOICE, "vring", "Ring on a call", voiceRing),
   MO_F(MG_VOICE, "vauto", "Answer by itself", voiceAuto),
+  MO_F(MG_VOICE, "vbk", "Backup copy of speech", voiceBackup),
 };
 static const int MENU_OPT_COUNT = sizeof MENU_OPTS / sizeof MENU_OPTS[0];
 inline const char *menuGroupTitle(int g) { static const char *const T[MG_COUNT] = {"Beacons", "Beacon contents", "Map", "Screen and sound", "GPS, power and clock", "LoRa Voice (experimental)"}; return g >= 0 && g < MG_COUNT ? T[g] : ""; }
