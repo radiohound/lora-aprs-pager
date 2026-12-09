@@ -26,12 +26,13 @@ inline size_t ubxValset(const uint32_t *keys, const uint32_t *vals, const uint8_
 
 // UBX-RXM-PMREQ: put the receiver into backup mode until something wakes it: any edge on its receive line (so sending it a byte wakes it).
 // It keeps its satellite data through the backup supply, so the next start is a hot start. `out` needs 24 bytes.
-inline size_t ubxBackup(uint8_t *out) {
+inline size_t ubxBackupFlags(uint8_t *out, uint8_t flags, uint8_t wake) {   // flags: bit 1 (0x02) backup, bit 2 (0x04) "force: minimum power"; wake: bit 3 (0x08) UART RX edge
   uint8_t pl[16] = {0};                     // version 0, duration 0 = wait for a wake-up signal
-  pl[8] = 0x02;                             // flags: bit 1 = backup
-  pl[12] = 0x08;                            // wake-up sources: bit 3 = UART RX
+  pl[8] = flags;
+  pl[12] = wake;
   return ubxFrame(0x02, 0x41, pl, 16, out);
 }
+inline size_t ubxBackup(uint8_t *out) { return ubxBackupFlags(out, 0x02, 0x08); }
 
 // UBX-CFG-RST: forget everything it has worked out and learnt (a cold start), restarting only the positioning part (the settings in RAM and the
 // serial link stay). For a receiver that is stuck. The first position then takes longer. `out` needs 12 bytes.

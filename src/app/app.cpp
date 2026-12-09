@@ -2379,6 +2379,10 @@ static void gpsWinLogWake(BEv &e) { e.d = (uint16_t)gpsRewakes; e.e = (uint16_t)
 // known). Its backup supply (V_BCKP, from the always-powered clock supply) stays on and keeps the satellite data and time, so it can start
 // "hot". With the supply off its lines must not be driven (u-blox hardware backup mode): all three are released.
 static bool gpsRailOff = false;
+#ifdef GPS_LEAK
+static int lkVar = 0; static bool lkRstLow = false;          // env:gpsleak: which way the GPS is put to sleep in this block (see the block "GPS leak hunt" below)
+static void lkWindowEnd(bool got);
+#endif
 static void gpsPowerCut() {
   Serial1.flush(); Serial1.end();
   boardGpsPowerCut(xp); gpsRailOff = true;
@@ -2419,6 +2423,9 @@ static void gpsBackup(bool gotFix) {
 #ifdef GPS_MODES
   gmWindowEnd(gotFix && gps.fix.valid);
 #endif
+#ifdef GPS_LEAK
+  lkWindowEnd(gotFix && gps.fix.valid);
+#endif
   blogGpsWindow(gotFix, millis() - gpsOnAt);
   gpsAwaiting = false;
   int moved = -1;                                              // metres from the fix the last window compared against
@@ -2428,17 +2435,34 @@ static void gpsBackup(bool gotFix) {
   else { if (gpsMisses < 100) gpsMisses++; gpsIntervalMs = gpsMissSleep(gpsEverFix, gpsMisses, S.gpsStillMin); }
   gpsWinInfo(moved, gpsIntervalMs);
   if (S.gpsPowerOff) gpsPowerCut();
+#ifdef GPS_LEAK
+  else {                                                       // the ways of sleeping under test; variant 0 is the normal one
+    uint8_t f[24];
+    if (lkVar != 6) { ubxSend(f, ubxBackupFlags(f, lkVar == 1 ? 0x06 : 0x02, lkVar == 2 ? 0x00 : 0x08)); Serial1.flush(); delay(20); }   // 1: with the "force" flag; 2: no wake-up source; 6: no command at all
+    Serial1.end();
+    if (lkVar == 3) { pinMode(PIN_GPS_RX, INPUT); pinMode(PIN_GPS_TX, INPUT); }                                                          // both lines floating
+    else if (lkVar == 4) { pinMode(PIN_GPS_RX, INPUT_PULLDOWN); pinMode(PIN_GPS_TX, OUTPUT); digitalWrite(PIN_GPS_TX, LOW); }           // both lines held low
+    else { pinMode(PIN_GPS_RX, INPUT_PULLUP); pinMode(PIN_GPS_TX, OUTPUT); digitalWrite(PIN_GPS_TX, HIGH); }
+#ifdef XP_GPS_RST
+    if (lkVar == 6) { xp.output(XP_GPS_RST, LOW); lkRstLow = true; }                                                                    // the receiver is held in reset while it "sleeps"
+#endif
+  }
+#else
   else {
     uint8_t f[24]; ubxSend(f, ubxBackup(f)); Serial1.flush(); delay(20);
     // With the GPS in backup its serial line floats. The processor's serial port then sees noise and every restart so far was an interrupt-watchdog reset inside light sleep
     // about 12 to 14 s after this point (suspected cause, not proven). So: close the port, hold both lines idle-high, reopen at wake-up.
     Serial1.end(); pinMode(PIN_GPS_RX, INPUT_PULLUP); pinMode(PIN_GPS_TX, OUTPUT); digitalWrite(PIN_GPS_TX, HIGH);
   }
+#endif
   fixGate.restarted(); myFix.restarted();                       // asleep on purpose: not a lost fix
   gpsSleeping = true; gpsWakeAt = millis() + gpsIntervalMs; plog('b', (int)(gpsIntervalMs / 1000), gpsAd.still);
 }
 static void gpsWake() {
   if (gpsRailOff) gpsPowerRestore();                          // power first, then the serial port
+#if defined(GPS_LEAK) && defined(XP_GPS_RST)
+  if (lkRstLow || lkVar == 2) { xp.output(XP_GPS_RST, LOW); delay(5); xp.output(XP_GPS_RST, HIGH); delay(5); lkRstLow = false; }   // variants 2 and 6 wake the receiver with a reset pulse
+#endif
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   gpsSendWake();
   gpsSleeping = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsWinBytes = 0; plog('g');
@@ -2626,6 +2650,101 @@ static void gmPrint() {
   }
   Serial.printf("GPS windows in modes A and D: %d\n  mode  slept s  fix?  data ms  fix ms\n", gmWinN);
   for (int i = 0; i < gmWinN; i++) Serial.printf("   %c   %7lu   %3s  %7lu  %6lu\n", GM_LETTER[gmWins[i].mode], (unsigned long)(gmWins[i].sleptMs / 1000), gmWins[i].got ? "yes" : "NO", (unsigned long)gmWins[i].dataMs, (unsigned long)gmWins[i].fixMs);
+}
+#endif
+#ifdef GPS_LEAK
+// MEASUREMENT BUILD ONLY (env:gpsleak, -DGPS_LEAK -DGAUGE_LOG -DNO_TRANSMIT: for the pager WITHOUT a LoRa antenna, it never transmits): why does the GPS in backup mode cost
+// about 7.7 mA more than with its supply cut (the datasheet says software standby is 0.05 mA)? Eight conditions, one hour each, in a run of eight hours; a run starts
+// the first time the screen is dark with USB unplugged. Every run shifts the order by one place (the run counter is kept in flash), so after eight runs each
+// condition has had every slot of the eight hours once and the battery's slow drift cancels. The gauge readings are added up as they come (no row limit); the
+// results are kept in flash and survive a restart. USB command PK prints one line per block and the average per condition. The first 5 minutes of a block are left out.
+//   0 control: the normal standby (backup command, wake on the serial line, the lines held as now)
+//   1 the same with the "force: minimum power" flag set
+//   2 the same with no wake-up source (the receiver is woken with a reset pulse instead)
+//   3 standby, both serial lines floating
+//   4 standby, both serial lines held low
+//   5 the receiver's own on/off power save (PSMOO, 60 s), the processor just naps
+//   6 no command: the receiver is held in reset between windows
+//   7 the GPS supply cut between windows (the pager's normal setting, the best case)
+// Windows are 60 s apart as in the earlier gpsmodes test. Settings are changed in RAM only.
+static const int LK_CONDS = 8, LK_KEEP = 64; static const uint32_t LK_BLOCK_S = 3600, LK_SETTLE_S = 300;
+static const char *const LK_NAME[LK_CONDS] = {"control", "force flag", "no wake source", "lines floating", "lines low", "own on/off (PSMOO)", "reset held low", "supply cut"};
+struct LkBlk { uint8_t run, slot, cond, ack; uint16_t n, windows, windowsOk, pad; uint32_t fixes, secA, secZ, napA, napZ; int16_t remA, remZ; float sumInst, sumAvg; };
+static LkBlk lkRes[LK_KEEP]; static int lkResN = 0, lkCur = -1, lkSlot = -1; static bool lkLoaded = false, lkStarted = false, lkDone = false, lkPending = false;
+static uint32_t lkT0 = 0, lkRun = 0, lkSaveAt = 0, lkLastEpoch = 0, lkBlockAt = 0;
+static void lkLoad() {
+  lkLoaded = true; Preferences p; p.begin("pgr-lk", true); size_t n = p.getBytesLength("res"); if (n && n % sizeof(LkBlk) == 0 && n <= sizeof lkRes) { p.getBytes("res", lkRes, n); lkResN = (int)(n / sizeof(LkBlk)); } p.end();
+}
+static void lkSave() { Preferences p; p.begin("pgr-lk", false); p.putBytes("res", lkRes, lkResN * sizeof(LkBlk)); p.end(); lkSaveAt = millis(); }
+static int lkSend(const uint32_t *k, const uint32_t *v, const uint8_t *sz, int n) {      // 1 accepted, 0 refused, -1 no answer
+  uint8_t f[64]; size_t len = ubxValset(k, v, sz, n, f); int ans = -1;
+  for (int t = 0; t < 2 && ans != 1; t++) gpsAsk(f, len, [&](const UbxScan &s) { int a = ubxValsetAnswer(s); if (a < 0) return false; ans = a; return true; });
+  return ans;
+}
+static void lkReset() {                                       // back to the receiver's own defaults (the settings were in RAM only)
+#ifdef XP_GPS_RST
+  xp.output(XP_GPS_RST, LOW); delay(10); xp.output(XP_GPS_RST, HIGH); delay(5); lkRstLow = false;
+#endif
+}
+static void lkEnter(int cond) {
+  if (lkVar == 5 || lkVar == 6) lkReset();                    // leaving a condition that changed the receiver or held it in reset
+  lkVar = cond; S.gpsPowerOff = (cond == 7); S.gpsSleep = (cond != 5); S.gpsMoveSec = 60; S.gpsStillMin = 1;
+  lkPending = (cond == 5);
+  powerApply();
+  if (cond == 5 && gpsSleeping) gpsWake();
+  Serial.printf("GPS leak: run %lu slot %d condition %d (%s) begins at %lu s\n", (unsigned long)lkRun, lkSlot + 1, cond, LK_NAME[cond], (unsigned long)(millis() / 1000));
+}
+static void lkWindowEnd(bool got) { if (lkCur >= 0 && !lkDone) { lkRes[lkCur].windows++; if (got) lkRes[lkCur].windowsOk++; } }
+static void lkSample(uint32_t now, int inst, int avg, int rem) {      // from the gauge logger, every 30 s while USB is unplugged
+  if (!lkStarted || lkDone || lkCur < 0 || screenState != 2 || now - lkBlockAt < LK_SETTLE_S * 1000UL) return;
+  LkBlk &b = lkRes[lkCur]; if (b.n == 0) { b.secA = now / 1000; b.remA = (int16_t)rem; b.napA = glNapMs; }
+  b.n++; b.sumInst += (float)inst; b.sumAvg += (float)avg; b.secZ = now / 1000; b.remZ = (int16_t)rem; b.napZ = glNapMs;
+}
+static void lkPoll() {
+  const uint32_t now = millis();
+  if (!lkLoaded) lkLoad();
+  if (!lkStarted) {
+    if (screenState == 2 && !usbPresent()) {
+      Preferences p; p.begin("pgr-lk", false); lkRun = p.getUInt("run", 0); p.putUInt("run", lkRun + 1); p.end();
+      lkStarted = true; lkT0 = now; Serial.printf("GPS leak: run %lu started (screen off, USB unplugged)\n", (unsigned long)lkRun);
+    } else return;
+  }
+  if (lkDone) return;
+  int slot = (int)((now - lkT0) / (LK_BLOCK_S * 1000UL));
+  if (slot != lkSlot) {
+    if (lkCur >= 0) lkSave();
+    if (slot >= LK_CONDS) { lkDone = true; lkCur = -1; lkEnter(0); Serial.println("GPS leak: run finished, back to the control"); return; }
+    lkSlot = slot; lkBlockAt = now; int cond = (int)((lkRun + slot) % LK_CONDS);
+    if (lkResN >= LK_KEEP) { memmove(lkRes, lkRes + 1, (LK_KEEP - 1) * sizeof(LkBlk)); lkResN = LK_KEEP - 1; }       // the oldest result goes
+    lkCur = lkResN++; memset(&lkRes[lkCur], 0, sizeof(LkBlk)); lkRes[lkCur].run = (uint8_t)lkRun; lkRes[lkCur].slot = (uint8_t)slot; lkRes[lkCur].cond = (uint8_t)cond; lkRes[lkCur].ack = 2;
+    lkEnter(cond);
+  }
+  if (lkPending && !gpsSleeping && !gpsAwaiting && gpsWinBytes >= GPS_ANSWER_BYTES) {          // condition 5: tell the receiver to cycle by itself
+    lkPending = false;
+    const uint32_t k[4] = {0x20d00001, 0x40d00002, 0x40d00003, 0x30d00005}, v[4] = {1, 60, 60, 10}; const uint8_t sz[4] = {1, 4, 4, 2};      // OPERATEMODE PSMOO, update 60 s, acquisition retry 60 s, on-time 10 s
+    int a = lkSend(k, v, sz, 4); if (lkCur >= 0) lkRes[lkCur].ack = (uint8_t)(a == 1 ? 1 : a == 0 ? 0 : 3);
+    Serial.printf("GPS leak: power save mode set: %s\n", a == 1 ? "accepted" : a == 0 ? "REFUSED" : "no answer");
+  }
+  if (gps.fix.valid && gps.fix.epoch != lkLastEpoch) { lkLastEpoch = gps.fix.epoch; if (lkCur >= 0) lkRes[lkCur].fixes++; }
+  static bool usbWas = false; bool usbNow = usbPresent();
+  if (lkCur >= 0 && ((now - lkSaveAt > 300000UL) || (usbNow && !usbWas))) lkSave();       // every 5 minutes, and the moment USB is plugged in
+  usbWas = usbNow;
+}
+static void lkPrint() {
+  if (!lkLoaded) lkLoad();
+  Serial.printf("GPS leak: run %lu, %s, slot %d of %d (blocks of %d s, first %d s of each left out); %d blocks kept in flash\n", (unsigned long)lkRun, lkStarted ? (lkDone ? "finished" : "running") : "NOT started", lkSlot + 1, LK_CONDS, (int)LK_BLOCK_S, (int)LK_SETTLE_S, lkResN);
+  Serial.println("  run slot cond name                 rows  inst mA  avg mA  coulomb mA  asleep %  windows ok  fixes  settings");
+  float sI[LK_CONDS] = {0}, sA[LK_CONDS] = {0}, dRem[LK_CONDS] = {0}, dSec[LK_CONDS] = {0}, dNap[LK_CONDS] = {0}; uint32_t cn[LK_CONDS] = {0}, cw[LK_CONDS] = {0}, cok[LK_CONDS] = {0}; int cb[LK_CONDS] = {0};
+  for (int i = 0; i < lkResN; i++) {
+    const LkBlk &b = lkRes[i]; float secs = (float)(b.secZ - b.secA);
+    if (b.n >= 3 && secs > 0) {
+      Serial.printf("  %3u  %3u  %3u  %-20s %4u  %7.1f  %6.1f  %10.1f  %8.1f  %4u/%-4u  %5lu  %s\n", b.run, b.slot + 1, b.cond, LK_NAME[b.cond % LK_CONDS], b.n, b.sumInst / b.n, b.sumAvg / b.n, (b.remA - b.remZ) * 3600.0f / secs, (b.napZ - b.napA) / (secs * 10.0f),
+                    b.windowsOk, b.windows, (unsigned long)b.fixes, b.ack == 1 ? "accepted" : b.ack == 0 ? "REFUSED" : b.ack == 3 ? "no answer" : "n/a");
+      int c = b.cond % LK_CONDS; sI[c] += b.sumInst; sA[c] += b.sumAvg; cn[c] += b.n; dRem[c] += b.remA - b.remZ; dSec[c] += secs; dNap[c] += b.napZ - b.napA; cw[c] += b.windows; cok[c] += b.windowsOk; cb[c]++;
+    } else Serial.printf("  %3u  %3u  %3u  %-20s %4u  too few rows (screen dark and USB unplugged)\n", b.run, b.slot + 1, b.cond, LK_NAME[b.cond % LK_CONDS], b.n);
+  }
+  Serial.println("per condition, all blocks pooled:\n  cond name                 blocks  rows  inst mA  avg mA  coulomb mA  asleep %  windows ok");
+  for (int c = 0; c < LK_CONDS; c++) if (cn[c]) Serial.printf("  %3d  %-20s %5d  %5lu  %7.1f  %6.1f  %10.1f  %8.1f  %lu/%lu\n", c, LK_NAME[c], cb[c], (unsigned long)cn[c], sI[c] / cn[c], sA[c] / cn[c], dRem[c] * 3600.0f / dSec[c], dNap[c] / (dSec[c] * 10.0f), (unsigned long)cok[c], (unsigned long)cw[c]);
 }
 #endif
 // One place that changes the processor speed. The GPS serial port's baud rate is set again afterwards, as its clock may have changed.
@@ -3291,6 +3410,7 @@ static void groupPress(int row) {
     p.begin("pgr-aprs", false); p.putString(o.key, v.c_str());                 // this one only: S may hold values a test build forced
     if (!strcmp(o.key, "movem")) p.putString("move200", "1");                  // chosen by hand: the old-default upgrades leave it alone
     if (!strcmp(o.key, "slow40") || !strcmp(o.key, "gpsoff")) p.putString("pwron", "1");
+    if (!strcmp(o.key, "gpssl") || !strcmp(o.key, "gpsst")) p.putString("tdgp1", "1");        // chosen by hand: the GPS wake upgrade leaves it alone
     p.end();
     if (!strcmp(o.key, "comev")) commentTurn.restart();
     applySettings();
@@ -3410,7 +3530,6 @@ static void mainMenuAct(MenuAct a) {
     case MA_KEEP_OFF: chaseKeepScreen(chase, false); screenTouch(); say("Screen times out as usual"); break;
     case MA_POWEROFF_ASK:
       mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Power off the pager?");
-    if (!strcmp(o.key, "gpssl") || !strcmp(o.key, "gpsst")) p.putString("tdgp1", "1");        // chosen by hand: the GPS wake upgrade leaves it alone
       mmAdd("No, keep it on", MA_NO); mmAdd("Yes, power off", MA_POWEROFF_YES); break;      // No first: a stray press cannot switch it off
     case MA_POWEROFF_YES: powerOff(); break;
     default: break;
@@ -3722,6 +3841,9 @@ void loop() {
 #ifdef GPS_MODES
   gmPoll();
 #endif
+#ifdef GPS_LEAK
+  lkPoll();
+#endif
 #endif
 #if defined(BOARD_TDECK) && KB_LEASE
   kbLeaseTick();                                                  // (-DKB_LEASE=1 only) our keyboard firmware may sleep only while this keeps being said (kbproto.h)
@@ -3871,6 +3993,9 @@ void loop() {
 #endif
 #ifdef GPS_MODES
           else if (cmd[1] == 'K') { gmPrint(); }                                  // PK: the GPS modes results (PQ: the gauge rows)
+#ifdef GPS_LEAK
+          else if (cmd[1] == 'K') { lkPrint(); }                                   // PK: the leak-hunt results, read from flash after a restart too
+#endif
 #endif
 #ifdef GAUGE_LOG
           else if (cmd[1] == 'Q') { glPrint(); }                                  // PQ: the gauge log (PG is taken: GPS power)

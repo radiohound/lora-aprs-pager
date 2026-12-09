@@ -13,6 +13,9 @@ static const int GL_MOST = 160;                             // 160 rows of 30 s 
 static const uint32_t GL_EVERY_MS = 30000, GL_SETTLE_S = 120;   // rows within 2 minutes of the screen going dark are left out of the summary
 struct GlRow { uint32_t sec, naps, napMs; int16_t inst, avg, rem; uint16_t mv; uint8_t pct, screen; };
 static GlRow glRows[GL_MOST];
+#ifdef GPS_LEAK
+static void lkSample(uint32_t now, int inst, int avg, int rem);   // env:gpsleak: running totals per block, kept beyond the 160-row limit
+#endif
 static int glN = 0; static uint32_t glNext = 0, glOnUsb = 0, glNaps = 0, glNapMs = 0, glNoAnswer = 0;
 
 static void glTick() {                                       // called every time round loop()
@@ -22,6 +25,9 @@ static void glTick() {                                       // called every tim
   int inst = 0, avg = 0, rem = 0, mv = 0, pct = 0;
   if (!boardBatteryMilliamps(inst) || !gaugeRead16(0x14, avg) || !gaugeRead16(0x10, rem) || !boardBatteryPercent(pct)) { glNoAnswer++; return; }
   mv = boardBatteryMillivolts();
+#ifdef GPS_LEAK
+  lkSample(now, inst, avg, rem);
+#endif
   if (glN >= GL_MOST) return;
   GlRow &r = glRows[glN++];
   r.sec = now / 1000; r.naps = glNaps; r.napMs = glNapMs; r.inst = (int16_t)inst; r.avg = (int16_t)(int16_t)avg; r.rem = (int16_t)rem; r.mv = (uint16_t)mv; r.pct = (uint8_t)pct; r.screen = (uint8_t)screenState;
