@@ -1,5 +1,5 @@
 // The T-Deck's pocket lock. It engages whenever the screen goes off, or from the menu. While locked, the trackball, its press and every key
-// are ignored except Space and Backspace, which unlock and do nothing else. A message may still light the screen; the lock stays.
+// are ignored except any key that types something (a letter, a number, a symbol, Space, Enter, Backspace), which unlocks and does nothing else; Shift and Alt pressed alone send nothing and do not count. A message may still light the screen; the lock stays.
 // A refused key or trackball press is answered by sound only, so the screen stays as it is: "DUH duh", and the third time the way out is spoken.
 // Plain C++, tested in test/host/test_pocketlock.cpp.
 #pragma once
@@ -11,7 +11,7 @@
 static const uint32_t POCKET_LIT_MS = 30000;         // locked and lit (a message arrived): off again after this
 static const uint32_t POCKET_SOUND_GAP_MS = 500, POCKET_FORGET_MS = 30000;
 static const int POCKET_SPEAK_AT = 3;
-static const char *const POCKET_HOW = "Press space to unlock.";
+static const char *const POCKET_HOW = "Press any key to unlock.";
 enum PocketSound { POCKET_QUIET, POCKET_DUH, POCKET_SPEAK };
 // Is this event one press of a key that the lock refuses? A capital or a symbol also sends Shift and Alt: those are not counted.
 inline bool pocketCounts(uint8_t e) { uint8_t raw = e & 0x7F; return (e & 0x80) && raw != KEY_SHIFT && raw != KEY_ALT; }
@@ -42,7 +42,7 @@ struct PocketLock {
     unlocked = false;
     uint8_t raw = e & 0x7F; bool down = e & 0x80;
     if (!on) { if (!down && raw == swallow) { swallow = -1; return true; } return false; }
-    if (down && (raw == KEY_SPACE || raw == KEY_BACKSPACE)) { on = false; swallow = raw; unlocked = true; }
+    if (down && raw != KEY_SHIFT && raw != KEY_ALT) { on = false; swallow = raw; unlocked = true; }
     return true;
   }
 };

@@ -509,9 +509,9 @@ does). It has been used with a vector map card; raster tiles have not been tried
   menus, rolling up and down chooses. Pressing it is the knob press (with the station list shown, it switches the ball between map and list);
   holding it centres the map on you.
 - **Enter** opens phone setup, **Backspace** the menu. The other letter keys are the pager's. The characters `{ | } ~` cannot be typed.
-- **Pocket lock:** when the screen goes off, by its timeout or from the menu (**Lock screen**), only **Space** or **Backspace** wakes it; the
-  trackball and the other keys do nothing. That first press only unlocks. Another key, or a trackball press, gets a two-note "DUH duh" with the
-  screen left as it is, and the third time the T-Deck says "Press space to unlock" (rolling the ball is silent). A new message still lights the screen, and it stays locked.
+- **Pocket lock:** when the screen goes off, by its timeout or from the menu (**Lock screen**), **any key that types something** wakes it (a letter, number, symbol, Space, Enter or Backspace; Shift or Alt pressed alone send nothing, so they do not); the
+  trackball does nothing. That first press only unlocks and is not typed. A trackball press gets a two-note "DUH duh" with the
+  screen left as it is, and the third time the T-Deck says "Press any key to unlock" (rolling the ball is silent). A new message still lights the screen, and it stays locked.
   With the screen set never to go off, it locks only from the menu.
 - A start-up picture with the version is held (3.75 s at least) while a quiet **"HELLO" in Morse** plays (sound only, nothing is transmitted), at the speaker volume.
   Menu, Settings, Screen and sound, **Start-up sound** turns it off. It stays silent after a crash or a restart of its own.

@@ -921,7 +921,7 @@ static void drawHelp(lgfx::LovyanGFX &D) {
     ncText(D, smooth10(), 13, 175, TFT_WHITE, NC_CARD, "Hold: centre the map on me");
     ncText(D, smooth10(), 8, 191, NC_SOFT, NC_PAGE, "L steps: list+map, map, map only, full list");
     ncText(D, smooth10(), 8, 203, NC_SOFT, NC_PAGE, "Menu: follow a station, keep screen on, settings, lock");
-    ncText(D, smooth10(), 8, 215, NC_SOFT, NC_PAGE, "Locked: Space or Backspace unlocks");
+    ncText(D, smooth10(), 8, 215, NC_SOFT, NC_PAGE, "Locked: any key unlocks");
     ncText(D, smooth10(), 8, 227, NC_DIM, NC_PAGE, "Map tiles are only read from the SD card.");
     D.setTextSize(1); return;
   }

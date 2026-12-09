@@ -14,8 +14,10 @@ int main() {
   PocketLock p; bool u;
   assert(through(p, 'm', u) == 2 && !u);                          // not locked: everything passes
   p.engage();
-  for (char c : "mbtQ5!\r") if (c) { assert(through(p, c, u) == 0 && !u && p.on); }     // no key but the two does anything
-  assert(through(p, ' ', u) == 0 && u && !p.on);                  // Space unlocks and does nothing else
+  { uint8_t sh = KEY_SHIFT | 0x80, al = KEY_ALT | 0x80; bool uu; assert(p.key(sh, uu) && !uu && p.on && p.key(al, uu) && !uu && p.on); }   // Shift or Alt alone: nothing
+  assert(through(p, 'm', u) == 0 && u && !p.on);                  // any typing key unlocks and does nothing else
+  for (char c : "Q5!\r") if (c) { p.engage(); through(p, c, u); assert(u && !p.on); }      // capitals, digits, symbols, Enter: the shift or alt part alone does not unlock, the key itself does
+  p.engage(); assert(through(p, ' ', u) == 0 && u && !p.on);      // Space too
   assert(through(p, 'b', u) == 2);
   p.engage();
   assert(through(p, '\b', u) == 0 && u && !p.on);                 // so does Backspace: no menu opens
