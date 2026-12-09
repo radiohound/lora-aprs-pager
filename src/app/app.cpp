@@ -3995,9 +3995,9 @@ void loop() {
 #endif
 #ifdef GPS_MODES
           else if (cmd[1] == 'K') { gmPrint(); }                                  // PK: the GPS modes results (PQ: the gauge rows)
+#endif
 #ifdef GPS_LEAK
           else if (cmd[1] == 'K') { lkPrint(); }                                   // PK: the leak-hunt results, read from flash after a restart too
-#endif
 #endif
 #ifdef GAUGE_LOG
           else if (cmd[1] == 'Q') { glPrint(); }                                  // PQ: the gauge log (PG is taken: GPS power)
