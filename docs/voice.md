@@ -58,6 +58,23 @@ The program allows a packet at most 150 ms. Time on the air per packet (125 kHz,
 A combination that cannot keep up is **corrected automatically**: first to a lower speech rate (SF8 with 2400 or 3200 becomes 1600), and if that is not enough,
 to a lower spreading factor. A call request with such a combination from another device is refused. The default is **SF7 with 3200 bit/s**, the best sound. **SF8 with 1600 bit/s** reaches further, with only about 16 ms to spare in each 160 ms packet: use it for long-distance trials.
 
+### An idea, not built: a backup copy of the previous packet
+
+A LoRa packet either arrives whole or is lost, so a lost packet leaves a 160 ms gap. One way to fill it is to add a small **backup copy of the previous packet's speech**
+(Codec2 700C, 14 bytes) to each packet. A speech packet is then lost for good only if it **and** the one after it are lost (about 1 % at 10 % loss if drops were independent;
+real losses come in bursts, so less). The cost is more airtime, 160 ms more delay before a gap can be filled, a second encoder running during a call, and the repaired
+speech sounds like 700C. Time on the air with the backup added (125 kHz, by calculation, same 150 ms limit as above):
+
+| Spreading factor | 1600 + backup (49 bytes) | 2400 + backup (65 bytes) | 3200 + backup (81 bytes) |
+|---|---|---|---|
+| SF5 | 34 ms: works | 43 ms: works | 50 ms: works |
+| SF6 | 60 ms: works | 72 ms: works | 85 ms: works |
+| **SF7** | 98 ms: works | **123 ms: works** | 144 ms: works, barely (6 ms to spare) |
+| SF8 | 175 ms: too slow | 216 ms: too slow | 257 ms: too slow |
+
+So at the default SF7, **2400 + backup** (123 ms, the same airtime as 3200 today) is the comfortable pairing; 3200 + backup only just fits. SF8 has no room for a backup
+copy at any speech rate. Not decided or built.
+
 ## Making a call
 
 1. On the map or in the list, **select the station** you want to talk to (it must be one of our devices with **Voice calls** on).
