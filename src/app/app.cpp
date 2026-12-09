@@ -1875,6 +1875,9 @@ void setup() {
   esp_task_wdt_deinit(); esp_task_wdt_init(30, true); esp_task_wdt_add(NULL);     // if the main loop stops for 30 s the pager resets itself (and the log survives)
 #endif
   S = loadSettings();
+#ifdef GPS_TIMING
+  S.gpsSleep = true;                                        // the measurement needs the GPS to sleep (the T-Deck's default is off)
+#endif
 #ifdef BOARD_TDECK
   tdeckLimits();
 #endif
@@ -2136,6 +2139,25 @@ static bool pwrGps = true, pwrSleep = true;                 // pwrSleep: light s
 static uint32_t nmeaOk[2] = {0, 0}, nmeaBad[2] = {0, 0};           // GPS lines read, [0] at 80 MHz or more, [1] below (PW prints them)
 static uint32_t gpsWinBytes = 0;                                       // characters the GPS has sent during this wake-up (for the GPS window log)
 static uint32_t lastGpsByte = 0;                                  // when the GPS last sent a character (light sleep waits until it has been quiet a moment)
+#ifdef GPS_MODES
+// GPS modes test build (env:gpsmodes), see the block "GPS modes" further down. In modes B and C the GPS stays on and sends one burst of sentences a second; the
+// processor naps between bursts and is awake only around each one: the nap ends GM_LEAD_MS before the next burst is due (bursts are 1 s apart, found from the
+// start of the last one), and the processor stays awake until the burst has been read.
+static uint32_t gmBurstAt = 0, gmFixMs = 0; static int gmMode = 0;
+static const uint32_t GM_PERIOD_MS = 1000, GM_LEAD_MS = 120, GM_QUIET_MS = 60;
+static bool gmQuietNow() {
+  const uint32_t now = millis();
+  if (gmMode < 1 || gmMode > 2) return now - lastGpsByte > 400;
+  if (!gmBurstAt || now - lastGpsByte > 3000) return false;                   // no bursts seen lately: stay awake until they are
+  return now - lastGpsByte >= GM_QUIET_MS && (int32_t)(gmBurstAt + GM_PERIOD_MS - GM_LEAD_MS - now) > 10;
+}
+static uint64_t gmNapUs() {
+  if (gmMode < 1 || gmMode > 2) return 1000000ULL;
+  int32_t d = (int32_t)(gmBurstAt + GM_PERIOD_MS - GM_LEAD_MS) - (int32_t)millis();
+  return d < 10 ? 10000ULL : d > 1000 ? 1000000ULL : (uint64_t)d * 1000ULL;
+}
+static void gmWakeStart(); static void gmWindowEnd(bool got); static void gmPoll();
+#endif
 // Position and time hint: after a power-up the receiver starts with an empty head. Tell it roughly where it is (the last saved fix) and the time (from the RTC), and it finds the sky faster.
 static void ubxSend(const uint8_t *f, size_t n) { Serial1.write(f, n); }
 // Development check: ask the receiver whether it took each hint (it answers only after CFG-NAVSPG-ACKAIDING is switched on) and keep
@@ -2198,7 +2220,13 @@ static void gpsHint() {
 // time while asleep, and the processor's clock (set from the GPS, running since) does. By a window, with this missing, wakes that should have taken
 // seconds took 13 to 180 s or found nothing (that this is the reason is not yet shown). PW prints how the last hints were received.
 static double wakeLat = 999, wakeLon = 999;
+#ifdef GPS_TIMING
+static bool gtHintsOn = true;                               // measurement build: every other wake-up gets no hints (see the GPS timing block below)
+#endif
 static void gpsWakeHint() {
+#ifdef GPS_TIMING
+  if (!gtHintsOn) return;
+#endif
   if (demoMode || wakeLat > 900 || utcNow() < 1700000000UL) return;
   uint8_t f[40]; ubxSend(f, ubxAckAidingOn(f)); tdWakeHints++;
   auto ask = [&](size_t n, uint8_t type, HintRes &r) {                       // one try each: a lost answer must not hold the loop for long
@@ -2355,7 +2383,41 @@ static void gpsPowerCut() {
   boardGpsPowerCut(xp); gpsRailOff = true;
 }
 static void gpsPowerRestore() { boardGpsPowerRestore(xp); gpsRailOff = false; }
+#ifdef GPS_TIMING
+// MEASUREMENT BUILD ONLY (env:tdeck_gpstiming, -DGPS_TIMING): how long does a GPS wake-up take to give a fix, with and without the time and position
+// hints, and after short and long sleeps? GPS sleep is switched on at every start; every other wake-up is given NO hints (the others get them as in the
+// normal build), so both kinds meet the same sky and the same hours. One row per wake-up, kept in RAM (a restart loses them); USB command PK prints the
+// rows and a summary. ms to data: the first bytes from the GPS; ms to fix: the first fresh valid fix (measured every pass, so about 0.5 s apart while the
+// processor naps); a window gives up after gpsAwakeLimit() with no fix.
+struct GtRow { uint32_t sleptMs, dataMs, fixMs; uint8_t hints, got, timeOk, posOk, sats, rewakes; };
+static const int GT_MAX = 500; static GtRow gtRows[GT_MAX]; static int gtN = 0;
+static uint32_t gtBackupAt = 0, gtFixMs = 0, gtWake = 0, gtT0 = 0, gtP0 = 0, gtSlept = 0; static bool gtOpen = false;
+static void gtWakeStart() {                                 // at every GPS wake-up
+  gtWake++; gtHintsOn = (gtWake % 2) == 0; gtOpen = true; gtFixMs = 0; gtT0 = tdWakeTimeOk; gtP0 = tdWakePosOk;
+  gtSlept = gtBackupAt ? millis() - gtBackupAt : 0;
+}
+static void gtWindowEnd(bool got) {                         // when the window closes (the GPS goes back to sleep)
+  if (gtOpen && gtN < GT_MAX) gtRows[gtN++] = {gtSlept, gpsFirstDataMs, got ? gtFixMs : 0, (uint8_t)gtHintsOn, (uint8_t)got, (uint8_t)(tdWakeTimeOk - gtT0), (uint8_t)(tdWakePosOk - gtP0), (uint8_t)gps.fix.sats, (uint8_t)gpsRewakes};
+  gtOpen = false; gtBackupAt = millis();
+}
+static void gtPrint() {
+  Serial.printf("GPS timing: %d wake-ups, %lu s since start\n  #  slept s  hints  fix  data ms  fix ms  sats  retries  hints accepted (time, position)\n", gtN, (unsigned long)(millis() / 1000));
+  for (int i = 0; i < gtN; i++) { const GtRow &r = gtRows[i]; Serial.printf("%3d  %7lu  %5s  %3s  %7lu  %6lu  %4d  %7d  %d %d\n", i + 1, (unsigned long)(r.sleptMs / 1000), r.hints ? "yes" : "no", r.got ? "yes" : "NO", (unsigned long)r.dataMs, (unsigned long)r.fixMs, r.sats, r.rewakes, r.timeOk, r.posOk); }
+  for (int h = 1; h >= 0; h--) for (int longSleep = 0; longSleep < 2; longSleep++) {
+    int n = 0, ok = 0; uint32_t sum = 0, mx = 0; static uint32_t v[GT_MAX]; int k = 0;
+    for (int i = 0; i < gtN; i++) { const GtRow &r = gtRows[i]; if (r.hints != h || ((r.sleptMs > 120000) ? 1 : 0) != longSleep) continue; n++; if (r.got) { ok++; sum += r.fixMs; mx = max(mx, r.fixMs); v[k++] = r.fixMs; } }
+    for (int a = 1; a < k; a++) { uint32_t x = v[a]; int b = a - 1; while (b >= 0 && v[b] > x) { v[b + 1] = v[b]; b--; } v[b + 1] = x; }
+    if (n) Serial.printf("summary: %s hints, sleep %s: %d wake-ups, %d with a fix (%d %%), ms to fix: mean %lu, median %lu, worst %lu\n", h ? "WITH" : "NO", longSleep ? "over 2 min" : "up to 2 min", n, ok, ok * 100 / n, ok ? (unsigned long)(sum / ok) : 0UL, k ? (unsigned long)v[k / 2] : 0UL, (unsigned long)mx);
+  }
+}
+#endif
 static void gpsBackup(bool gotFix) {
+#ifdef GPS_TIMING
+  gtWindowEnd(gotFix && gps.fix.valid);
+#endif
+#ifdef GPS_MODES
+  gmWindowEnd(gotFix && gps.fix.valid);
+#endif
   blogGpsWindow(gotFix, millis() - gpsOnAt);
   gpsAwaiting = false;
   int moved = -1;                                              // metres from the fix the last window compared against
@@ -2380,6 +2442,12 @@ static void gpsWake() {
   gpsSendWake();
   gpsSleeping = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsWinBytes = 0; plog('g');
   gpsAwaiting = true; gpsSentAt = gpsOnAt; gpsRewakes = 0; gpsFirstDataMs = 0;
+#ifdef GPS_TIMING
+  gtWakeStart();
+#endif
+#ifdef GPS_MODES
+  gmWakeStart();
+#endif
 }
 static void gpsWakeCheck() {                                // every pass, screen on or off: did the receiver hear the wake-up? (gpsduty.h)
   if (!gpsAwaiting || gpsSleeping) return;
@@ -2422,6 +2490,12 @@ static void gpsDuty() {                                     // called every pass
   uint32_t now = millis();
   if (gpsSleeping) { if ((int32_t)(now - gpsWakeAt) >= 0) gpsWake(); return; }
   bool fresh = gps.fix.valid && gps.fix.epoch != gpsEpochAtOn;        // a fix from this wake-up, not the one from before
+#ifdef GPS_TIMING
+  if (fresh && !gtFixMs) gtFixMs = std::max<uint32_t>(now - gpsOnAt, 1);
+#endif
+#ifdef GPS_MODES
+  if (fresh && !gmFixMs) gmFixMs = std::max<uint32_t>(now - gpsOnAt, 1);
+#endif
   if (fresh && now - gpsOnAt > GPS_ON_MIN_MS) gpsBackup(true);
   else if (now - gpsOnAt > gpsAwakeLimit(gpsEverFix, gpsMisses) && !(fixGate.held && now - gpsOnAt <= gpsAwakeLimit(gpsEverFix, gpsMisses) + 40000)) gpsBackup(false);   // a jump being checked gets time to finish
 }
@@ -2460,6 +2534,99 @@ static void powerApply() {
   }
   if (wSd && !aSd) { vmClose(); SD.end(); boardSdPowerOff(xp); aSd = true; }
 }
+#ifdef GPS_MODES
+// MEASUREMENT BUILD ONLY (env:gpsmodes, -DGPS_MODES -DGAUGE_LOG -DNO_TRANSMIT: for the pager WITHOUT a LoRa antenna, it never transmits): which way of keeping the GPS
+// costs least, and still gives fixes? Four modes, each for 20 minutes in the order A B C D A B C D, then round again. Unplug USB and leave the pager with the
+// screen dark (a view of the sky if possible): the first time the screen is off with USB unplugged starts the clock. The gauge logger (PQ) keeps its rows; PK
+// prints one line per block: the gauge's instantaneous and averaged current, the coulomb count, the share of time asleep (light sleep), fixes a minute, the
+// longest gap between fixes, whether the receiver accepted the settings, and a list of the GPS windows of modes A and D (time to first fix).
+//   A  GPS in software standby (the UBX backup command, as the T-Deck does), a window every 60 s
+//   B  GPS on with continuous tracking, one burst a second of only RMC and GGA, the processor naps between bursts
+//   C  the same but the receiver in cyclic tracking (its own power save, 1 s update period); the processor naps between bursts
+//   D  the GPS supply cut between windows of 60 s (the pager's normal setting)
+// Settings are changed in RAM only; if one is saved afterwards, flash a normal build and check them.
+static const int GM_MODES = 4, GM_MAXBLK = 24; static const uint32_t GM_BLOCK_S = 1200;
+static const uint8_t GM_ORDER[8] = {0, 1, 2, 3, 0, 1, 2, 3};
+static const char GM_LETTER[GM_MODES] = {'A', 'B', 'C', 'D'};
+static bool gmStarted = false; static uint32_t gmT0 = 0; static int gmBlk = -1;
+static int8_t gmAck[GM_MAXBLK]; static uint32_t gmBlkFixes[GM_MAXBLK], gmBlkMaxGap[GM_MAXBLK]; static uint8_t gmBlkMode[GM_MAXBLK];
+static uint32_t gmLastFixAt = 0, gmLastEpoch = 0; static bool gmPending = false; static int gmPendingMode = 0, gmAckNow = 2;
+static uint8_t gmRowBlk[GL_MOST]; static uint16_t gmRowFixes[GL_MOST]; static int gmRowsSeen = 0; static uint32_t gmFixesSinceRow = 0;
+struct GmWin { uint8_t mode, got; uint32_t sleptMs, dataMs, fixMs; };
+static GmWin gmWins[200]; static int gmWinN = 0; static uint32_t gmBackupAt = 0, gmSlept = 0; static bool gmWinOpen = false;
+static void gmWakeStart() { gmWinOpen = true; gmFixMs = 0; gmSlept = gmBackupAt ? millis() - gmBackupAt : 0; }
+static void gmWindowEnd(bool got) {
+  if (gmWinOpen && gmWinN < 200 && (gmMode == 0 || gmMode == 3)) gmWins[gmWinN++] = {(uint8_t)gmMode, (uint8_t)got, gmSlept, gpsFirstDataMs, got ? gmFixMs : 0};
+  gmWinOpen = false; gmBackupAt = millis();
+}
+static int gmSend(const uint32_t *k, const uint32_t *v, const uint8_t *sz, int n) {      // 1 accepted, 0 refused, -1 no answer
+  uint8_t f[64]; size_t len = ubxValset(k, v, sz, n, f); int ans = -1;
+  for (int t = 0; t < 2 && ans != 1; t++) gpsAsk(f, len, [&](const UbxScan &s) { int a = ubxValsetAnswer(s); if (a < 0) return false; ans = a; return true; });
+  return ans;
+}
+static void gmConfigure(int mode) {                          // the GPS is awake and answering: set what the mode wants
+  const uint32_t mk[4] = {0x209100c5, 0x209100c0, 0x209100ca, 0x209100b1};            // CFG-MSGOUT-NMEA_ID_GSV, GSA, GLL, VTG on UART1
+  const uint8_t one[4] = {1, 1, 1, 1}; const uint32_t on[4] = {1, 1, 1, 1}, off[4] = {0, 0, 0, 0};
+  int a1, a2;
+  if (mode == 1 || mode == 2) {
+    a1 = gmSend(mk, off, one, 4);
+    const uint32_t pk[2] = {0x20d00001, 0x40d00002}; const uint32_t pv[2] = {mode == 2 ? 2u : 0u, 1u}; const uint8_t ps[2] = {1, 4};   // CFG-PM-OPERATEMODE (0 full power, 2 cyclic tracking), POSUPDATEPERIOD 1 s
+    a2 = gmSend(pk, pv, ps, 2);
+  } else {                                                    // back to the receiver's defaults
+    a1 = gmSend(mk, on, one, 4);
+    const uint32_t pk[1] = {0x20d00001}; const uint32_t pv[1] = {0}; const uint8_t ps[1] = {1};
+    a2 = gmSend(pk, pv, ps, 1);
+  }
+  gmAckNow = (a1 == 1 && a2 == 1) ? 1 : (a1 == 0 || a2 == 0) ? 0 : -1;
+  if (gmBlk >= 0 && gmBlk < GM_MAXBLK) gmAck[gmBlk] = (int8_t)gmAckNow;
+  Serial.printf("GPS modes: mode %c configured: %s\n", GM_LETTER[mode], gmAckNow == 1 ? "accepted" : gmAckNow == 0 ? "REFUSED by the receiver" : "no answer");
+}
+static void gmSetMode(int m) {
+  gmMode = m; gmBurstAt = 0;
+  if (m == 1 || m == 2) { S.gpsSleep = false; }
+  else { S.gpsSleep = true; S.gpsPowerOff = (m == 3); S.gpsMoveSec = 60; S.gpsStillMin = 1; }
+  gmPending = true; gmPendingMode = m;                        // configured as soon as the GPS is awake and answering
+  powerApply();
+  if (gpsSleeping && (m == 1 || m == 2)) gpsWake();
+  Serial.printf("GPS modes: block %d, mode %c begins at %lu s\n", gmBlk + 1, GM_LETTER[m], (unsigned long)(millis() / 1000));
+}
+static void gmPoll() {
+  const uint32_t now = millis();
+  if (!gmStarted) {
+    if (screenState == 2 && !usbPresent()) { gmStarted = true; gmT0 = now; Serial.println("GPS modes: clock started (screen off, USB unplugged)"); } else return;
+  }
+  int blk = (int)((now - gmT0) / (GM_BLOCK_S * 1000UL));
+  if (blk != gmBlk && blk < GM_MAXBLK) {
+    gmBlk = blk; int m = GM_ORDER[blk % 8]; gmBlkMode[blk] = (uint8_t)m; gmBlkFixes[blk] = 0; gmBlkMaxGap[blk] = 0; gmAck[blk] = 2; gmLastFixAt = now;
+    if (gmMode == 1 || gmMode == 2) gmConfigure(0);          // leaving a mode that changed the receiver: back to defaults first (it is awake)
+    gmSetMode(m);
+  }
+  if (gmPending && !gpsSleeping && !gpsAwaiting && gpsWinBytes >= GPS_ANSWER_BYTES) { gmPending = false; gmConfigure(gmPendingMode); }
+  if (gps.fix.valid && gps.fix.epoch != gmLastEpoch) {
+    gmLastEpoch = gps.fix.epoch; gmFixesSinceRow++;
+    if (gmBlk >= 0 && gmBlk < GM_MAXBLK) { gmBlkFixes[gmBlk]++; uint32_t gap = now - gmLastFixAt; if (gap > gmBlkMaxGap[gmBlk]) gmBlkMaxGap[gmBlk] = gap; }
+    gmLastFixAt = now;
+  }
+  while (gmRowsSeen < glN && gmRowsSeen < GL_MOST) { gmRowBlk[gmRowsSeen] = (uint8_t)std::max(gmBlk, 0); gmRowFixes[gmRowsSeen] = (uint16_t)std::min<uint32_t>(gmFixesSinceRow, 65535); gmFixesSinceRow = 0; gmRowsSeen++; }
+}
+static void gmPrint() {
+  Serial.printf("GPS modes: clock %s, now block %d of %d s each, run %lu s; gauge rows kept %d (PQ prints them)\n", gmStarted ? "running" : "NOT started", gmBlk + 1, (int)GM_BLOCK_S, (unsigned long)(millis() / 1000), glN);
+  Serial.println("  blk mode  rows  inst mA  avg mA  coulomb mA  asleep %  fixes/min  longest gap s  settings  (first 2 minutes of a block left out)");
+  for (int b = 0; b <= gmBlk && b < GM_MAXBLK; b++) {
+    int idx[GL_MOST], n = 0; for (int i = 0; i < glN; i++) if (gmRowBlk[i] == b && glRows[i].screen == 2) idx[n++] = i;
+    int from = 0; while (from < n && glRows[idx[from]].sec < glRows[idx[0]].sec + GL_SETTLE_S) from++;
+    int cnt = n - from; float si = 0, sa = 0; for (int i = from; i < n; i++) { si += glRows[idx[i]].inst; sa += glRows[idx[i]].avg; }
+    if (cnt >= 3) {
+      const GlRow &a = glRows[idx[from]], &z = glRows[idx[n - 1]]; float secs = (float)(z.sec - a.sec);
+      float mins = secs / 60.0f; uint32_t fx = 0; for (int i = from; i < n; i++) fx += gmRowFixes[idx[i]];
+      Serial.printf("  %3d   %c   %4d  %7.1f  %6.1f  %10.1f  %8.1f  %9.1f  %13.1f  %s\n", b + 1, GM_LETTER[gmBlkMode[b]], cnt, si / cnt, sa / cnt, secs > 0 ? (a.rem - z.rem) * 3600.0f / secs : 0.0f,
+                    secs > 0 ? (z.napMs - a.napMs) / (secs * 10.0f) : 0.0f, mins > 0 ? fx / mins : 0.0f, gmBlkMaxGap[b] / 1000.0f, gmAck[b] == 1 ? "accepted" : gmAck[b] == 0 ? "REFUSED" : gmAck[b] == 2 ? "n/a" : "no answer");
+    } else Serial.printf("  %3d   %c   %4d  too few rows with the screen dark and USB unplugged\n", b + 1, GM_LETTER[gmBlkMode[b]], cnt);
+  }
+  Serial.printf("GPS windows in modes A and D: %d\n  mode  slept s  fix?  data ms  fix ms\n", gmWinN);
+  for (int i = 0; i < gmWinN; i++) Serial.printf("   %c   %7lu   %3s  %7lu  %6lu\n", GM_LETTER[gmWins[i].mode], (unsigned long)(gmWins[i].sleptMs / 1000), gmWins[i].got ? "yes" : "NO", (unsigned long)gmWins[i].dataMs, (unsigned long)gmWins[i].fixMs);
+}
+#endif
 // One place that changes the processor speed. The GPS serial port's baud rate is set again afterwards, as its clock may have changed.
 static void cpuSet(int mhz) {
   if (speechOn) { if (!ttsDone()) mhz = 240; else if (mhz < 80) mhz = 80; }   // speech: full speed while it is made, then the sound clock needs 80
@@ -2759,6 +2926,9 @@ static void gpsHealthTick() {
 }
 static void gpsRead() {
   while (Serial1.available()) {
+#ifdef GPS_MODES
+    if (millis() - lastGpsByte > 300) gmBurstAt = millis();     // the first character after a pause: a burst begins
+#endif
     lastGpsByte = millis(); gpsWinBytes++;
     if (demoMode) { Serial1.read(); continue; }                // demo: the real GPS is ignored
     char gc = (char)Serial1.read(); unsigned long badBefore = gps.bad; bool gpsUpdate = gps.feed(gc);
@@ -3311,7 +3481,11 @@ static void lightSleepOnce() {
   gpio_wakeup_enable((gpio_num_t)PIN_ROT_B, digitalRead(PIN_ROT_B) ? GPIO_INTR_LOW_LEVEL : GPIO_INTR_HIGH_LEVEL);
   // no wake on the GPS line: with the GPS talking, its level wake fired in a storm and the interrupt watchdog reset the chip (26 resets overnight, all inside the sleep call)
   esp_sleep_enable_gpio_wakeup();
+#ifdef GPS_MODES
+  esp_sleep_enable_timer_wakeup(gmNapUs());
+#else
   esp_sleep_enable_timer_wakeup(1000000ULL);
+#endif
   Serial.flush();
   if (!plogSleepOpen) plog('s', pinBits());                                                  // one entry per stretch of sleeping; plain one-second timer wakes are only counted
   pstage(2); plogRtc.pins = pinBits();
@@ -3543,6 +3717,9 @@ void loop() {
   rstHistAlive();
 #ifdef GAUGE_LOG
   glTick();
+#ifdef GPS_MODES
+  gmPoll();
+#endif
 #endif
 #if defined(BOARD_TDECK) && KB_LEASE
   kbLeaseTick();                                                  // (-DKB_LEASE=1 only) our keyboard firmware may sleep only while this keeps being said (kbproto.h)
@@ -3564,7 +3741,13 @@ void loop() {
 #ifdef BOARD_TDECK
   if (pwrSleep && tdeckMaySleepNow()) tdeckSleepOnce();
 #else
-  if (pwrSleep && !speechOn && screenState == 2 && !setupMode && !demoMode && radioOk && millis() - lastGpsByte > 400 && (gpsSleeping || !S.gpsSleep || !pwrGps)) lightSleepOnce();
+  if (pwrSleep && !speechOn && screenState == 2 && !setupMode && !demoMode && radioOk &&
+#ifdef GPS_MODES
+      gmQuietNow() &&
+#else
+      millis() - lastGpsByte > 400 &&
+#endif
+      (gpsSleeping || !S.gpsSleep || !pwrGps)) lightSleepOnce();
 #endif
   else delay(screenState ? 10 : 2);                  // let the processor idle between passes (the radio, GPS and knob are interrupt or buffer driven)
 
@@ -3680,6 +3863,12 @@ void loop() {
           }
 #ifdef UI_DEMO
           else if (cmd[1] == 'M') { uiDemoMessages(cmd[2] == '1'); }              // PM1 loads sample conversations for screenshots (nothing is sent), PM0 removes them again
+#endif
+#ifdef GPS_TIMING
+          else if (cmd[1] == 'K') { gtPrint(); }                                  // PK: the GPS timing table
+#endif
+#ifdef GPS_MODES
+          else if (cmd[1] == 'K') { gmPrint(); }                                  // PK: the GPS modes results (PQ: the gauge rows)
 #endif
 #ifdef GAUGE_LOG
           else if (cmd[1] == 'Q') { glPrint(); }                                  // PQ: the gauge log (PG is taken: GPS power)
