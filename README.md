@@ -53,6 +53,16 @@ placed over a demo map.*
 Newest first. All releases are testing releases; what has and has not been tried is said under [What it does](#what-it-does). Downloads and full
 notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.12 (2026-12-08): ESP-IDF 5, the new pager screens, voice at 1200 bit/s, both devices
+
+- 2026-12-08 **Built on ESP-IDF 5.5** (Arduino-ESP32 3.3.13 through pioarduino) instead of the end-of-life ESP-IDF 4.4
+- 2026-12-08 **The pager looks like the T-Deck:** smooth letters, the LIST + MAP view, rounded chat bubbles, a start-up picture and sound, the call sign screen at start-up
+- 2026-12-08 **LoRa Voice: a third speech rate, 1200 bit/s**, for SF8 (long-distance trials, rough sound). Default SF7 with 3200. Combinations that cannot keep up with real time
+  are corrected or refused ([table](docs/voice.md#which-spreading-factor-goes-with-which-speech-rate)); the called station follows the caller's settings
+- 2026-12-08 **R reads the selected received message aloud**; a stuck voice call ends by itself on the T-Deck (safety net)
+- 2026-12-08 **T-Deck pocket lock: any key that types something unlocks it** (Shift or Alt alone and the trackball do not)
+- The pager's and the T-Deck's files are both at alpha.12 again
+
 ### v0.1.0-alpha.11 (2026-12-07): T-Deck map gestures and GPS sleep off by default (T-Deck files only)
 
 - 2026-12-07 **T-Deck touch screen: drag one finger to move the map, pinch two fingers to zoom** (one level at a time, a bigger pinch can take up to three).
