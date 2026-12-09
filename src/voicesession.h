@@ -80,6 +80,7 @@ static VsSlot *vsSlots = nullptr; static float *vsRssi = nullptr, *vsSnr = nullp
 static bool vsReceiving = false;
 static volatile bool vsEnd = false, vsPlayDone = false;                 // (volatile: with VS_SPLIT_AUDIO the radio side writes them and the playback task reads them)
 static volatile int vsMax = -1, vsTotal = -1;
+static volatile int vsRepaired = 0;      // packets filled in from the backup copy (700C) during this transmission
 static int vsPlayIdx = 0, vsRxMode = vl::MODE_2400; static bool vsRxBackup = false, vsBackup = false;
 static CODEC2 *vsDec7 = nullptr;                    // 700C decoder for filling a lost packet from the next one's backup copy
 static volatile uint32_t vsLastPkt = 0; static uint32_t vsFirstPkt = 0;
@@ -87,7 +88,7 @@ static CODEC2 *vsDec = nullptr;
 static int16_t vsRing[8192]; static int vsRingN = 0, vsRingPos = 0;
 
 static void vsRxReset() {
-  memset(vsSlots, 0, sizeof(VsSlot) * vl::MAX_PACKETS); vsMax = -1; vsTotal = -1; vsPlayIdx = 0; vsEnd = false; vsPlayDone = false; vsRingN = vsRingPos = 0;
+  memset(vsSlots, 0, sizeof(VsSlot) * vl::MAX_PACKETS); vsMax = -1; vsTotal = -1; vsPlayIdx = 0; vsEnd = false; vsPlayDone = false; vsRingN = vsRingPos = 0; vsRepaired = 0;
   memset(vsUpHist, 0, sizeof vsUpHist); vsUi.rxGot = vsUi.rxTotal = 0; vsUi.traceN = 0; vsUi.traceMic = false;
 }
 static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
@@ -132,7 +133,7 @@ static bool vsFeed() {                                                // decodes
       uint8_t f[16]; vl::unpack700c(vsSlots[vsPlayIdx + 1].bk, f);
       codec2_decode(vsDec7, vsPcm + vsDecFrames * 320, f + vsDecFrames * 4);
       if (++vsDecFrames < 4) return true;                                       // four frames of 40 ms, one step each
-      vsDecFrames = 0; vsUpsample(vsPcm, vl::FRAMES * 160, vsRing + vsRingN);
+      vsDecFrames = 0; vsRepaired++; vsUpsample(vsPcm, vl::FRAMES * 160, vsRing + vsRingN);
     } else memset(vsRing + vsRingN, 0, 2560 * 2);
     vsRingN += 2560; vsPlayIdx++; return true;
   }
@@ -153,6 +154,7 @@ static bool vsPlayNext(SpkSend &send) {
 // A slow redraw or a key poll can then never make the radio miss a packet, and a decode can never hold up the radio.
 static volatile bool vsPlayStop = false, vsPlayFinished = true; static TaskHandle_t vsTask = nullptr; static SemaphoreHandle_t vsGo = nullptr;
 static bool vsTaskNext(SpkSend &send) {
+  send.feedDog = false;                                               // this runs on the vsplay task, which the watchdog does not watch (feeding it from here logs an error every step)
   if (vsPlayStop) return false;
   vsFeed();
   const int avail = vsRingN - vsRingPos;
@@ -194,7 +196,7 @@ static void vsReceiveSession() {
   for (int i = 0; i < n && i < vl::MAX_PACKETS; i++) if (vsSlots[i].got) { if (!got || vsRssi[i] < rmin) rmin = vsRssi[i]; got++; rs += vsRssi[i]; ss += vsSnr[i]; }
   vsReceiving = false; vsMode_(0);
   const bool report = n > 0 && vs.sessionOn() && !vs.endRequested();
-  Serial.printf("voice: heard a transmission: got %d of %d packets, RSSI avg %.0f worst %.0f; played for %lu ms; %s\n", got, n, got ? rs / got : 0, rmin, (unsigned long)(millis() - p0), report ? "sending the report" : "no report");
+  Serial.printf("voice: heard a transmission: got %d of %d packets, RSSI avg %.0f worst %.0f; played for %lu ms; backup copy %s, %d lost packet(s) filled in from it; %s\n", got, n, got ? rs / got : 0, rmin, (unsigned long)(millis() - p0), vsRxBackup ? "sent" : "not sent", (int)vsRepaired, report ? "sending the report" : "no report");
   if (report) vsSendReport(got, n, rs, rmin, ss);
   vsR->startReceive();
 }
@@ -261,7 +263,7 @@ static void vsTransmit() {
   codec2_destroy(c); if (c700) codec2_destroy(c700); vs.micStop();
   uint8_t end[20]; int m = vl::putHeader(end, vl::K_END, mode, 0); end[m++] = (uint8_t)seq; end[m++] = (uint8_t)(seq >> 8); memcpy(end + m, vsMe, cl); m += cl;
   vs.sendBlocking(end, m);
-  Serial.printf("voice: sent %d packets (%.1f s) in %lu ms; microphone peak %ld\n", seq, seq * 0.16f, (unsigned long)(millis() - t0), peak);
+  Serial.printf("voice: sent %d packets (%.1f s) in %lu ms; microphone peak %ld; backup copy %s\n", seq, seq * 0.16f, (unsigned long)(millis() - t0), peak, vsBackup ? "on" : "off");
   vsMode_(0); vsFlag = false; vsR->startReceive();
   if (!vs.sessionOn() || vs.endRequested()) return;
   bool got = false; const uint32_t until = millis() + 3500;                   // the other side's report
