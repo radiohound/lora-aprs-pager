@@ -5,7 +5,7 @@ analyser on the battery connector at 3.95 V, on 2026-12-05. The pager has [its o
 
 ## What we ended up with
 
-**The averages below are with "GPS sleeps (screen off)" switched on, which is no longer the default on the T-Deck.** With it off, count on about 42 mA (our keyboard firmware) or 53 mA (LilyGO's) with the screen off.
+**The averages below are with "GPS sleeps (screen off)" switched on, which is the default again (from the release after alpha.12, waking every minute even when still).** With it off, count on about 42 mA (our keyboard firmware) or 53 mA (LilyGO's) with the screen off. A unit that saved a choice earlier keeps it.
 
 | Screen off, still listening | With our keyboard firmware | With LilyGO's keyboard firmware |
 |---|---|---|
@@ -52,9 +52,10 @@ dimmed**, about 55 mA more; **screen full**, about 80 to 85 mA more. Transmissio
 
 * **Let the screen go off.** It dims after 30 seconds and goes off after a minute by default. A dimmed screen costs about 50 mA more than a
   dark one. **Menu, Lock screen** switches it off at once.
-* **Switch GPS sleep on** (Menu, Settings, GPS, power and clock) if battery life matters more than noticing quickly that you have set off. **It is off by default on the T-Deck**
-  (a unit with a saved choice keeps it): there is no motion sensor, so after a stop the GPS can sleep for minutes before it notices movement. With it off the GPS never sleeps,
-  the processor does not light-sleep (its sentences would be lost), and the screen-off current is about 42 mA with our keyboard firmware instead of the 25 mA average above.
+* **Leave GPS sleep on** (Menu, Settings, GPS, power and clock; it is the default from the release after alpha.12, with a 1 minute wake even when still). Switching it off keeps the GPS
+  running: the processor then does not light-sleep (its sentences would be lost) and the screen-off current is about 42 mA with our keyboard firmware, 53 mA with LilyGO's, instead of
+  the 25 mA average above (about 17 mA saved with the 1 minute wake, calculated from the 5 December PPK2 readings, not yet measured on a unit). The T-Deck has no motion sensor, so a
+  long wake interval can take minutes to notice that you have set off: that is why the still wake is 1 minute here and 5 minutes on the pager (Menu: "GPS wake, still"; phone setup page too).
 * **Unplug USB** when you care about the current: on USB the T-Deck does not light-sleep.
 * **Give the GPS some sky.** Every second it searches costs about as much as two seconds asleep.
 

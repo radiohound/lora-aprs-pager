@@ -1,17 +1,21 @@
 // How long the GPS sleeps between fixes while the screen is off. Plain C++, tested in test/host/test_gpsduty.cpp.
-// Short interval while the pager is moving; after two wake-ups in a row that found it in the same place, or found no fix at all (probably indoors
-// and not going anywhere), the long interval. A fix that shows movement brings the short interval back at once.
+// Short interval while the pager is moving; after enough wake-ups in a row that found it in the same place, or found no fix at all (probably indoors
+// and not going anywhere), the long interval. Enough = at least two, and long enough to cover the hold time (GPS_HOLD_S, 4 minutes: a stop light can easily
+// last over a minute, and the long sleep must not start in the middle of it). A fix that shows movement brings the short interval back at once.
 #pragma once
 #include <stdint.h>
 #include "geo.h"
 
 struct GpsAdaptive {
   int still = 0;                       // consecutive wake-ups that found us in the same place or found no fix
+  int need = 2;                        // how many of those start the long interval (set by gpsAdaptiveNext from the hold time)
   double prevLat = 999, prevLon = 999; // the last fix a wake-up got (999 = none yet)
   bool motionAware = false;            // the motion sensor is running: standing still can sleep much longer, a movement wakes the GPS at once
   bool motionWakeSeen = false; uint32_t lastMotionWakeMs = 0;   // when a movement last woke the GPS (rate limit)
   bool motionSeen = false;             // the sensor has reported movement since the last wake-up ended
 };
+static const int GPS_HOLD_S = 240;                 // after the last movement, keep the short interval at least this long before the long sleep
+inline int gpsStillNeeded(int moveSec, int holdSec) { int n = (moveSec > 0 && holdSec > 0) ? (holdSec + moveSec - 1) / moveSec : 2; return n < 2 ? 2 : n; }
 static const uint32_t GPS_MOTION_GAP_MS = 60000;   // a movement wakes the GPS at most once a minute (vibration, a pager carried in a bag)
 static const double GPS_STILL_M = 40.0;   // two fixes closer than this (GPS jitter included) count as standing still
 // With the motion sensor running and nothing reported, a GPS "move" has to be bigger to be believed: indoors the position wanders (40 and 48 m
@@ -54,14 +58,15 @@ inline GpsRewake gpsRewakeStep(uint32_t sinceSendMs, uint32_t bytes, int tries) 
 
 // Call when a wake-up ends. Returns how long to sleep, in milliseconds.
 // stillMin is the long interval; with a motion sensor it is the backstop check (nothing moved, but keep the GPS data fresh), so it can be long.
-inline uint32_t gpsAdaptiveNext(GpsAdaptive &a, bool gotFix, double lat, double lon, int moveSec, int stillMin) {
+inline uint32_t gpsAdaptiveNext(GpsAdaptive &a, bool gotFix, double lat, double lon, int moveSec, int stillMin, int holdSec = 0) {
+  a.need = gpsStillNeeded(moveSec, holdSec);
   double stillM = (a.motionAware && !a.motionSeen) ? GPS_WANDER_M : GPS_STILL_M;
   a.motionSeen = false;
   if (gotFix) {
     if (a.prevLat < 900 && geoDistKm(a.prevLat, a.prevLon, lat, lon) * 1000.0 < stillM) a.still++; else a.still = 0;
     a.prevLat = lat; a.prevLon = lon;
   } else a.still++;
-  return a.still >= 2 ? (uint32_t)stillMin * 60000UL : (uint32_t)moveSec * 1000UL;
+  return a.still >= a.need ? (uint32_t)stillMin * 60000UL : (uint32_t)moveSec * 1000UL;
 }
 
 // The motion sensor reported movement (tilt or significant motion). Returns true if the GPS should wake now: it was in the long sleep and the
@@ -69,10 +74,10 @@ inline uint32_t gpsAdaptiveNext(GpsAdaptive &a, bool gotFix, double lat, double 
 inline bool gpsAdaptiveOnMotion(GpsAdaptive &a, uint32_t nowMs) {
   if (!a.motionAware) return false;
   a.motionSeen = true;
-  bool wasLong = a.still >= 2;
+  bool wasLong = a.still >= a.need;
   a.still = 0;
   if (!wasLong) return false;
-  if (a.motionWakeSeen && (uint32_t)(nowMs - a.lastMotionWakeMs) < GPS_MOTION_GAP_MS) { a.still = 2; return false; }   // too soon: stay in the long sleep
+  if (a.motionWakeSeen && (uint32_t)(nowMs - a.lastMotionWakeMs) < GPS_MOTION_GAP_MS) { a.still = a.need; return false; }   // too soon: stay in the long sleep
   a.motionWakeSeen = true; a.lastMotionWakeMs = nowMs;
   return true;
 }

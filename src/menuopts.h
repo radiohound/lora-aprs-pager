@@ -13,7 +13,7 @@ struct MenuOpt { int group, kind; const char *key, *label; bool PagerSettings::*
 namespace menuopt_lists {
 static const int MOVING[] = {30, 45, 60, 90, 120, 180, 300}, STILL[] = {5, 10, 15, 20, 30, 60}, DIST[] = {50, 100, 150, 200, 300, 500, 1000};
 static const int POWER[] = {2, 5, 10, 14, 17, 20, 22}, FORMAT[] = {0, 1}, EVERY[] = {1, 2, 3, 5, 10, 20}, STATUS[] = {10, 15, 30, 60, 120, 360};
-static const int TERR[] = {0, 1, 2}, DIM[] = {0, 15, 30, 60, 120, 300}, OFF[] = {0, 60, 120, 300, 600, 1800}, GPSMV[] = {30, 60, 120, 300}, GPSST[] = {2, 5, 10, 15, 30, 60};
+static const int TERR[] = {0, 1, 2}, DIM[] = {0, 15, 30, 60, 120, 300}, OFF[] = {0, 60, 120, 300, 600, 1800}, GPSMV[] = {30, 60, 120, 300}, GPSST[] = {1, 2, 5, 10, 15, 30, 60};
 static const int VKHZ[] = {433200, 433300, 433400, 433600}, VSF[] = {5, 6, 7, 8}, VRATE[] = {1600, 2400, 3200}, VGAIN[] = {12, 18, 24, 30};
 static const int TZ[] = {-12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
 static const char *const VKHZ_N[] = {"433.200 MHz", "433.300 MHz", "433.400 MHz", "433.600 MHz"}, *const FORMAT_N[] = {"plain", "compressed"}, *const TERR_N[] = {"full", "light", "off (faster map)"};

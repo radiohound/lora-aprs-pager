@@ -2009,7 +2009,7 @@ static void saveSettings(const PagerSettings &x) {
   p.putString("batsnd", x.batSound ? "1" : "0"); p.putString("startsnd", x.startSound ? "1" : "0"); p.putString("msgsnd", String(x.msgSound)); p.putString("vol", String(x.volume));
   
 #ifdef BOARD_TDECK
-  p.putString("tdgps", "1"); p.putString("tdlp", "1");
+  p.putString("tdgps", "1"); p.putString("tdlp", "1"); p.putString("tdgp1", "1");
 #endif
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
@@ -2030,6 +2030,7 @@ static PagerSettings loadSettings() {
   if (ok) { settingsUpgradeMove(x, p.isKey("move200")); settingsUpgradePower(x, p.isKey("pwron")); }
 #ifdef BOARD_TDECK
   if (ok && !p.isKey("tdgps")) x.gpsSleep = true;           // saved while the T-Deck could not command its GPS, and so with this off: on, once
+  if (ok) settingsUpgradeGpsWake(x, p.isKey("tdgp1"));     // once: the old defaults (sleep off, 5 min still) become sleep on, 1 min
   if (ok && !p.isKey("tdlp")) { x.slow40 = true; if (x.dimSec == 60 && x.offSec == 300) { x.dimSec = 30; x.offSec = 60; } }   // once: 40 MHz on; the old default screen times become the T-Deck's
 #endif
   p.end();
@@ -2422,7 +2423,7 @@ static void gpsBackup(bool gotFix) {
   gpsAwaiting = false;
   int moved = -1;                                              // metres from the fix the last window compared against
   if (gotFix && gps.fix.valid && gpsAd.prevLat < 900) moved = (int)std::min(geoDistKm(gpsAd.prevLat, gpsAd.prevLon, gps.fix.lat, gps.fix.lon) * 1000.0, 65000.0);
-  gpsIntervalMs = gpsAdaptiveNext(gpsAd, gotFix && gps.fix.valid, gps.fix.lat, gps.fix.lon, S.gpsMoveSec, S.gpsStillMin);
+  gpsIntervalMs = gpsAdaptiveNext(gpsAd, gotFix && gps.fix.valid, gps.fix.lat, gps.fix.lon, S.gpsMoveSec, S.gpsStillMin, GPS_HOLD_S);
   if (gotFix) gpsMisses = 0;
   else { if (gpsMisses < 100) gpsMisses++; gpsIntervalMs = gpsMissSleep(gpsEverFix, gpsMisses, S.gpsStillMin); }
   gpsWinInfo(moved, gpsIntervalMs);
@@ -3409,6 +3410,7 @@ static void mainMenuAct(MenuAct a) {
     case MA_KEEP_OFF: chaseKeepScreen(chase, false); screenTouch(); say("Screen times out as usual"); break;
     case MA_POWEROFF_ASK:
       mainMenu.n = 0; mainMenu.sel = 0; mainMenu.on = true; strcpy(mainMenu.title, "Power off the pager?");
+    if (!strcmp(o.key, "gpssl") || !strcmp(o.key, "gpsst")) p.putString("tdgp1", "1");        // chosen by hand: the GPS wake upgrade leaves it alone
       mmAdd("No, keep it on", MA_NO); mmAdd("Yes, power off", MA_POWEROFF_YES); break;      // No first: a stray press cannot switch it off
     case MA_POWEROFF_YES: powerOff(); break;
     default: break;
@@ -3473,7 +3475,7 @@ static void lightSleepOnce() {
   for (int pin : {PIN_LORA_IRQ, PIN_KB_INT, PIN_ROT_PRESS, PIN_ROT_A, PIN_ROT_B, PIN_GPS_RX}) gpio_intr_disable((gpio_num_t)pin);
   gpio_wakeup_enable((gpio_num_t)PIN_LORA_IRQ, GPIO_INTR_HIGH_LEVEL);
   // Only in the GPS's long sleep is there anything to cut short; otherwise (walking: a report about twice a second) the once-a-second wake reads them.
-  bool motionWake = S.gpsMotion && motionOk && aGps && gpsSleeping && gpsAd.still >= 2 && !digitalRead(PIN_MOTION_INT);      // a line already high is left to the polling
+  bool motionWake = S.gpsMotion && motionOk && aGps && gpsSleeping && gpsAd.still >= gpsAd.need && !digitalRead(PIN_MOTION_INT);      // a line already high is left to the polling
   if (motionWake) { gpio_intr_disable((gpio_num_t)PIN_MOTION_INT); gpio_wakeup_enable((gpio_num_t)PIN_MOTION_INT, GPIO_INTR_HIGH_LEVEL); }
   if (digitalRead(PIN_KB_INT)) gpio_wakeup_enable((gpio_num_t)PIN_KB_INT, GPIO_INTR_LOW_LEVEL);
   if (digitalRead(PIN_ROT_PRESS)) gpio_wakeup_enable((gpio_num_t)PIN_ROT_PRESS, GPIO_INTR_LOW_LEVEL);

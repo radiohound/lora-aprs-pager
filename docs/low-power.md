@@ -375,8 +375,9 @@ Measured with the fuel gauge in the earlier work, no change beyond noise (the la
 * The M10 key IDs and message layouts in `src/ubx.h` are from the u-blox M10 SPG 5.10 interface description (UBX-21035062) and are
   unit-tested in `test/host/test_ubx.cpp`.
 * **The wake interval is adaptive and a setting** (phone setup, "Battery, screen off"). While the pager is moving it wakes the GPS every
-  `gpsmv` seconds (default 60). Once two wake-ups in a row find it within 40 m of the previous fix (150 m while the motion sensor is running
-  and has reported nothing), it backs off to `gpsst` minutes (default 5). A fix that shows movement brings the short interval back at once.
+  `gpsmv` seconds (default 60). Once enough wake-ups in a row find it within 40 m of the previous fix (150 m while the motion sensor is running
+  and has reported nothing), it backs off to `gpsst` minutes (default 5; 1 on the T-Deck). "Enough" covers a hold of 4 minutes after the last movement (4 wake-ups at the 60 s default,
+  8 at 30 s, never fewer than 2), so a stop light does not start the long sleep. A fix that shows movement brings the short interval back at once.
   Searches that find no fix have their own pauses (above). The logic is
   `src/gpsduty.h`, tested in `test/host/test_gpsduty.cpp`. "GPS sleeps while the screen is off" can be switched off to keep the GPS running.
 * Beacons use the most recent fix, so a beacon sent while the screen is off can be a little old. Without motion wake, a move that starts

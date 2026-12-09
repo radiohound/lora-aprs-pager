@@ -41,13 +41,13 @@ struct PagerSettings {
   int dimSec = 60;                 // screen dims after this many seconds without a key or knob (0 = never)
   int offSec = 300;                // backlight off after this many seconds (0 = never); any key or knob wakes it at once, there is no lock screen
   bool batIcon = true;             // battery shape in the top right corner
-#ifdef BOARD_TDECK
-  bool gpsSleep = false;           // the T-Deck has no motion sensor to cut a long GPS sleep short: off until a better way is found (a saved choice is kept)
-#else
   bool gpsSleep = true;            // while the screen is off the GPS sleeps and wakes now and then for a fix (off: it stays on, which costs battery)
-#endif
   int gpsMoveSec = 60;             // GPS wake interval while the pager is moving, seconds
+#ifdef BOARD_TDECK
+  int gpsStillMin = 1;             // the T-Deck has no motion sensor to cut a long GPS sleep short, so it wakes every minute even when still (about 17 mA less than GPS sleep off; a saved choice is kept)
+#else
   int gpsStillMin = 5;             // GPS wake interval once the pager has stayed put, minutes (without the motion sensor)
+#endif
   bool gpsMotion = false;          // the motion sensor (Bosch BHI260AP) wakes the GPS when the pager moves; off until the sensor wake is proven on the pager
   int sf = 12;                      // LoRa spreading factor, 5 to 12; the stations to be heard must use the same one (loraparams.h)
   float bwKHz = 125.0f;             // LoRa bandwidth: 31.25, 62.5, 125, 250 or 500 kHz
@@ -152,9 +152,14 @@ inline bool settingsValidSymbol(char table, char code) {
 
 // Settings added after the first release. A pager saved by an older version has no such keys; they must read as these defaults, because if a
 // field is missing the whole load fails and the pager silently falls back to factory settings (the call sign would be lost).
+#ifdef BOARD_TDECK
+#define SETTINGS_GPSST_DEFAULT "1"      // must equal PagerSettings::gpsStillMin
+#else
+#define SETTINGS_GPSST_DEFAULT "5"
+#endif
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", "5"}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"vol", "4"}, {"comev", "10"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "1"}, {"balt", "1"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}, {"startsnd", "1"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", SETTINGS_GPSST_DEFAULT}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"vol", "4"}, {"comev", "10"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "1"}, {"balt", "1"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}, {"startsnd", "1"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }
@@ -162,6 +167,11 @@ inline bool settingsLaterDefault(const char *k, std::string &v) {
 // The "moved" distance used to default to 150 m, and a saved set of settings keeps its number. Once: a saved 150 becomes 200. `savedSince200` is
 // true when the settings were saved by a version with the new default, so a 150 chosen after that is kept. Other distances are never changed.
 inline void settingsUpgradeMove(PagerSettings &s, bool savedSince200) { if (!savedSince200 && s.moveMetres == 150) s.moveMetres = 200; }
+
+// T-Deck only: GPS sleep used to be off by default there, and a still wake of 5 minutes; both are now on with 1 minute. Once: a saved set that still has the old
+// defaults (sleep off, 5 minutes) gets the new ones. `chosen` is true once the T-Deck has saved settings with the new defaults or the user changed either of the
+// two by hand (the marker key "tdgp1"), so a later choice, including switching sleep off again, is kept. Other values are never changed.
+inline void settingsUpgradeGpsWake(PagerSettings &s, bool chosen) { if (!chosen && !s.gpsSleep && s.gpsStillMin == 5) { s.gpsSleep = true; s.gpsStillMin = 1; } }
 
 // The two screen-off power settings (40 MHz, GPS supply off between searches) used to be off by default, and a saved set of settings keeps its
 // values. Once: both are switched on. `savedSincePowerOn` is true when the settings were saved by a version with the new defaults, so a setting

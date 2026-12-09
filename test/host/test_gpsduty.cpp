@@ -38,6 +38,22 @@ int main() {
   expect(!gpsAdaptiveOnMotion(a, 30000), "a second movement wake within a minute is held back (vibration)");
   expect(a.still >= 2, "and the long sleep goes on");
   expect(gpsAdaptiveOnMotion(a, 61001 + 1000), "a minute later it wakes again");
+  // the hold: a stop light must not start the long sleep (GPS_HOLD_S = 240 s)
+  expect(gpsStillNeeded(60, 240) == 4 && gpsStillNeeded(30, 240) == 8 && gpsStillNeeded(120, 240) == 2 && gpsStillNeeded(300, 240) == 2, "fixes needed: 4 at 60 s, 8 at 30 s, never fewer than 2");
+  expect(gpsStillNeeded(60, 0) == 2, "no hold: two, as before");
+  { GpsAdaptive h; gpsAdaptiveReset(h, true, lat, lon);
+    bool shortUntil3 = true; for (int i = 0; i < 3; i++) if (gpsAdaptiveNext(h, true, lat, lon, MV, ST, GPS_HOLD_S) != SHORT) shortUntil3 = false;
+    expect(shortUntil3, "stopped 3 minutes (3 still wake-ups at 60 s): still the short interval");
+    expect(gpsAdaptiveNext(h, true, lat, lon, MV, ST, GPS_HOLD_S) == LONG, "the 4th still wake-up (4 minutes): the long sleep starts");
+    gpsAdaptiveReset(h, true, lat, lon); gpsAdaptiveNext(h, true, lat, lon, MV, ST, GPS_HOLD_S); gpsAdaptiveNext(h, true, lat, lon, MV, ST, GPS_HOLD_S);
+    expect(gpsAdaptiveNext(h, true, lat + 0.01, lon, MV, ST, GPS_HOLD_S) == SHORT && h.still == 0, "moving again after 2 minutes: the count starts over");
+    gpsAdaptiveReset(h, true, lat, lon); bool s30 = true; for (int i = 0; i < 7; i++) if (gpsAdaptiveNext(h, true, lat, lon, 30, ST, GPS_HOLD_S) != 30000UL) s30 = false;
+    expect(s30 && gpsAdaptiveNext(h, true, lat, lon, 30, ST, GPS_HOLD_S) == LONG, "30 s moving interval: 8 wake-ups cover the 4 minutes");
+    // the motion sensor path uses the same threshold
+    h.motionAware = true; h.motionWakeSeen = false; gpsAdaptiveReset(h, true, lat, lon); for (int i = 0; i < 4; i++) gpsAdaptiveNext(h, true, lat, lon, MV, ST, GPS_HOLD_S);
+    expect(gpsAdaptiveOnMotion(h, 1000), "motion during the long sleep (after the hold) wakes the GPS");
+    gpsAdaptiveReset(h, true, lat, lon); for (int i = 0; i < 3; i++) gpsAdaptiveNext(h, true, lat, lon, MV, ST, GPS_HOLD_S);
+    expect(!gpsAdaptiveOnMotion(h, 100000), "motion during the hold: nothing to wake (already on the short interval)"); }
   // search limits and retry pauses
   expect(gpsAwakeLimit(false, 0) == 300000UL && gpsAwakeLimit(false, 9) == 300000UL, "no fix since start-up: 5 minute searches");
   expect(gpsAwakeLimit(true, 0) == 30000UL, "had a fix: 30 s");

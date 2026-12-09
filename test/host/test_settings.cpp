@@ -36,12 +36,23 @@ int main() {
       M m3 = good(); m3["rxd"] = "1"; PagerSettings r; std::string e3; expect(parse(m3, r, e3) && r.rxDuty && settingsToJson(r).find("\"rxd\":1") != std::string::npos, "burst receive setting parsed and in the JSON");
       PagerSettings d3; expect(!d3.rxDuty, "default: burst receive off");
       PagerSettings d2; expect(!d2.gpsMotion && d2.gpsBackstopMin == 60, "defaults: motion wake off, 60 min backstop"); }
-    PagerSettings d; expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 5, "defaults: GPS sleeps, 60 s moving, 5 min still"); }
+    PagerSettings d;
+#ifdef BOARD_TDECK
+    expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 1, "defaults (T-Deck): GPS sleeps, 60 s moving, 1 min still");
+#else
+    expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 5, "defaults: GPS sleeps, 60 s moving, 5 min still");
+#endif
+  }
+  { // T-Deck GPS wake upgrade (once): old defaults become sleep on, 1 min; other values and later choices are left alone
+    PagerSettings a; a.gpsSleep = false; a.gpsStillMin = 5; settingsUpgradeGpsWake(a, false); expect(a.gpsSleep && a.gpsStillMin == 1, "GPS wake upgrade: old defaults (off, 5 min) become on, 1 min");
+    PagerSettings b; b.gpsSleep = false; b.gpsStillMin = 5; settingsUpgradeGpsWake(b, true); expect(!b.gpsSleep && b.gpsStillMin == 5, "GPS wake upgrade: not applied again once chosen");
+    PagerSettings c; c.gpsSleep = true; c.gpsStillMin = 5; settingsUpgradeGpsWake(c, false); expect(c.gpsSleep && c.gpsStillMin == 5, "GPS wake upgrade: sleep already on with 5 min is left alone");
+    PagerSettings d2; d2.gpsSleep = false; d2.gpsStillMin = 10; settingsUpgradeGpsWake(d2, false); expect(!d2.gpsSleep && d2.gpsStillMin == 10, "GPS wake upgrade: other values left alone"); }
   { // a pager saved by the first release has none of the later settings: they must read as defaults and everything else must load
     M old = good(); for (const char *k : {"tz", "dst", "baticon", "dim", "off", "gpssl", "gpsmv", "gpsst", "gpsmo", "gpsbk", "rxd", "slow40", "gpsoff", "headup", "mapterr", "tedge", "batsnd", "msgsnd", "vol", "comev", "status", "stmin", "smart", "bfmt", "balt", "sf", "bw", "freq", "hgyro", "ppos"}) old.erase(k);
     PagerSettings t; std::string e;
     bool ok = settingsParse([&](const char *k, std::string &v) { auto i = old.find(k); if (i != old.end()) { v = i->second; return true; } return settingsLaterDefault(k, v); }, t, e);
-    expect(ok && std::string(t.call) == "K6ATV-6" && t.gpsSleep && t.gpsMoveSec == 60 && t.gpsStillMin == 5 && t.offSec == 300 && t.dimSec == 60 && t.utcOffset == -8 && t.usDst && t.batIcon, "settings saved by an older version load with the defaults for the new ones");
+    expect(ok && std::string(t.call) == "K6ATV-6" && t.gpsSleep && t.gpsMoveSec == 60 && t.gpsStillMin == PagerSettings().gpsStillMin && t.offSec == 300 && t.dimSec == 60 && t.utcOffset == -8 && t.usDst && t.batIcon, "settings saved by an older version load with the defaults for the new ones");
     std::string dummy; expect(!settingsLaterDefault("call", dummy) && !settingsLaterDefault("bright", dummy), "no silent default for the original fields"); }
   { PagerSettings d; expect(d.commentEvery == 10 && d.status[0] == 0 && d.statusMin == 60, "defaults: comment with every tenth beacon, no status, 60 minutes");
     std::string a, b, c; expect(settingsLaterDefault("comev", a) && a == "10" && settingsLaterDefault("status", b) && b == "" && settingsLaterDefault("stmin", c) && c == "60", "older saved settings read the same");
