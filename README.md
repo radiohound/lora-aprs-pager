@@ -208,7 +208,7 @@ notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/r
   Messages are kept in the pager's flash.
 - **LoRa Voice (experimental; in release v0.1.0-alpha.10 and later).** **Push-to-talk voice between a T-Deck Plus and a pager**, one to one: select a station, press
   **V**, the other device rings, and when it answers you **hold SPACE to talk** and let go to listen, like a small walkie-talkie. The call is set up
-  with ordinary APRS messages and then both radios move to **433.200 MHz** (SF8 by default for range; SF7 for better sound), where the speech is sent with the **Codec2** coder at 1200, 2400 or 3200 bit/s;
+  with ordinary APRS messages and then both radios move to **433.200 MHz** (SF7 by default; SF8 with 1200 bit/s for long-distance trials, rougher sound), where the speech is sent with the **Codec2** coder at 1200, 2400 or 3200 bit/s;
   APRS is paused for the length of the call. After each transmission the other side reports back how many packets it heard and how much margin
   there was. Your call sign goes out at the start and end of every transmission. **It is off by default, not encrypted, and needs a licence for the
   frequency you choose.** Measured so far: no lost packets in the house and about 116 m outdoors to a device behind a window; longer range and

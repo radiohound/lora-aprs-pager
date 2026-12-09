@@ -63,9 +63,9 @@ struct PagerSettings {
   // LoRa Voice (experimental), src/voicecall.h: one-to-one push-to-talk calls on a side channel. Off until switched on in the menu.
   bool voiceOn = false;             // voice calls on this device
   int voiceKHz = 433200;            // the voice channel in kHz (420000 to 450000)
-  int voiceSf = 8;                  // its spreading factor, 5 to 12 (125 kHz wide)
+  int voiceSf = 7;                  // its spreading factor, 5 to 12 (125 kHz wide)
   int voiceDbm = 10;                // transmit power for voice, 2 to 22 dBm
-  int voiceRate = 1200;             // speech rate in bit/s: 1200, 2400 or 3200 (Codec2); 1200 at SF8 is the long-range default
+  int voiceRate = 3200;             // speech rate in bit/s: 1200, 2400 or 3200 (Codec2); SF7 + 3200 is the default (best sound); SF8 + 1200 is for long-distance trials
   int voiceGain = 18;               // microphone gain in dB: 12 to 30
   bool voiceRing = true;            // ring (sound and vibration) on an incoming call
   bool voiceAuto = false;           // answer a call by itself, but only for the call signs in voiceAllow (a base station)
