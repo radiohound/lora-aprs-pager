@@ -374,6 +374,8 @@ The firmware only **reads** the SD card. Settings and messages live in the pager
 
 | | |
 |---|---|
+| ![List and map view](docs/screenshots/demo-list-map.png) | ![Conversation](docs/screenshots/conversation-thread.png) |
+| LIST + MAP view (demo data): six stations with distance, age and signal, the map beside them | A conversation: chat bubbles with time, signal and delivery state; R reads a message aloud |
 | ![Full list, following](docs/screenshots/demo-full-list-following.png) | ![Full list, just heard](docs/screenshots/demo-full-list-just-heard.png) |
 | FULL LIST view (demo data): everything about the selected station | A station that has just been heard lights up (demo data) |
 | ![MAP+STATIONS view](docs/screenshots/demo-map-stations.png) | ![Terrain and trails](docs/screenshots/map-trails.png) |

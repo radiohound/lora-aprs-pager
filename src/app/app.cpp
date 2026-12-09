@@ -3526,6 +3526,7 @@ static void touchTick() {                                     // every pass of t
 static void uiDemoMessages(bool on) {
   while (!M.m.empty()) M.silentRemove(M.m.back().seq);
   if (!on) { dirty = true; return; }
+  M.setCall("K6ATV-6");                                              // the screens show "as K6ATV-6" (only in memory; the next settings change puts the real one back)
   struct D { const char *peer; const char *text; bool out; int agoS; int rssi; int snr4; bool unread; };
   static const D rows[] = {
     {"K6ATV-22", "ok 73", false, 10800, -104, 18, false}, {"N0DEMO-5", "Where are you now?", true, 4200, 0, 0, false}, {"N0DEMO-5", "On my way, back in 10 minutes", false, 3600, -88, 26, false},
