@@ -167,7 +167,7 @@ static void vsSendReport(int got, int n, float rs, float rmin, float ss) {
   delay(80); vsR->setOutputPower(10); vs.sendBlocking(r, m); vsR->setOutputPower(vsDbm); vsFlag = false;
 }
 static void vsReceiveSession() {
-  vsDec = codec2_create(vsRxMode == vl::MODE_3200 ? CODEC2_MODE_3200 : vsRxMode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
+  vsDec = codec2_create(vsRxMode == vl::MODE_3200 ? CODEC2_MODE_3200 : vsRxMode == vl::MODE_1600 ? CODEC2_MODE_1600 : vsRxMode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
   vsPlayDone = false; vsRingN = vsRingPos = 0; vsDecFrames = 0; const uint32_t p0 = millis();
 #ifdef VS_SPLIT_AUDIO
   if (vsDec) {
@@ -211,7 +211,7 @@ static void vsTransmit() {
   if (!vs.sendBlocking(cfg, n)) { vsNote("Not sent"); vsR->startReceive(); return; }
   if (!vs.micStart()) { vsNote("Microphone failed"); vsR->startReceive(); return; }
   vsFlag = false;
-  CODEC2 *c = codec2_create(mode == vl::MODE_3200 ? CODEC2_MODE_3200 : mode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
+  CODEC2 *c = codec2_create(mode == vl::MODE_3200 ? CODEC2_MODE_3200 : mode == vl::MODE_1600 ? CODEC2_MODE_1600 : mode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
   vsMode_(1); vsUi.traceN = 0; vsUi.traceMic = true; vsUi.haveReport = false;
   memset(vsDecHist, 0, sizeof vsDecHist); vsDecPhase = 0;
   static int16_t acc[1024]; int accN = 0; static uint8_t pk[80]; int frames = 0, seq = 0; bool busy = false;
