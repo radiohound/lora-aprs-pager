@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include "loraparams.h"
+#include "voicelink.h"
 
 struct PagerSettings {
   char call[10] = "N0CALL";        // N0CALL = not set yet: the pager will not transmit until you set a real call sign
@@ -261,6 +262,7 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
     if (get("vring", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice ring: 0 or 1"; return false; } n.voiceRing = vb; }
     if (get("vauto", v)) { if (!toInt(v, 0, 1, vb)) { err = "Answer by itself: 0 or 1"; return false; } n.voiceAuto = vb; }
     if (get("vallow", v)) { std::string a = upper(trim(v)); if (!settingsValidAllow(a)) { err = "Allowed call signs: up to 62 characters, call signs separated by commas"; return false; } strcpy(n.voiceAllow, a.c_str()); } }
+  vl::fixVoiceParams(n.voiceSf, n.voiceRate);                      // a combination that cannot keep up with real time is corrected (SF7: any rate, SF8: 1200 only)
   out = n; return true;
 }
 

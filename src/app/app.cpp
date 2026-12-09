@@ -1798,6 +1798,7 @@ static void voiceCallKey() {                                         // V, on th
   if (!selCall[0] || !msg::validCall(to)) { say("Select a station first"); return; }
   if (vcCall.state() != vc::IDLE) return;
   vc::Params p; p.mhz = S.voiceKHz / 1000.0f; p.sf = S.voiceSf; p.rate = S.voiceRate;
+  if (vl::fixVoiceParams(p.sf, p.rate)) { char nb[64]; snprintf(nb, sizeof nb, "Too slow for voice: using SF%d %d", p.sf, p.rate); say(nb); }
   if (vcHost.call(to, p, millis(), epochNow())) { haptic.play(H_CLICK); vcApply(); dirty = true; } else say("Cannot call that station");
 }
 static void vcKey(uint8_t e) {                                       // keys while a voice box is on the screen

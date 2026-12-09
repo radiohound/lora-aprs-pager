@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <initializer_list>
 #include "voicelink.h"
 #include "loraparams.h"
 static int fails = 0;
@@ -12,6 +13,9 @@ int main() {
   b[0] = 0x70; expect(!getHeader(b, 3, k, mode, seq), "kind 7 is not one either");
   expect(payloadBytes(MODE_1200) == 24 && framesPer(MODE_1200) * frameSamples(MODE_1200) == FRAMES * 160 && modeFromRate(1200) == MODE_1200 && modeRate(MODE_1200) == 1200, "1200: 4 frames of 40 ms, still 160 ms a packet");
   expect(loraAirtimeMs(8, 125.0, 3 + payloadBytes(MODE_1200)) < 160.0 && loraAirtimeMs(8, 125.0, 3 + payloadBytes(MODE_2400)) > 160.0, "at SF8 only 1200 keeps up with real time");
+  { bool ok = true; for (int sf = 5; sf <= 12; sf++) for (int r : {1200, 2400, 3200}) { int s2 = sf, r2 = r; fixVoiceParams(s2, r2); ok = ok && fitsRealTime(s2, r2) && (fitsRealTime(sf, r) == (s2 == sf && r2 == r)); }
+    int s = 8, r = 3200; fixVoiceParams(s, r); int s9 = 9, r9 = 2400; fixVoiceParams(s9, r9); int s7 = 7, r7 = 3200; bool c7 = fixVoiceParams(s7, r7);
+    expect(ok && s == 8 && r == 1200 && s9 == 8 && r9 == 1200 && !c7 && s7 == 7 && r7 == 3200, "every combination ends up at one that keeps up; SF8 3200 -> 1200, SF9 -> SF8, SF7 3200 stays"); }
   expect(payloadBytes(MODE_2400) == 48 && payloadBytes(MODE_3200) == 64 && 3 + payloadBytes(MODE_3200) <= 72, "voice payload: 8 frames of 6 or 8 bytes");
   expect(snrLimit(7) == -7.5f && snrLimit(5) == -2.5f && snrLimit(12) == -20.0f, "SNR limits by spreading factor");
   expect(sensitivity(7) == -118.0f && sensitivity(9) == -123.0f, "sensitivity by spreading factor");

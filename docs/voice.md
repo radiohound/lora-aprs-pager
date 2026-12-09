@@ -35,12 +35,29 @@ only one side talks at a time.
 |---|---|---|
 | **Voice calls** | off | Turns the feature on. Both devices need it. With it off, a call request is declined with "off". |
 | **Voice channel** | 433.200 MHz | The frequency both devices move to during a call: 433.200, 433.300, 433.400 or 433.600. The caller's choice is used. |
-| **Spreading factor** | SF7 | 5 to 9. A higher number reaches further but each packet takes longer on the air, and the voice has to be sent in step with real time, so **SF7 is the practical limit for the 2400 bit/s speech**. |
+| **Spreading factor** | SF8 | 5 to 8. A higher number reaches further but each packet takes longer on the air, and the voice has to be sent in step with real time, so only some combinations with the speech rate work: see the table below. |
 | **Voice power** | 10 dBm | Transmit power for voice: 2, 5, 10, 14, 17, 20 or 22 dBm. Replies (the signal report) always go out at 10 dBm. |
-| **Speech** | 2400 bit/s | The Codec2 speech rate: 2400 or 3200. 3200 sounds slightly better and also fits at SF7. |
+| **Speech** | 1200 bit/s | The Codec2 speech rate: 1200, 2400 or 3200. A higher rate sounds better; 1200 is rougher but is the only one that fits at SF8, which reaches further. |
 | **Microphone gain** | 18 dB | 12, 18, 24 or 30 dB. Lower it if the meter pins at the top while you talk. |
 | **Ring on a call** | on | A sound and a buzz when a call comes in. |
 | **Answer by itself** | off | See [Answering by itself](#answering-by-itself). |
+
+### Which spreading factor goes with which speech rate
+
+Each packet carries 160 ms of speech, so it has to be on the air for **less than 160 ms** or the sender falls behind real time and the sound breaks up.
+The program allows a packet at most 150 ms. Time on the air per packet (125 kHz, measured by calculation, not on the radio):
+
+| Spreading factor | 1200 bit/s (27 bytes) | 2400 bit/s (51 bytes) | 3200 bit/s (67 bytes) | Range |
+|---|---|---|---|---|
+| SF5 | 22 ms: works | 35 ms: works | 43 ms: works | shortest |
+| SF6 | 39 ms: works | 60 ms: works | 75 ms: works | |
+| **SF7** | 67 ms: works | 103 ms: works | 123 ms: works | |
+| **SF8** | **123 ms: works (the default)** | 185 ms: too slow | 226 ms: too slow | about 2.5 dB better than SF7 |
+| SF9 and up | 226 ms: too slow | too slow | too slow | not usable for voice |
+
+A combination that cannot keep up is **corrected automatically**: first to a lower speech rate (SF8 with 2400 or 3200 becomes 1200), and if that is not enough,
+to a lower spreading factor. A call request with such a combination from another device is refused. For the longest range use **SF8 with 1200 bit/s**;
+for the best sound use **SF7 with 3200 bit/s**.
 
 ## Making a call
 
@@ -89,12 +106,12 @@ page field for it yet.
 
 ## How it works
 
-* **The call is set up with ordinary APRS messages on the normal channel**: `VOICE? 433.200 SF7 2400` from the caller, `VOICE OK ...` (or
+* **The call is set up with ordinary APRS messages on the normal channel**: `VOICE? 433.200 SF8 1200` from the caller, `VOICE OK ...` (or
   `VOICE NO`) from the answering device, each acknowledged. They are sent **directly**, with no digipeater path, so **both devices must hear each
   other directly**; a call does not go through digipeaters. Other stations just see a few short text messages that they cannot do anything with.
-* **Then both radios move to the voice channel** (433.200 MHz, 125 kHz bandwidth, SF7 by default) and the voice is sent there. The devices say
+* **Then both radios move to the voice channel** (433.200 MHz, 125 kHz bandwidth, SF8 and 1200 bit/s by default) and the voice is sent there. The devices say
   hello to each other until each has heard the other.
-* **Voice packets** carry 160 ms of speech each (**Codec2** at 2400 bit/s: 51 bytes, about 110 ms on the air at SF7). The receiver keeps a small
+* **Voice packets** carry 160 ms of speech each (**Codec2** at 2400 bit/s: 51 bytes, about 103 ms on the air at SF7; at 1200 bit/s: 27 bytes, about 123 ms at SF8). The receiver keeps a small
   buffer and plays what it has; a lost packet is a short gap of silence.
 * **When the call ends**, a goodbye is sent (three times, in case one is missed) and both radios go back to the APRS channel and their normal
   settings.
@@ -107,7 +124,7 @@ page field for it yet.
 * **Outdoors, short range:** about **116 metres** to a device indoors behind a window, with the built-in antennas at 2 dBm, no loss.
 * **Not tested yet:** **range** with proper antennas or at the default 10 dBm, long calls, battery life during a call, other T-Deck or pager units,
   anything near other users of the same frequency.
-* **Known limitations:** one to one only (no group or "CQ" call); only between these two device types; SF7 is the practical limit; the T-Deck's
+* **Known limitations:** one to one only (no group or "CQ" call); only between these two device types; SF8 with 1200 bit/s is the longest reach that keeps up with real time; the T-Deck's
   keyboard and the processor run at full speed during a call, so a call costs battery (not measured).
 
 ## If something does not work

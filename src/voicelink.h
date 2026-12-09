@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
+#include "loraparams.h"
 
 namespace vl {
 static const float FREQ_MHZ = 433.2f;            // control and voice
@@ -19,8 +20,16 @@ inline int frameBytes(int mode) { return mode == MODE_3200 ? 8 : 6; }
 inline int frameSamples(int mode) { return mode == MODE_1200 ? 320 : 160; }
 inline int framesPer(int mode) { return mode == MODE_1200 ? 4 : FRAMES; }
 inline int payloadBytes(int mode) { return framesPer(mode) * frameBytes(mode); }
-inline int modeRate(int mode) { return mode == MODE_3200 ? 3200 : mode == MODE_1200 ? 1200 : 2400; }
+// Does a packet (160 ms of speech) go out faster than real time at 125 kHz? Needed: under 150 ms on the air (SF7 up to 3200, SF8 only 1200, SF9 and above nothing).
 inline int modeFromRate(int rate) { return rate == 3200 ? MODE_3200 : rate == 1200 ? MODE_1200 : MODE_2400; }
+inline bool fitsRealTime(int sf, int rate) { return loraAirtimeMs(sf, 125.0, 3 + payloadBytes(modeFromRate(rate))) < 150.0; }
+// Brings a combination that cannot keep up to one that can: first a lower speech rate, then a lower spreading factor. True when it changed something.
+inline bool fixVoiceParams(int &sf, int &rate) {
+  bool ch = false;
+  while (!fitsRealTime(sf, rate) && (rate > 1200 || sf > 5)) { if (rate > 2400) rate = 2400; else if (rate > 1200) rate = 1200; else sf--; ch = true; }
+  return ch;
+}
+inline int modeRate(int mode) { return mode == MODE_3200 ? 3200 : mode == MODE_1200 ? 1200 : 2400; }
 // The weakest signal-to-noise ratio the radio can still decode, at 125 kHz, by spreading factor (SX126x data sheet): SF7 -7.5 dB, each step 2.5 dB.
 inline float snrLimit(int sf) { return -2.5f * (sf - 4); }
 // Receiver sensitivity at 125 kHz, a little on the cautious side because of local noise: SF7 -118 dBm, each step 2.5 dB.

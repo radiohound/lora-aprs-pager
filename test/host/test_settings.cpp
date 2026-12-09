@@ -123,6 +123,7 @@ int main() {
     std::string j8 = settingsToJson(u8); expect(j8.find("\"mapterr\":1,\"tedge\":1,") != std::string::npos && j8.find("\"ppos\":0}") == j8.size() - 9, "JSON carries them, and is not cut off");
     PagerSettings d8; expect(d8.terrain == 0 && !d8.trailEdge, "full terrain and no trail outline by default"); }
   // ---- LoRa Voice (experimental): off by default, every key optional, limits checked
+  { M m = good(); m["vsf"] = "8"; m["vrate"] = "3200"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.voiceSf == 8 && u.voiceRate == 1200, "SF8 with 3200 is corrected to 1200"); }
   { M m = good(); PagerSettings u; std::string e; expect(parse(m, u, e) && !u.voiceOn && u.voiceKHz == 433200 && u.voiceSf == 8 && u.voiceDbm == 10 && u.voiceRate == 1200 && u.voiceGain == 18 && u.voiceRing, "voice is off by default and settings without voice keys still load");
     m["voice"] = "1"; m["vkhz"] = "433300"; m["vsf"] = "5"; m["vdbm"] = "22"; m["vrate"] = "3200"; m["vgain"] = "24"; m["vring"] = "0";
     expect(parse(m, u, e) && u.voiceOn && u.voiceKHz == 433300 && u.voiceSf == 5 && u.voiceDbm == 22 && u.voiceRate == 3200 && u.voiceGain == 24 && !u.voiceRing, "voice settings parsed");

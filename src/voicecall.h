@@ -19,6 +19,7 @@
 #include <ctype.h>
 #include <string>
 #include <vector>
+#include "voicelink.h"
 
 namespace vc {
 static const uint32_t DELIVERY_MS = 30000, ANSWER_MS = 28000, RING_MS = 20000, ACCEPT_MS = 14000, CONNECT_MS = 12000, INACTIVE_MS = 60000, FIRST_HEARD_MS = 30000, HOUR_MS = 3600000;
@@ -28,7 +29,7 @@ struct Params {
   float mhz = 433.200f; int sf = 7; int rate = 2400;                      // rate: 1200, 2400 or 3200 bit/s
   bool operator==(const Params &o) const { return fabsf(mhz - o.mhz) < 0.0005f && sf == o.sf && rate == o.rate; }
 };
-inline bool validParams(const Params &p) { return p.mhz >= 420.0f && p.mhz <= 450.0f && p.sf >= 5 && p.sf <= 12 && (p.rate == 1200 || p.rate == 2400 || p.rate == 3200); }
+inline bool validParams(const Params &p) { return p.mhz >= 420.0f && p.mhz <= 450.0f && p.sf >= 5 && p.sf <= 12 && (p.rate == 1200 || p.rate == 2400 || p.rate == 3200) && vl::fitsRealTime(p.sf, p.rate); }
 inline std::string paramsText(const Params &p) { char b[48]; snprintf(b, sizeof b, "%.3f SF%d %d", p.mhz, p.sf, p.rate); return b; }
 inline std::string requestText(const Params &p) { return "VOICE? " + paramsText(p); }
 inline std::string acceptText(const Params &p) { return "VOICE OK " + paramsText(p); }
