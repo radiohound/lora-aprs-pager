@@ -1680,10 +1680,19 @@ static int vlMy = 0, vlBx0 = 44, vlIy = 0;                         // where the 
 static int vlPx = 0, vlPy = 0, vlPw = 0, vlPh = 0; static bool vlDp = false, vlWide = true; static uint32_t vlPanelVer = 0, vlPanelAt = 0;     // the slow-data panel (layout B): where it is, whether it is shown, when it was last drawn
 // Top row, after our call sign: GPS (green with the satellite count when our position is live, so it goes out in the slow data; grey with a dash when not)
 // and, while monitoring, RX (filled green while a transmission is coming in).
+// Our position for the slow data and the GPS tag: the live fix, or else the last live one (the GPS is spoiled while the radio sends, and not read then).
+static bool vsOwnPos(double &la, double &lo, bool *live = nullptr) {
+  static double kLa = 0, kLo = 0; static uint32_t kAt = 0; static bool have = false;
+  double a, o; const bool lv = myShownPos(a, o) == FIX_LIVE;
+  if (lv) { kLa = a; kLo = o; kAt = millis(); have = true; }
+  if (live) *live = lv;
+  if (!have || (!lv && millis() - kAt > 600000UL)) return false;                // nothing live for 10 minutes: no position
+  la = kLa; lo = kLo; return true;
+}
 static int vlTagX = 120;
 static void vcTags(lgfx::LovyanGFX &D) {
   const uint16_t BK = TFT_BLACK, GN = D.color565(50, 190, 90), GY = D.color565(120, 130, 140);
-  double la, lo; const bool fix = myShownPos(la, lo) == FIX_LIVE; const int sats = gpsStrongSats(); char g[12];
+  double la, lo; const bool fix = vsOwnPos(la, lo); const int sats = gpsStrongSats(); char g[12];
   if (fix && sats > 0) snprintf(g, sizeof g, "GPS %d", sats); else snprintf(g, sizeof g, fix ? "GPS" : "GPS -");
   D.setFont(&fonts::Font2); D.setTextDatum(lgfx::middle_center);
   int x = vlTagX; const int w = (int)D.textWidth("GPS 88") + 10;
@@ -1790,7 +1799,7 @@ static void drawVoiceLightTx() {
 }
 static void sendScreenshot();                                  // (below) the 'S' byte from the Mac works during a call too: for the pictures in the docs
 static void vsHwService() {
-  esp_task_wdt_reset(); vsPollKeys(); vcKeepAwake();
+  esp_task_wdt_reset(); vsPollKeys(); vcKeepAwake(); if (vsUi.mode != 1) { gpsRead(); double ka, ko; vsOwnPos(ka, ko); }               // the GPS is read during a call too (the main loop that does it waits for the call); not while sending: the radio spoils it
   while (Serial.available()) { if (Serial.read() == 'S') { render(); sendScreenshot(); } }      // (a full frame first: while hearing only a light one is drawn)
   static uint32_t drawAt = 0, drawMax = 0, drawSum = 0, drawN = 0;                               // the screen is redrawn slowly while hearing: the radio holds one packet, and a long redraw makes it miss some
   if (vsUi.mode == 2) { if (millis() - drawAt >= 300) { drawAt = millis(); drawVoiceLight(); } }
@@ -1856,7 +1865,7 @@ static void voiceSession() {
   const uint32_t m0 = millis(); const bool micOk = vmStart(S.voiceGain); Serial.printf("voice: microphone %s after %lu ms\n", micOk ? "ready" : "DID NOT START", (unsigned long)(millis() - m0));
 #endif
   VsHw hw = {vsHwMicStart, vsHwMicStop, vmBlock, vsHwSpeak, vsHwPtt, vsHwService, vsHwOn, vsHwEnd, vsHwSend, vsHwSendStart, vsHwHeard, vsHwPeerHeard, vsHwBye};
-  hw.myPos = [](double *la, double *lo) -> bool { return myShownPos(*la, *lo) == FIX_LIVE; };       // slow data: our position, only from a live trusted fix
+  hw.myPos = [](double *la, double *lo) -> bool { return vsOwnPos(*la, *lo); };       // slow data: our position: the live fix, or the last one while the radio is sending
   const int cpuWas = (int)getCpuFrequencyMhz(); cpuSet(240);                                    // Codec2 needs full speed: screenTick, which lowers it after 5 s, does not run during the session
   Serial.printf("voice: session with %s starts (processor was %d MHz, now %d)\n", peer.c_str(), cpuWas, (int)getCpuFrequencyMhz());
   const bool bkp = S.voiceBackup && vl::fitsRealTime(p.sf, p.rate, true);                       // the backup copy only when it keeps up with real time at this SF and rate
