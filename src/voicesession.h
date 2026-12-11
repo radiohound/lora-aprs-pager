@@ -224,7 +224,10 @@ static void vsReceiveSession() {
 #ifdef VS_SPLIT_AUDIO
   if (vsDec) {
     vsPlayStop = false; vsPlayFinished = false; xSemaphoreGive(vsGo);
-    while (!vsPlayFinished) { vs.service(); vsPoll(); if (!vs.sessionOn() || vs.endRequested()) vsPlayStop = true; delay(1); }     // this core: radio, keys, screen
+    Serial.printf("voice: playing a transmission: %d packets so far (max %d), mode %d, backup %d, slow %d\n", (int)vsUi.rxGot, (int)vsMax, vsRxMode, (int)vsRxBackup, (int)vsRxSlow);
+    uint32_t dgAt = millis();
+    while (!vsPlayFinished) { vs.service(); vsPoll(); if (!vs.sessionOn() || vs.endRequested()) vsPlayStop = true; delay(1);
+      if (millis() - dgAt >= 2000) { dgAt = millis(); Serial.printf("voice: playing: packet %d of max %d (total %d), ring %d/%d, decoding frame %d, done %d, end %d, stop %d, got %d\n", vsPlayIdx, (int)vsMax, (int)vsTotal, vsRingPos, vsRingN, vsDecFrames, (int)vsPlayDone, (int)vsEnd, (int)vsPlayStop, (int)vsUi.rxGot); } }     // this core: radio, keys, screen
   }
 #else
   if (vsDec) { for (int i = 0; i < 40 && vsRingN - vsRingPos < 3072 && !vsPlayDone; i++) { vsPoll(); vsFeed(); }          // prime the buffer so the first sounds do not stutter
