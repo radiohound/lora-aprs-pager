@@ -1679,7 +1679,7 @@ static int vlMy = 0, vlBx0 = 44, vlIy = 0;                         // where the 
 static int vlPx = 0, vlPy = 0, vlPw = 0, vlPh = 0; static bool vlDp = false, vlWide = true; static uint32_t vlPanelVer = 0, vlPanelAt = 0;     // the slow-data panel (layout B): where it is, whether it is shown, when it was last drawn
 // The talker's call sign at the top right, with a tick once the slow data says it really is the station we called.
 static void vcTopRight(lgfx::LovyanGFX &D, int W, bool dp) {
-  if (vmMonOn) { D.setFont(&fonts::Font2); D.setTextDatum(lgfx::top_right); D.setTextColor(D.color565(150, 100, 235), TFT_BLACK); D.fillRect(W - 4 - 130, 3, 130, 20, TFT_BLACK); D.drawString("MONITORING", W - 4, 4); return; }
+  if (vmMonOn) { D.setFont(&fonts::Font2); D.setTextDatum(lgfx::top_right); D.setTextColor(D.color565(175, 140, 255), TFT_BLACK); D.fillRect(W - 4 - 130, 3, 130, 20, TFT_BLACK); D.drawString("MONITORING", W - 4, 4); return; }
   const uint16_t CY = D.color565(80, 210, 230), GN = D.color565(50, 190, 90), RD = D.color565(215, 40, 40);
   const bool third = dp && vsUi.thirdAt && millis() - vsUi.thirdAt < 3000; const bool ok = dp && vsUi.peerCallOk && !third;
   const char *who = third ? vsUi.thirdCall : vcCall.peer().c_str(); const uint16_t c = third ? RD : CY;
@@ -1753,7 +1753,7 @@ static void vcDataPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wid
 // radio holds one packet and the gap between two packets is about 50 ms, so a full redraw (50 to 80 ms) made the receiver miss some.
 static void drawVoiceLight() {
   const int W = SCREEN_W, n = 32; const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, DG = tft.color565(50, 54, 62), GN = tft.color565(50, 190, 90), OR = tft.color565(240, 150, 30);
-  { const uint16_t tg = vmMonOn ? tft.color565(150, 100, 235) : GN; tft.fillRoundRect(4, 3, 46, 18, 4, tg); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, tg); tft.drawString(vmMonOn ? "MON" : "RX", 27, 12); }
+  { const uint16_t tg = vmMonOn ? tft.color565(100, 60, 200) : GN; tft.fillRoundRect(4, 3, 46, 18, 4, tg); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, tg); tft.drawString(vmMonOn ? "MON" : "RX", 27, 12); }
   const float level = constrain((vsUi.rssi + 125.0f) / 85.0f, 0.0f, 1.0f), seg = (W - 8 - vlBx0) / (float)n;
   for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = v <= level; const uint16_t c = on ? (v < 0.3f ? OR : (v < 0.75f ? WHITE : GN)) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
   char t[48]; if (vmMonOn) snprintf(t, sizeof t, "%d packets  %.1f s", vsUi.rxGot, vsUi.rxGot * 0.16f); else snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot);
@@ -1849,8 +1849,8 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
                  CY = D.color565(80, 210, 230), RD = D.color565(215, 40, 40), GN = D.color565(50, 190, 90), OR = D.color565(240, 150, 30), PANEL = D.color565(6, 10, 18);
   D.fillScreen(BG); D.setTextSize(1); D.setFont(&fonts::Font2);
   auto text = [&](int x, int y, const char *t, uint16_t c, int datum) { D.setTextDatum(datum); D.setTextColor(c, BG); D.drawString(t, x, y); };
-  const int mode = vsUi.mode; const bool mon = vmMonOn; const char *tag = mon ? "MON" : mode == 1 ? "TX" : mode == 2 ? "RX" : "STBY"; const uint16_t tc = mon ? D.color565(150, 100, 235) : mode == 1 ? RD : mode == 2 ? GN : DG;
-  D.fillRoundRect(4, 3, 46, 18, 4, tc); D.setTextColor(mode ? WHITE : GREY, tc); D.setTextDatum(lgfx::middle_center); D.drawString(tag, 27, 12);
+  const int mode = vsUi.mode; const bool mon = vmMonOn; const char *tag = mon ? "MON" : mode == 1 ? "TX" : mode == 2 ? "RX" : "STBY"; const uint16_t tc = mon ? D.color565(100, 60, 200) : mode == 1 ? RD : mode == 2 ? GN : DG;
+  D.fillRoundRect(4, 3, 46, 18, 4, tc); D.setTextColor((mode || mon) ? WHITE : GREY, tc); D.setTextDatum(lgfx::middle_center); D.drawString(tag, 27, 12);
   const bool dp = mon || (mode == 2 && vsUi.slowOn);                                  // hearing a sender that sends slow data: layout B (smaller frequency, a data box, no scope)
   text(56, 4, S.call, WHITE, lgfx::top_left); if (dp) vcTopRight(D, W, true); else text(W - 4, 4, vcCall.peer().c_str(), CY, lgfx::top_right);
   char t[48]; int x = 6; const int cy = 26;                                     // chips: LoRa, SFn, rate
