@@ -154,7 +154,7 @@ and **RX** (solid while a transmission comes in). **Backspace** stops.
 
 * **It never transmits** while monitoring: no hello, no report, no push-to-talk. A monitor cannot disturb a call.
 * The talker and the addressee come from the [slow data](#slow-data-who-where-and-how-well); a sender without it (alpha.12) shows as *unknown*.
-* **To talk back** leave the monitor and start a normal call from the list. Group talk and "call everyone" from the monitor were considered and **not built**.
+* **To talk back** leave the monitor and start a normal call from the list.
 * It listens on the voice channel and spreading factor set in the Voice menu; the speech rate is taken from each sender's announcement.
 
 ## Answering by itself
@@ -188,7 +188,7 @@ page field for it yet.
 * **Outdoors, short range:** about **116 metres** to a device indoors behind a window, with the built-in antennas at 2 dBm, no loss.
 * **Not tested yet:** **range** with proper antennas or at the default 10 dBm, long calls, battery life during a call, other T-Deck or pager units,
   anything near other users of the same frequency.
-* **Known limitations:** calls are one to one (a monitor can listen to any, but there is no group or "CQ" call); only between these two device types; SF8 with 1600 bit/s is the longest reach that keeps up with real time, with very little margin; the T-Deck's
+* **Known limitations:** calls are one to one (a monitor can listen to any call but only listens); only between these two device types; SF8 with 1600 bit/s is the longest reach that keeps up with real time, with very little margin; the T-Deck's
   keyboard and the processor run at full speed during a call, so a call costs battery (not measured).
 
 ## If something does not work

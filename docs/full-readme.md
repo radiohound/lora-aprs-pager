@@ -602,7 +602,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; speech does not yet announce stations (with road names: tried only as samples on a computer); the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-LoRa Voice calls are one to one only, between these two devices (the monitor listens but cannot talk; no group call or "call everyone"), and there is no menu row for its list of call signs to answer automatically (see [docs/voice.md](voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the [web map maker](https://radiohound.github.io/lora-aprs-pager/) has no shaded terrain (that takes [files you make yourself](map-files.md#making-your-own-terrain)).
+LoRa Voice calls are one to one only, between these two devices (the monitor only listens), and there is no menu row for its list of call signs to answer automatically (see [docs/voice.md](voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the [web map maker](https://radiohound.github.io/lora-aprs-pager/) has no shaded terrain (that takes [files you make yourself](map-files.md#making-your-own-terrain)).
 
 
 ## Releases

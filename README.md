@@ -136,7 +136,7 @@ needed, but there are [photos and notes](docs/disassembly.md). Pin numbers and t
 
 Other position formats (weather, telemetry) are not decoded; bulletins, group text and meeting-spot objects are designed but not built; speech
 does not yet announce stations; the LilyGO menu cannot be kept alongside this application; the tocall is the experimental `APZPGR`
-(`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed); LoRa Voice calls are one to one only, between these two devices (the monitor listens but cannot talk, and there is no group or "call everyone");
+(`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed); LoRa Voice calls are one to one only, between these two devices, and the monitor only listens;
 the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the web map
 maker has no shaded terrain (that takes [files you make yourself](docs/map-files.md#making-your-own-terrain)).
 
