@@ -4073,6 +4073,9 @@ void loop() {
       else if (c == '?') { if (!gpsSleeping) gpsIdentify(); else Serial.println("gps: asleep; wake the screen first"); }   // what is the GPS?
 #endif
       else if (c == 'B') boardGaugeDump();
+      else if (c == 'c') { vsConceal = !vsConceal; Serial.printf("voice: concealment of lost packets %s\n", vsConceal ? "ON" : "off"); }   // test: hear it with and without
+      else if (c == 'd') { vsDropEvery = vsDropEvery == 0 ? 5 : vsDropEvery == 5 ? 3 : vsDropEvery == 3 ? 2 : 0; Serial.printf("voice: receiving drops every %d-th packet on purpose (0 = off, not saved)\n", vsDropEvery); }   // test: a lossy link
+      else if (c == 'b') { if (!vsReceiving) vsBench(); else Serial.println("voice bench: not during a call"); }   // bench check of the voice encoders (voicesession.h)
       else if (c == 'M' && !ui.active() && !setupMode) { ui.open(); Serial.println("ui: opened by serial"); }
       else if (c == 'G' || c == 'V' || c == 'C' || c == 'X' || c == 'D' || c == 'R' || c == 'P' || c == 'H' || c == 'Q' || c == 'O' || c == 'K' || c == 'U' || c == 'Z' || c == 'J' || c == 'N' || c == 'W' || c == 'E' || c == 'I' || c == 'Y' || c == 'T' || c == 'F' || c == 'A' || c == 'L') { cmd[0] = (char)c; cmdN = 1; }   // every cmd[0] handled above must be listed here
     }
