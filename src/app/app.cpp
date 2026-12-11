@@ -1727,7 +1727,7 @@ static void vcMonPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wide
     return;
   }
   const char *to = vsUi.listenOk ? vsUi.listenCall : (vsUi.slowOn ? "..." : "unknown");
-  double la = 0, lo = 0; const bool mine = myShownPos(la, lo) == FIX_LIVE; char dist[40] = "";
+  double la = 0, lo = 0; const bool mine = vsOwnPos(la, lo); char dist[40] = "";
   if (vsUi.havePos && mine) { const double km = geoDistKm(la, lo, vsUi.peerLat, vsUi.peerLon), br = geoBearing(la, lo, vsUi.peerLat, vsUi.peerLon); char ds[20]; geoFmtDist(ds, sizeof ds, km, true); snprintf(dist, sizeof dist, "%s  %s %.0f\xC2\xB0", ds, geoCompass(br), br); }
   tx(x + pad, y + 5, vsUi.peerCall, CY, &fonts::Font4); D.setFont(&fonts::Font4); const int tw = (int)D.textWidth(vsUi.peerCall);
   const int ry = wide ? y + 36 : y + 5;                                  // the row with "to <call>" and the badge: under the talker on the pager, beside it on the narrow screen
@@ -1752,7 +1752,7 @@ static void vcDataPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wid
     snprintf(b, sizeof b, "%s is on the channel", vsUi.thirdCall); tx(x + pad, y + h - 22, b, GREY, &fonts::Font2); return;
   }
   if (!vsUi.peerCallOk) { tx(x + pad, y + 6, "who is it?", GREY, &fonts::Font4); tx(x + pad, y + 6 + (wide ? 34 : 30), "call sign in 0.5 s", GREY, &fonts::Font2); return; }
-  double la = 0, lo = 0; const bool mine = myShownPos(la, lo) == FIX_LIVE;
+  double la = 0, lo = 0; const bool mine = vsOwnPos(la, lo);
   char pos[40] = ""; if (vsUi.havePos) { if (wide) snprintf(pos, sizeof pos, "%.5f, %.5f", vsUi.peerLat, vsUi.peerLon); else snprintf(pos, sizeof pos, "%.4f,%.4f", vsUi.peerLat, vsUi.peerLon); }
   if (vsUi.havePos && mine) {
     const double km = geoDistKm(la, lo, vsUi.peerLat, vsUi.peerLon), br = geoBearing(la, lo, vsUi.peerLat, vsUi.peerLon);
