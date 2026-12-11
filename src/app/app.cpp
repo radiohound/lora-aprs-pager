@@ -766,7 +766,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 #endif
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_VOICE, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_VOICE, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK, MA_MONITOR };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][40]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static int stEdit = -1; static TextEdit stText; static char stError[56] = "";   // "My station": the field being typed (stationedit.h), -1 none
@@ -1073,6 +1073,7 @@ static void drawVoiceBox(lgfx::LovyanGFX &D);
 static bool vcUiActive();
 static void drawVoiceScreen(lgfx::LovyanGFX &D);
 static bool vcInCall();
+static bool vmMonOn = false, vmMonReq = false;                  // LoRa Voice monitor: listening to the voice channel for anybody's calls (receive only); a request from the menu
 // A passing notice: large letters in a banner across the BOTTOM of the screen (the top of a heading-up map is the road ahead; small letters
 // could not be read). On the GPS screen it is at the top, because the signal bars are at the bottom.
 #if SCREEN_NARROW
@@ -1279,7 +1280,7 @@ static void render() {
 #endif
     return;
   }
-  if (vcInCall()) { drawVoiceScreen(D); if (fbOk) fb.pushSprite(0, 0); return; }                 // LoRa Voice: during a call this is the whole screen
+  if (vcInCall() || vmMonOn) { drawVoiceScreen(D); if (fbOk) fb.pushSprite(0, 0); return; }                 // LoRa Voice: during a call this is the whole screen
   D.setFont(&lgfx::fonts::Font0); D.setTextSize(1); D.setTextDatum(lgfx::top_left);              // the drawing surface keeps its font between frames: the in-call screen's must not reach the map and the list
   if (stView != 3 && !gpsScreen && !noMaps && !sdUnpowered && zi >= NZ_RASTER && !vmCovers(clat, clon)) zi = NZ_RASTER - 1;    // no close-up map here: raster, zoom 14
   int z = ZOOMS[zi], W = tft.width(), H = tft.height(), nmax = 1 << z;
@@ -1678,6 +1679,7 @@ static int vlMy = 0, vlBx0 = 44, vlIy = 0;                         // where the 
 static int vlPx = 0, vlPy = 0, vlPw = 0, vlPh = 0; static bool vlDp = false, vlWide = true; static uint32_t vlPanelVer = 0, vlPanelAt = 0;     // the slow-data panel (layout B): where it is, whether it is shown, when it was last drawn
 // The talker's call sign at the top right, with a tick once the slow data says it really is the station we called.
 static void vcTopRight(lgfx::LovyanGFX &D, int W, bool dp) {
+  if (vmMonOn) { D.setFont(&fonts::Font2); D.setTextDatum(lgfx::top_right); D.setTextColor(D.color565(150, 100, 235), TFT_BLACK); D.fillRect(W - 4 - 130, 3, 130, 20, TFT_BLACK); D.drawString("MONITORING", W - 4, 4); return; }
   const uint16_t CY = D.color565(80, 210, 230), GN = D.color565(50, 190, 90), RD = D.color565(215, 40, 40);
   const bool third = dp && vsUi.thirdAt && millis() - vsUi.thirdAt < 3000; const bool ok = dp && vsUi.peerCallOk && !third;
   const char *who = third ? vsUi.thirdCall : vcCall.peer().c_str(); const uint16_t c = third ? RD : CY;
@@ -1685,8 +1687,39 @@ static void vcTopRight(lgfx::LovyanGFX &D, int W, bool dp) {
   D.fillRect(W - 4 - 130, 3, 130, 20, TFT_BLACK); D.drawString(who, W - 4, 4);
   if (ok) { const int x0 = W - 4 - tw - 16; D.drawLine(x0, 12, x0 + 4, 16, GN); D.drawLine(x0 + 4, 16, x0 + 11, 6, GN); D.drawLine(x0, 13, x0 + 4, 17, GN); D.drawLine(x0 + 4, 17, x0 + 11, 7, GN); }
 }
+// The monitor's box: who is talking, to whom, how far away; or that the channel is quiet and who was heard last.
+static void vcMonPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wide) {
+  const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, GREY = D.color565(150, 155, 165), DG = D.color565(100, 108, 120), CY = D.color565(80, 210, 230), GN = D.color565(50, 190, 90), LINE = D.color565(40, 70, 100);
+  const bool hearing = vsUi.mode == 2 && vsUi.peerCallOk;
+  const bool toMe = hearing && vsUi.listenOk && vl::sameCall(vsUi.listenCall, S.call);
+  D.fillRect(x, y, w, h, BG); D.drawRoundRect(x, y, w, h, toMe ? 7 : 6, toMe ? GN : LINE); if (toMe) D.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 6, GN); D.setTextDatum(lgfx::top_left);
+  auto tx = [&](int xx, int yy, const char *s, uint16_t c, const lgfx::IFont *f) { D.setFont(f); D.setTextColor(c, BG); D.drawString(s, xx, yy); };
+  const int pad = 10; char t[48];
+  if (!hearing) {
+    tx(x + pad, y + 6, "listening...", GREY, &fonts::Font4);
+    if (vsHeardN) { const uint32_t ago = (millis() - vsHeardList[0].at) / 1000; char when[16]; if (ago < 60) snprintf(when, sizeof when, "%lu s ago", (unsigned long)ago); else snprintf(when, sizeof when, "%lu min ago", (unsigned long)(ago / 60));
+      snprintf(t, sizeof t, "last: %s > %s", vsHeardList[0].from, vsHeardList[0].to[0] ? vsHeardList[0].to : "?"); tx(x + pad, y + (wide ? 44 : 36), t, DG, &fonts::Font2); tx(x + pad, y + (wide ? 62 : 36) + (wide ? 0 : 0), "", DG, &fonts::Font2);
+      if (wide) tx(x + pad, y + 62, when, DG, &fonts::Font2); else { D.setTextDatum(lgfx::top_right); tx(x + w - pad, y + 36, when, DG, &fonts::Font2); D.setTextDatum(lgfx::top_left); } }
+    else tx(x + pad, y + (wide ? 44 : 36), "no voice heard yet", DG, &fonts::Font2);
+    return;
+  }
+  const char *to = vsUi.listenOk ? vsUi.listenCall : (vsUi.slowOn ? "..." : "unknown");
+  double la = 0, lo = 0; const bool mine = myShownPos(la, lo) == FIX_LIVE; char dist[40] = "";
+  if (vsUi.havePos && mine) { const double km = geoDistKm(la, lo, vsUi.peerLat, vsUi.peerLon), br = geoBearing(la, lo, vsUi.peerLat, vsUi.peerLon); char ds[20]; geoFmtDist(ds, sizeof ds, km, true); snprintf(dist, sizeof dist, "%s  %s %.0f\xC2\xB0", ds, geoCompass(br), br); }
+  tx(x + pad, y + 5, vsUi.peerCall, CY, &fonts::Font4); D.setFont(&fonts::Font4); const int tw = (int)D.textWidth(vsUi.peerCall);
+  const int ry = wide ? y + 36 : y + 5;                                  // the row with "to <call>" and the badge: under the talker on the pager, beside it on the narrow screen
+  const int rx = wide ? x + pad : x + pad + tw + 10;
+  tx(rx, ry + (wide ? 6 : 6), "to", GREY, &fonts::Font2); D.setFont(&fonts::Font2); const int toW = (int)D.textWidth("to");
+  tx(rx + toW + 6, ry + (wide ? 2 : 4), to, toMe ? GN : WHITE, wide ? &fonts::Font4 : &fonts::Font2);
+  if (toMe) { const int bw = 60, bx = x + w - pad - bw + 4; D.fillRoundRect(bx, ry + (wide ? 3 : 2), bw, 20, 6, GN); D.setFont(&fonts::Font2); D.setTextColor(BG, GN); D.setTextDatum(lgfx::middle_center); D.drawString("TO YOU", bx + bw / 2, ry + (wide ? 13 : 12)); D.setTextDatum(lgfx::top_left); }
+  else if (vsUi.listenOk) { D.setTextDatum(lgfx::top_right); tx(x + w - pad, ry + (wide ? 8 : 6), "not for you", DG, &fonts::Font2); D.setTextDatum(lgfx::top_left); }
+  const int dy = wide ? y + 66 : y + 34;
+  if (dist[0]) tx(x + pad, dy, dist, WHITE, &fonts::Font4); else if (vsUi.slowOn && !vsUi.havePos && vsUi.peerCallOk && vsSlowRx.posOk) tx(x + pad, dy + 4, "no position", DG, &fonts::Font2); else if (vsUi.slowOn && vsUi.havePos) tx(x + pad, dy + 4, "your GPS has no fix", DG, &fonts::Font2);
+  if (!wide) { snprintf(t, sizeof t, "%d dBm  %+.0f dB", (int)lroundf(vsUi.rssi), vsUi.snr); D.setTextDatum(lgfx::top_right); tx(x + w - pad, y + 38, t, DG, &fonts::Font2); D.setTextDatum(lgfx::top_left); }
+}
 // Layout B: a box with the distance and bearing to the talker, their position, and how they heard us (all from the slow data).
 static void vcDataPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wide) {
+  if (vmMonOn) { vcMonPanel(D, x, y, w, h, wide); return; }
   const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, GREY = D.color565(150, 155, 165), DG = D.color565(100, 108, 120), CY = D.color565(80, 210, 230), RD = D.color565(215, 40, 40), GN = D.color565(50, 190, 90), OR = D.color565(240, 150, 30), LINE = D.color565(40, 70, 100);
   D.fillRect(x, y, w, h, BG); D.drawRoundRect(x, y, w, h, 6, LINE); D.setTextDatum(lgfx::top_left);
   auto tx = [&](int xx, int yy, const char *s, uint16_t c, const lgfx::IFont *f) { D.setFont(f); D.setTextColor(c, BG); D.drawString(s, xx, yy); };
@@ -1720,10 +1753,10 @@ static void vcDataPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wid
 // radio holds one packet and the gap between two packets is about 50 ms, so a full redraw (50 to 80 ms) made the receiver miss some.
 static void drawVoiceLight() {
   const int W = SCREEN_W, n = 32; const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, DG = tft.color565(50, 54, 62), GN = tft.color565(50, 190, 90), OR = tft.color565(240, 150, 30);
-  tft.fillRoundRect(4, 3, 46, 18, 4, GN); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, GN); tft.drawString("RX", 27, 12);
+  { const uint16_t tg = vmMonOn ? tft.color565(150, 100, 235) : GN; tft.fillRoundRect(4, 3, 46, 18, 4, tg); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, tg); tft.drawString(vmMonOn ? "MON" : "RX", 27, 12); }
   const float level = constrain((vsUi.rssi + 125.0f) / 85.0f, 0.0f, 1.0f), seg = (W - 8 - vlBx0) / (float)n;
   for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = v <= level; const uint16_t c = on ? (v < 0.3f ? OR : (v < 0.75f ? WHITE : GN)) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
-  char t[48]; snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot);
+  char t[48]; if (vmMonOn) snprintf(t, sizeof t, "%d packets  %.1f s", vsUi.rxGot, vsUi.rxGot * 0.16f); else snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot);
   tft.fillRect(0, vlIy, W, 18, BG); tft.setTextDatum(lgfx::top_left); tft.setTextColor(GN, BG); tft.drawString(t, 8, vlIy);
   if (vlDp) { vcTopRight(tft, W, true); if (vsUi.dataVer != vlPanelVer || millis() - vlPanelAt >= 1500) { vlPanelVer = vsUi.dataVer; vlPanelAt = millis(); vcDataPanel(tft, vlPx, vlPy, vlPw, vlPh, vlWide); } }
   tft.setFont(&lgfx::fonts::Font0); tft.setTextSize(1); tft.setTextDatum(lgfx::top_left);     // the rest of the app draws in the plain font and expects it back
@@ -1752,6 +1785,35 @@ static void vsHwService() {
   if (vsUi.mode != 1) vcTick();                                  // the call's own clock; not while talking, a goodbye would collide with our packets
 }
 static bool vcInCall() { return vcOnVoice && vcCall.state() == vc::IN_CALL; }
+// ---- the monitor: the radio on the voice channel, any station's calls heard and played; nothing is ever sent
+static bool vsHwMonOn() { return vmMonOn; }
+static bool vsHwNoPtt() { vsPollKeys(); return false; }
+static bool vsHwNoSend(const uint8_t *, int) { return false; }
+static bool vsHwMonMic() { return false; }
+static void vsHwMonNone() {}
+static bool vsHwMonBlock(int16_t *) { return false; }
+static bool vsHwMonPeerHeard() { return true; }
+static void vsHwMonBye(const char *) {}
+static void voiceMonitor() {
+  vc::Params p; p.mhz = S.voiceKHz / 1000.0f; p.sf = S.voiceSf; p.rate = S.voiceRate;
+  vsKeys = VmKeys(); vsBackSeen = false; vsEndReq = false;
+#ifdef BOARD_TDECK
+  vmKeysOkAt = 0; vsDiagAt = 0; vsTouchStart();
+#endif
+  if (!voiceRadioOn(p)) { Serial.println("voice: monitor: the radio would not switch"); voiceRadioOff(); say("Radio would not switch"); return; }
+  vcOnVoice = true; vmMonOn = true; vmKeysStart();
+  VsHw hw = {vsHwMonMic, vsHwMonNone, vsHwMonBlock, vsHwSpeak, vsHwNoPtt, vsHwService, vsHwMonOn, vsHwEnd, vsHwNoSend, vsHwNoSend, vsHwMonNone, vsHwMonPeerHeard, vsHwMonBye};
+  const int cpuWas = (int)getCpuFrequencyMhz(); cpuSet(240);
+  Serial.printf("voice: monitor on %.3f MHz SF%d (receive only)\n", p.mhz, p.sf);
+  vsRun(radio, hw, S.call, "", vl::modeFromRate(p.rate), p.sf, S.voiceDbm, 1.2f, false, true);
+#ifdef BOARD_TDECK
+  vsTouchStop();
+#endif
+  vmKeysStop(); cpuSet(cpuWas < 80 ? 80 : cpuWas);
+  vmMonOn = false; vsMonitor = false; vcOnVoice = false; voiceRadioOff();
+  tft.setFont(&lgfx::fonts::Font0); tft.setTextSize(1); tft.setTextDatum(lgfx::top_left);
+  vsEndReq = false; dirty = true; Serial.println("voice: monitor off");
+}
 static void voiceSession() {
   const vc::Params p = vcCall.params(); const std::string peer = vcCall.peer();
   vsKeys = VmKeys(); vsBackSeen = false; vsEndReq = false;
@@ -1787,15 +1849,15 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
                  CY = D.color565(80, 210, 230), RD = D.color565(215, 40, 40), GN = D.color565(50, 190, 90), OR = D.color565(240, 150, 30), PANEL = D.color565(6, 10, 18);
   D.fillScreen(BG); D.setTextSize(1); D.setFont(&fonts::Font2);
   auto text = [&](int x, int y, const char *t, uint16_t c, int datum) { D.setTextDatum(datum); D.setTextColor(c, BG); D.drawString(t, x, y); };
-  const int mode = vsUi.mode; const char *tag = mode == 1 ? "TX" : mode == 2 ? "RX" : "STBY"; const uint16_t tc = mode == 1 ? RD : mode == 2 ? GN : DG;
+  const int mode = vsUi.mode; const bool mon = vmMonOn; const char *tag = mon ? "MON" : mode == 1 ? "TX" : mode == 2 ? "RX" : "STBY"; const uint16_t tc = mon ? D.color565(150, 100, 235) : mode == 1 ? RD : mode == 2 ? GN : DG;
   D.fillRoundRect(4, 3, 46, 18, 4, tc); D.setTextColor(mode ? WHITE : GREY, tc); D.setTextDatum(lgfx::middle_center); D.drawString(tag, 27, 12);
-  const bool dp = mode == 2 && vsUi.slowOn;                                  // hearing a sender that sends slow data: layout B (smaller frequency, a data box, no scope)
+  const bool dp = mon || (mode == 2 && vsUi.slowOn);                                  // hearing a sender that sends slow data: layout B (smaller frequency, a data box, no scope)
   text(56, 4, S.call, WHITE, lgfx::top_left); if (dp) vcTopRight(D, W, true); else text(W - 4, 4, vcCall.peer().c_str(), CY, lgfx::top_right);
   char t[48]; int x = 6; const int cy = 26;                                     // chips: LoRa, SFn, rate
-  const char *chips[3] = {"LoRa", nullptr, nullptr}; char c2[8], c3[8]; snprintf(c2, sizeof c2, "SF%d", p.sf); snprintf(c3, sizeof c3, "%d", p.rate); chips[1] = c2; chips[2] = c3;
+  const char *chips[3] = {"LoRa", nullptr, nullptr}; char c2[8], c3[8]; snprintf(c2, sizeof c2, "SF%d", mon ? S.voiceSf : p.sf); snprintf(c3, sizeof c3, "%d", mon ? (mode == 2 ? vl::modeRate(vsRxMode) : S.voiceRate) : p.rate); chips[1] = c2; chips[2] = c3;
   for (int i = 0; i < 3; i++) { const int w = (int)D.textWidth(chips[i]) + 14; D.drawRoundRect(x, cy, w, 18, 4, i == 0 ? BLUE : LB); if (i == 0) D.fillRoundRect(x, cy, w, 18, 4, BLUE); D.setTextDatum(lgfx::middle_center); D.setTextColor(WHITE, i == 0 ? BLUE : BG); D.drawString(chips[i], x + w / 2, cy + 9); x += w + 5; }
   text(W - 4, cy + 3, "LoRa Voice (experimental)", GREY, lgfx::top_right);
-  const int fy = cy + 24; snprintf(t, sizeof t, "%.3f", p.mhz);
+  const int fy = cy + 24; snprintf(t, sizeof t, "%.3f", mon ? S.voiceKHz / 1000.0f : p.mhz);
   D.setFont((wide && !dp) ? &fonts::Font8 : &fonts::Font6); D.setTextDatum(lgfx::top_left); D.setTextColor(WHITE, BG); D.drawString(t, 8, fy); const int fh = (int)D.fontHeight();
   D.setFont(&fonts::Font2); if (dp && wide) text(8, fy + fh + 2, "MHz", GREY, lgfx::top_left); else text(W - 6, fy + fh - 18, "MHz", GREY, lgfx::top_right);
   vlDp = dp; vlWide = wide;
@@ -1823,7 +1885,8 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
   // what is happening, and the report
   const int iy = dp ? my + 20 : sy1 + 4;
   vlIy = iy;
-  if (vsUi.noteUntil && (int32_t)(millis() - vsUi.noteUntil) < 0) text(8, iy, vsUi.note, OR, lgfx::top_left);
+  if (mon) { if (mode == 2) { snprintf(t, sizeof t, "%d packets  %.1f s", vsUi.rxGot, vsUi.rxGot * 0.16f); text(8, iy, t, GN, lgfx::top_left); } else text(8, iy, "Nothing on the channel", GREY, lgfx::top_left); }
+  else if (vsUi.noteUntil && (int32_t)(millis() - vsUi.noteUntil) < 0) text(8, iy, vsUi.note, OR, lgfx::top_left);
   else if (mode == 1) { snprintf(t, sizeof t, "TALKING  %d:%02d / 0:30", (int)(vsUi.talkedMs / 60000), (int)(vsUi.talkedMs / 1000) % 60); text(8, iy, t, WHITE, lgfx::top_left); }
   else if (mode == 2) { snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot); text(8, iy, t, GN, lgfx::top_left); }
   else if (vsUi.haveReport && millis() - vsUi.repAt < 30000) {
@@ -1832,12 +1895,12 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
   } else text(8, iy, "Hold SPACE to talk", LB, lgfx::top_left);
 #ifdef BOARD_TDECK
   if (vsTouchOn) {
-    text(8, H - 22, "SPACE: talk   Bksp: end", GREY, lgfx::top_left);
+    text(8, H - 22, mon ? "Bksp: stop monitoring" : "SPACE: talk   Bksp: end", GREY, lgfx::top_left);
     D.fillRoundRect(VC_END_X, VC_END_Y, VC_END_W, VC_END_H, 6, D.color565(190, 35, 35)); D.drawRoundRect(VC_END_X, VC_END_Y, VC_END_W, VC_END_H, 6, WHITE);
-    D.setTextDatum(lgfx::middle_center); D.setTextColor(WHITE, D.color565(190, 35, 35)); D.drawString("END CALL", VC_END_X + VC_END_W / 2, VC_END_Y + VC_END_H / 2 + 1);
+    D.setTextDatum(lgfx::middle_center); D.setTextColor(WHITE, D.color565(190, 35, 35)); D.drawString(mon ? "STOP" : "END CALL", VC_END_X + VC_END_W / 2, VC_END_Y + VC_END_H / 2 + 1);
   } else
 #endif
-  text(W / 2, H - 22, wide ? "Hold SPACE: talk        Backspace: end the call" : "Hold SPACE: talk   Backspace: end", GREY, lgfx::top_center);
+  text(W / 2, H - 22, mon ? "Backspace: stop monitoring" : wide ? "Hold SPACE: talk        Backspace: end the call" : "Hold SPACE: talk   Backspace: end", GREY, lgfx::top_center);
   D.setTextDatum(lgfx::top_left);
 }
 static void voiceCallKey() {                                         // V, on the station selected in the list
@@ -3369,6 +3432,7 @@ static void openMainMenu() {
     } else { strcpy(mainMenu.info1, "Battery current: no reading from the gauge"); } }
 #endif
   mmAdd("Messages", MA_MESSAGES); mmAdd("Phone setup", MA_SETUP); mmAdd("Beacon now", MA_BEACON);
+  if (S.voiceOn) mmAdd("Monitor voice channel", MA_MONITOR);
 #ifdef BOARD_TDECK
   mmAdd("Lock screen", MA_LOCK);
 #endif
@@ -3546,6 +3610,7 @@ static void mainMenuAct(MenuAct a) {
     case MA_LORA_FREQ: openFreqWindow(); break;
     case MA_GPS: gpsScreenOpen(true); break;
     case MA_HELP: helpOn = true; helpPage = 0; break;
+    case MA_MONITOR: if (!S.voiceOn) say("LoRa Voice is off: Settings, LoRa Voice"); else if (demoMode) say("Demo mode: no voice"); else if (!M.callOk()) refuse(REF_NO_CALL); else if (vcCall.state() != vc::IDLE) say("In a call"); else vmMonReq = true; break;
     case MA_SETUP: startSetup(); drawSetup(); break;
     case MA_BEACON: if (beacon.manualOk(millis())) sendBeacon(); else say("Wait: beacon just sent"); break;
     case MA_AUTO: autoBeacon = !autoBeacon; if (autoBeacon) beacon.start(millis()); autoBeaconChanged(); say(autoBeacon ? "Auto beacon ON" : "Auto beacon off"); break;
@@ -4174,6 +4239,7 @@ void loop() {
 
   vcTick();                                                           // LoRa Voice: the call's clock, ring and box
   if (vcInCall()) voiceSession();                                     // LoRa Voice: the call is on the voice channel: run it until it is over
+  else if (vmMonReq) { vmMonReq = false; if (vcCall.state() == vc::IDLE) voiceMonitor(); }      // the monitor: until Backspace
   if (!speechPoll(xp)) chirp();
   msgSoundTick();
   if (setupMode) {   // while the phone setup screen is open, only the battery watch runs besides it (and receiving): nothing is sent
