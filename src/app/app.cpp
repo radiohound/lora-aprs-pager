@@ -1678,6 +1678,13 @@ static bool vsHwPeerHeard() { return vcCall.peerHeard(); }
 static void vsHwBye(const char *who) { vcCall.bye(who, millis()); vcApply(); }
 static int vlMy = 0, vlBx0 = 44, vlIy = 0;                         // where the meter and the info line are, remembered for the light redraw
 static int vlPx = 0, vlPy = 0, vlPw = 0, vlPh = 0; static bool vlDp = false, vlWide = true; static uint32_t vlPanelVer = 0, vlPanelAt = 0;     // the slow-data panel (layout B): where it is, whether it is shown, when it was last drawn
+// Text that ends in a degree sign. The built-in fonts have no degree sign (the two UTF-8 bytes came out as nothing), so the text is drawn without it and a small ring after it.
+static void vcDeg(lgfx::LovyanGFX &D, int x, int y, const char *s, uint16_t c, uint16_t bg, const lgfx::IFont *f, bool rightAligned) {
+  char t[48]; strncpy(t, s, sizeof t - 1); t[sizeof t - 1] = 0; const size_t n = strlen(t); if (n >= 2 && (uint8_t)t[n - 2] == 0xC2 && (uint8_t)t[n - 1] == 0xB0) t[n - 2] = 0;
+  D.setFont(f); D.setTextColor(c, bg); const int fh = (int)D.fontHeight(), r = fh >= 20 ? 3 : 2, w = (int)D.textWidth(t), ring = 2 * r + 3;
+  const int x0 = rightAligned ? x - w - ring : x;
+  D.setTextDatum(lgfx::top_left); D.drawString(t, x0, y); D.drawCircle(x0 + w + 2 + r, y + r + 2, r, c);
+}
 // Top row, after our call sign: GPS (green with the satellite count when our position is live, so it goes out in the slow data; grey with a dash when not)
 // and, while monitoring, RX (filled green while a transmission is coming in).
 // Our position for the slow data and the GPS tag: the live fix, or else the last live one (the GPS is spoiled while the radio sends, and not read then).
@@ -1737,7 +1744,7 @@ static void vcMonPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wide
   if (toMe) { const int bw = 60, bx = x + w - pad - bw + 4; D.fillRoundRect(bx, ry + (wide ? 3 : 2), bw, 20, 6, GN); D.setFont(&fonts::Font2); D.setTextColor(BG, GN); D.setTextDatum(lgfx::middle_center); D.drawString("TO YOU", bx + bw / 2, ry + (wide ? 13 : 12)); D.setTextDatum(lgfx::top_left); }
   else if (vsUi.listenOk) { D.setTextDatum(lgfx::top_right); tx(x + w - pad, ry + (wide ? 8 : 6), "not for you", DG, &fonts::Font2); D.setTextDatum(lgfx::top_left); }
   const int dy = wide ? y + 66 : y + 34;
-  if (dist[0]) tx(x + pad, dy, dist, WHITE, &fonts::Font4); else if (vsUi.slowOn && !vsUi.havePos && vsUi.peerCallOk && vsSlowRx.posOk) tx(x + pad, dy + 4, "no position", DG, &fonts::Font2); else if (vsUi.slowOn && vsUi.havePos) tx(x + pad, dy + 4, "your GPS has no fix", DG, &fonts::Font2);
+  if (dist[0]) vcDeg(D, x + pad, dy, dist, WHITE, BG, &fonts::Font4, false); else if (vsUi.slowOn && !vsUi.havePos && vsUi.peerCallOk && vsSlowRx.posOk) tx(x + pad, dy + 4, "no position", DG, &fonts::Font2); else if (vsUi.slowOn && vsUi.havePos) tx(x + pad, dy + 4, "your GPS has no fix", DG, &fonts::Font2);
   if (!wide) { snprintf(t, sizeof t, "%d dBm  %+.0f dB", (int)lroundf(vsUi.rssi), vsUi.snr); D.setTextDatum(lgfx::top_right); tx(x + w - pad, y + 38, t, DG, &fonts::Font2); D.setTextDatum(lgfx::top_left); }
 }
 // Layout B: a box with the distance and bearing to the talker, their position, and how they heard us (all from the slow data).
@@ -1758,7 +1765,7 @@ static void vcDataPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wid
     const double km = geoDistKm(la, lo, vsUi.peerLat, vsUi.peerLon), br = geoBearing(la, lo, vsUi.peerLat, vsUi.peerLon);
     geoFmtDist(a, sizeof a, km, true); snprintf(b, sizeof b, "%s  %.0f\xC2\xB0", geoCompass(br), br);
     tx(x + pad, y + 6, a, WHITE, &fonts::Font4);
-    if (wide) { tx(x + pad, y + 40, b, CY, &fonts::Font4); tx(x + pad, y + 70, pos, DG, &fonts::Font0); } else { D.setTextDatum(lgfx::top_right); tx(x + w - pad, y + 6, b, CY, &fonts::Font4); D.setTextDatum(lgfx::top_left); }       // narrow: the bearing at the right; the position goes at the right of the bottom row, below
+    if (wide) { vcDeg(D, x + pad, y + 40, b, CY, BG, &fonts::Font4, false); tx(x + pad, y + 70, pos, DG, &fonts::Font0); } else { vcDeg(D, x + w - pad, y + 6, b, CY, BG, &fonts::Font4, true); }       // narrow: the bearing at the right; the position goes at the right of the bottom row, below
   } else if (vsUi.havePos) {
     tx(x + pad, y + 6, "no distance", GREY, &fonts::Font4); tx(x + pad, y + (wide ? 40 : 34), "your GPS has no fix", GREY, &fonts::Font2); if (wide) tx(x + pad, y + 58, pos, DG, &fonts::Font0);
   } else {
