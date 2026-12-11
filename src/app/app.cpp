@@ -1724,6 +1724,7 @@ static void voiceSession() {
   const uint32_t m0 = millis(); const bool micOk = vmStart(S.voiceGain); Serial.printf("voice: microphone %s after %lu ms\n", micOk ? "ready" : "DID NOT START", (unsigned long)(millis() - m0));
 #endif
   VsHw hw = {vsHwMicStart, vsHwMicStop, vmBlock, vsHwSpeak, vsHwPtt, vsHwService, vsHwOn, vsHwEnd, vsHwSend, vsHwSendStart, vsHwHeard, vsHwPeerHeard, vsHwBye};
+  hw.myPos = [](double *la, double *lo) -> bool { return myShownPos(*la, *lo) == FIX_LIVE; };       // slow data: our position, only from a live trusted fix
   const int cpuWas = (int)getCpuFrequencyMhz(); cpuSet(240);                                    // Codec2 needs full speed: screenTick, which lowers it after 5 s, does not run during the session
   Serial.printf("voice: session with %s starts (processor was %d MHz, now %d)\n", peer.c_str(), cpuWas, (int)getCpuFrequencyMhz());
   const bool bkp = S.voiceBackup && vl::fitsRealTime(p.sf, p.rate, true);                       // the backup copy only when it keeps up with real time at this SF and rate

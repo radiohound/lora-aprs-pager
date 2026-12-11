@@ -53,12 +53,67 @@ int main() {
     for (int i = 0; i < 16; i++) f[i] = 0xFF; for (int fr = 0; fr < 4; fr++) f[fr * 4 + 3] = 0xF0; pack700c(f, o); unpack700c(o, g);
     bool all = true; for (int i = 0; i < 14; i++) if (o[i] != 0xFF) all = false; expect(all && memcmp(f, g, 16) == 0, "all ones: 112 bits fill the 14 bytes exactly");
     expect(BACKUP_BYTES == 14 && packetBytes(MODE_3200, true) == 3 + 64 + 14 && packetBytes(MODE_2400, false) == 3 + 48, "packet sizes with and without the backup copy"); }
-  expect(fitsRealTime(7, 3200, true) && fitsRealTime(7, 2400, true) && fitsRealTime(7, 1600, true), "SF7: every rate fits with the backup copy (144, 123, 98 ms)");
-  expect(!fitsRealTime(8, 1600, true) && fitsRealTime(8, 1600, false), "SF8: 1600 fits only without the backup copy (175 ms with, 144 without)");
+  expect(fitsRealTime(7, 3200, true) && fitsRealTime(7, 2400, true) && fitsRealTime(7, 1600, true), "SF7: every rate fits with the backup copy, slow data and the end byte (149, 123, 103 ms)");
+  expect(!fitsRealTime(8, 1600, true) && fitsRealTime(8, 1600, false), "SF8: 1600 fits only without the backup copy (185 ms with, 144 without)");
   expect(fitsRealTime(7, 3200) == fitsRealTime(7, 3200, false), "the default argument means no backup copy");
   { int sf = 8, rate = 1600; bool bk = true; expect(fixVoiceParams(sf, rate, bk) && !bk && sf == 8 && rate == 1600, "SF8 + 1600 + backup: the backup goes, the range setting stays");
     sf = 7; rate = 3200; bk = true; expect(!fixVoiceParams(sf, rate, bk) && bk && rate == 3200, "SF7 + 3200 + backup is left alone");
     sf = 8; rate = 3200; bk = true; expect(fixVoiceParams(sf, rate, bk) && !bk && rate == 1600 && sf == 8, "SF8 + 3200 + backup: backup off, then 1600 as before");
     sf = 9; rate = 1600; bk = false; expect(fixVoiceParams(sf, rate, bk) && sf == 8, "no backup asked: the old correction applies"); }
+  // ---- slow data
+  { char c[10]; uint8_t o[6];
+    for (const char *call : {"K6ATV-10", "N0CALL", "W2HAB-11", "K6ATV-123", "A", "DL1ABC/P", "K6.ATV-9"}) { packCall(call, o); unpackCall(o, c); expect(strcmp(c, call) == 0, call); }
+    packCall("k6atv-7", o); unpackCall(o, c); expect(strcmp(c, "K6ATV-7") == 0, "lower case becomes upper case");
+    packCall("", o); unpackCall(o, c); expect(c[0] == 0 && o[0] == 0 && o[5] == 0, "an empty call sign is six zero bytes");
+    packCall("K6ATV-1234567", o); unpackCall(o, c); expect(strcmp(c, "K6ATV-123") == 0, "cut at 9 characters");
+    packCall(".........", o); uint64_t v = 0; for (int i = 5; i >= 0; i--) v = (v << 8) | o[i]; expect(v < (1ULL << 48) && v > 0, "the largest 9-character call sign fits 48 bits");
+    expect(sameCall("K6ATV-7", "k6atv-7") && !sameCall("K6ATV-7", "K6ATV-8") && !sameCall("K6ATV", "K6ATV-7"), "call sign comparison"); }
+  { const double pts[][2] = {{37.8816, -121.9142}, {-33.8688, 151.2093}, {0, 0}, {89.9999, 179.999}, {-89.99, -179.99}, {51.5, -0.12}};
+    bool ok = true; uint8_t o[6]; for (auto &pt : pts) { double la, lo; packPos(true, pt[0], pt[1], o); ok = ok && unpackPos(o, la, lo) && fabs(la - pt[0]) < 2e-5 && fabs(lo - pt[1]) < 3e-5; }
+    expect(ok, "position round trip within about 2 m");
+    double la, lo; packPos(false, 0, 0, o); expect(!unpackPos(o, la, lo) && o[0] == 0xFF && o[5] == 0xFF, "no fix is six 0xFF bytes");
+    packPos(true, 37.0, 190.0, o); unpackPos(o, la, lo); expect(fabs(lo + 170.0) < 3e-5, "a longitude past 180 wraps"); }
+  { uint8_t o[2]; int r; float q; packReport(true, -97.4f, 6.5f, o); expect(unpackReport(o, r, q) && r == -97 && q == 6.5f, "report byte round trip");
+    packReport(false, 0, 0, o); expect(!unpackReport(o, r, q), "not heard yet");
+    packReport(true, -300, -50, o); expect(unpackReport(o, r, q) && r == -127 && q == -50.0f, "RSSI is clamped to -127");
+    packReport(true, -50, 90, o); expect(unpackReport(o, r, q) && r == -50 && q == 63.5f, "SNR is clamped to the signed byte"); }
+  { // a full cycle, the whole block through SlowRx
+    uint8_t blk[SLOW_BLOCK], two[2]; slowBlock(blk, "K6ATV-7", "N0CALL", true, 37.8816, -121.9142, true, -97, 6.5f);
+    SlowRx rx; rx.reset(); int got = 0; for (int sq = 0; sq < 10; sq++) { slowBytes(blk, sq, two); got |= rx.put(sq, two); }
+    expect(got == 15 && rx.talkerOk && !strcmp(rx.talker, "K6ATV-7") && rx.listenerOk && !strcmp(rx.listener, "N0CALL") && rx.posOk && rx.posFix && fabs(rx.lat - 37.8816) < 2e-5 && fabs(rx.lon + 121.9142) < 3e-5 && rx.repOk && rx.repHeard && rx.rssi == -97 && rx.snr == 6.5f, "one cycle gives the call signs, position and report");
+    expect(rx.talkerOk && rx.listenerOk, "calls complete");
+    // call signs are complete after 0.5 s and 1.0 s: packets 0-2 and 3-5
+    rx.reset(); int m = 0; for (int sq = 0; sq < 3; sq++) { slowBytes(blk, sq, two); m |= rx.put(sq, two); } expect(m == SlowRx::GOT_TALKER && rx.talkerOk && !rx.listenerOk, "talker's call sign after 3 packets (0.5 s)");
+    for (int sq = 3; sq < 6; sq++) { slowBytes(blk, sq, two); m |= rx.put(sq, two); } expect((m & SlowRx::GOT_LISTENER) && rx.listenerOk && !rx.posOk, "listener's call sign after 6 packets (1.0 s)");
+    // no fix: the position is complete but says so
+    slowBlock(blk, "K6ATV-7", "N0CALL", false, 0, 0, false, 0, 0); rx.reset(); for (int sq = 0; sq < 10; sq++) { slowBytes(blk, sq, two); rx.put(sq, two); }
+    expect(rx.posOk && !rx.posFix && rx.repOk && !rx.repHeard, "no fix and no report heard yet are carried as such");
+    // lost packets: 4 and 7 lost in the first cycle, all arrive in the second
+    slowBlock(blk, "K6ATV-7", "N0CALL", true, 37.5, -122.0, true, -90, 3); rx.reset();
+    for (int sq = 0; sq < 20; sq++) { if (sq == 4 || sq == 7) continue; slowBytes(blk, sq, two); rx.put(sq, two); }
+    expect(rx.talkerOk && rx.listenerOk && rx.posOk && fabs(rx.lat - 37.5) < 2e-5 && rx.repOk, "packets 4 and 7 lost in the first cycle: the gaps fill in the second");
+    expect(rx.posUpdates == 1, "the position was complete once (first cycle lacked packet 7, the second was whole)");
+    // a moving talker: lost packet 7 in cycle 0 and a different position in cycle 1 never gives a mixed position
+    uint8_t b0[SLOW_BLOCK], b1[SLOW_BLOCK]; slowBlock(b0, "A", "B", true, 10.0, 20.0, false, 0, 0); slowBlock(b1, "A", "B", true, 10.0, 20.0001, false, 0, 0); b1[12] = 0xEE;
+    rx.reset(); for (int sq = 0; sq < 10; sq++) { if (sq == 7) continue; slowBytes(b0, sq, two); rx.put(sq, two); }
+    slowBytes(b1, 17, two); rx.put(17, two);
+    expect(!rx.posOk, "position bytes from two different cycles are never put together");
+    slowBytes(b1, 16, two); rx.put(16, two); slowBytes(b1, 18, two); rx.put(18, two); expect(rx.posOk, "...until one cycle is whole (here, cycle 1)");
+    // late join: the receiver starts listening at packet 7
+    slowBlock(blk, "K6ATV-7", "N0CALL", true, 12.5, 77.5, true, -80, 9); rx.reset(); int firstTalker = -1, firstPos = -1, firstListener = -1;
+    for (int sq = 7; sq < 40; sq++) { slowBytes(blk, sq, two); int g = rx.put(sq, two); if ((g & 1) && firstTalker < 0) firstTalker = sq; if ((g & 2) && firstListener < 0) firstListener = sq; if ((g & 4) && firstPos < 0) firstPos = sq; }
+    expect(firstTalker == 12 && firstListener == 15 && firstPos == 18, "late join at packet 7: talker after packet 12, listener after 15, position after 18 (at most one cycle and a half)");
+    // a third station: its call sign replaces the talker, and the check against the partner says so
+    uint8_t other[SLOW_BLOCK]; slowBlock(other, "W6XYZ", "N0CALL", true, 1, 2, false, 0, 0); rx.reset();
+    for (int sq = 0; sq < 10; sq++) { slowBytes(blk, sq, two); rx.put(sq, two); } expect(sameCall(rx.talker, "K6ATV-7") && !sameCall(rx.talker, "W6XYZ"), "the talker is the expected partner");
+    for (int sq = 10; sq < 13; sq++) { slowBytes(other, sq, two); rx.put(sq, two); } expect(!sameCall(rx.talker, "K6ATV-7") && sameCall(rx.talker, "W6XYZ"), "a third station is noticed after three packets"); }
+  { // the end byte
+    uint8_t p[100]; memset(p, 0, sizeof p); int n = packetBytes(MODE_3200, false, true); expect(n == 3 + 64 + 2, "slow data packet length");
+    p[n] = EOT_BYTE; expect(isLastPacket(p, n + 1, MODE_3200, false, true) && !isLastPacket(p, n, MODE_3200, false, true), "the last packet is one byte longer");
+    p[n] = 0x05; expect(!isLastPacket(p, n + 1, MODE_3200, false, true), "a different last byte is not an end");
+    n = packetBytes(MODE_3200, true, true); p[n] = EOT_BYTE; expect(n == 3 + 64 + 14 + 2 && isLastPacket(p, n + 1, MODE_3200, true, true), "with the backup copy as well"); }
+  { // the tightest settings still keep up with real time with 2 slow bytes and the end byte
+    expect(loraAirtimeMs(8, 125.0, packetBytes(MODE_1600, false, true) + 1) < 150.0 && loraAirtimeMs(7, 125.0, packetBytes(MODE_3200, true, true) + 1) < 150.0, "SF8 1600 and SF7 3200 + backup, both with slow data and the end byte, are under 150 ms");
+    expect(fitsRealTime(8, 1600) && fitsRealTime(7, 3200, true) && !fitsRealTime(8, 2400), "fitsRealTime counts them"); }
   if (!fails) printf("all voicelink tests passed\n"); return fails ? 1 : 0;
 }

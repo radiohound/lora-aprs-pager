@@ -27,8 +27,15 @@ inline int modeFromRate(int rate) { return rate == 3200 ? MODE_3200 : rate == 16
 // an older receiver ignores that byte and the extra bytes at the end of the packet.
 static const int BACKUP_BYTES = 14;
 static const uint8_t CFG_BACKUP = 0x80;
-inline int packetBytes(int mode, bool backup) { return 3 + payloadBytes(mode) + (backup ? BACKUP_BYTES : 0); }
-inline bool fitsRealTime(int sf, int rate, bool backup = false) { return loraAirtimeMs(sf, 125.0, packetBytes(modeFromRate(rate), backup)) < 150.0; }
+// Slow data: every voice packet carries two more bytes (after the speech and the backup copy), announced by CFG_SLOW in the CFG packet (an older receiver ignores them).
+// A cycle of 10 packets (1.6 s) carries a 20-byte block; packet number seq (mod 10) carries block bytes 2k and 2k+1. See the block layout below.
+// The last packet of a transmission is one byte longer: EOT_BYTE after its slow data, so the receiver knows at once that the transmission is over.
+static const int SLOW_BYTES = 2, SLOW_CYCLE = 10, SLOW_BLOCK = 20;
+static const uint8_t CFG_SLOW = 0x40;
+static const uint8_t EOT_BYTE = 0x04;
+inline int packetBytes(int mode, bool backup, bool slow = false) { return 3 + payloadBytes(mode) + (backup ? BACKUP_BYTES : 0) + (slow ? SLOW_BYTES : 0); }
+// The longest packet of a transmission (with slow data and the end byte) must still go out faster than real time.
+inline bool fitsRealTime(int sf, int rate, bool backup = false) { return loraAirtimeMs(sf, 125.0, packetBytes(modeFromRate(rate), backup, true) + 1) < 150.0; }
 // Brings a combination that cannot keep up to one that can: first a lower speech rate, then a lower spreading factor. True when it changed something.
 inline bool fixVoiceParams(int &sf, int &rate) {
   bool ch = false;
@@ -104,4 +111,61 @@ inline bool unpackBye(const uint8_t *p, int len, char *call12) {
   Kind k; int mode; uint16_t seq; if (!getHeader(p, len, k, mode, seq) || k != K_BYE) return false;
   int cl = len - 3; if (cl > 11) cl = 11; if (cl < 0) cl = 0; memcpy(call12, p + 3, cl); call12[cl] = 0; return true;
 }
+
+// ---- slow data: the 20-byte block (bytes 2k and 2k+1 go in the packet with sequence number k mod 10)
+//   bytes 0-5   talker's call sign, M17 base-40 (up to 9 characters, SSID included), packets 0-2
+//   bytes 6-11  receiver's call sign, the same, packets 3-5
+//   bytes 12-17 talker's position: 24-bit latitude then 24-bit longitude, little endian; all 0xFF = no fix, packets 6-8
+//   bytes 18-19 how the talker heard the OTHER side's last transmission: RSSI in dBm (signed byte, 0 = not heard yet), SNR in half dB (signed byte), packet 9
+inline int b40(char c) { if (c >= 'a' && c <= 'z') c = (char)(c - 32); if (c >= 'A' && c <= 'Z') return 1 + (c - 'A'); if (c >= '0' && c <= '9') return 27 + (c - '0'); if (c == '-') return 37; if (c == '/') return 38; if (c == '.') return 39; return 0; }
+inline void packCall(const char *s, uint8_t *o6) {
+  int n = (int)strlen(s); if (n > 9) n = 9; uint64_t v = 0; for (int i = n - 1; i >= 0; i--) v = v * 40 + (uint64_t)b40(s[i]);
+  for (int i = 0; i < 6; i++) o6[i] = (uint8_t)(v >> (8 * i));
+}
+inline void unpackCall(const uint8_t *i6, char *out10) {
+  static const char A[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."; uint64_t v = 0; for (int i = 5; i >= 0; i--) v = (v << 8) | i6[i];
+  int n = 0; while (v && n < 9) { out10[n++] = A[v % 40]; v /= 40; } while (n > 0 && out10[n - 1] == ' ') n--; out10[n] = 0;
+}
+inline bool sameCall(const char *a, const char *b) { uint8_t x[6], y[6]; packCall(a, x); packCall(b, y); return !memcmp(x, y, 6); }
+inline void packPos(bool fix, double lat, double lon, uint8_t *o6) {
+  if (!fix) { memset(o6, 0xFF, 6); return; }
+  if (lat < -90) lat = -90; if (lat > 90) lat = 90; while (lon < -180) lon += 360; while (lon > 180) lon -= 360;
+  uint32_t a = (uint32_t)lround((lat + 90.0) / 180.0 * 16777214.0), o = (uint32_t)lround((lon + 180.0) / 360.0 * 16777214.0);
+  for (int i = 0; i < 3; i++) { o6[i] = (uint8_t)(a >> (8 * i)); o6[3 + i] = (uint8_t)(o >> (8 * i)); }
+}
+inline bool unpackPos(const uint8_t *i6, double &lat, double &lon) {
+  bool all = true; for (int i = 0; i < 6; i++) if (i6[i] != 0xFF) all = false; if (all) return false;
+  uint32_t a = i6[0] | (i6[1] << 8) | ((uint32_t)i6[2] << 16), o = i6[3] | (i6[4] << 8) | ((uint32_t)i6[5] << 16);
+  lat = a / 16777214.0 * 180.0 - 90.0; lon = o / 16777214.0 * 360.0 - 180.0; return true;
+}
+inline void packReport(bool heard, float rssi, float snr, uint8_t *o2) {
+  if (!heard) { o2[0] = 0; o2[1] = 0; return; }
+  long r = lroundf(rssi); if (r > -1) r = -1; if (r < -127) r = -127; long q = lroundf(2 * snr); if (q > 127) q = 127; if (q < -128) q = -128;
+  o2[0] = (uint8_t)(int8_t)r; o2[1] = (uint8_t)(int8_t)q;
+}
+inline bool unpackReport(const uint8_t *i2, int &rssi, float &snr) { if (i2[0] == 0) return false; rssi = (int8_t)i2[0]; snr = (int8_t)i2[1] / 2.0f; return true; }
+// The sender builds the block (position is refreshed at the start of every cycle) and takes two bytes of it for each packet.
+inline void slowBlock(uint8_t *blk20, const char *me, const char *to, bool fix, double lat, double lon, bool heard, float rssi, float snr) {
+  packCall(me, blk20); packCall(to, blk20 + 6); packPos(fix, lat, lon, blk20 + 12); packReport(heard, rssi, snr, blk20 + 18);
+}
+inline void slowBytes(const uint8_t *blk20, int seq, uint8_t *o2) { const int k = (seq % SLOW_CYCLE) * 2; o2[0] = blk20[k]; o2[1] = blk20[k + 1]; }
+// The receiver collects the bytes. Bytes that arrive are kept: a lost packet's gap fills on the next cycle. The call signs may be put together from
+// different cycles (they do not change); the position and the report are only used when all their bytes are from the same cycle, so a moving talker never gets a mixed position.
+struct SlowRx {
+  uint8_t b[SLOW_BLOCK]; uint16_t have; int cyc[SLOW_CYCLE];
+  bool talkerOk, listenerOk, posOk, posFix, repOk, repHeard; char talker[10], listener[10]; double lat, lon; int rssi; float snr; int posUpdates;
+  void reset() { memset(this, 0, sizeof *this); }
+  enum { GOT_TALKER = 1, GOT_LISTENER = 2, GOT_POS = 4, GOT_REPORT = 8 };
+  // Returns which items were completed or changed by this packet.
+  int put(int seq, const uint8_t *two) {
+    const int k = seq % SLOW_CYCLE; b[2 * k] = two[0]; b[2 * k + 1] = two[1]; have |= (uint16_t)(1 << k); cyc[k] = seq / SLOW_CYCLE; int m = 0;
+    if (k < 3 && (have & 0x007) == 0x007) { char t[10]; unpackCall(b, t); if (!talkerOk || strcmp(t, talker)) { strcpy(talker, t); m |= GOT_TALKER; } talkerOk = true; }
+    if (k >= 3 && k < 6 && (have & 0x038) == 0x038) { char t[10]; unpackCall(b + 6, t); if (!listenerOk || strcmp(t, listener)) { strcpy(listener, t); m |= GOT_LISTENER; } listenerOk = true; }
+    if (k >= 6 && k < 9 && (have & 0x1C0) == 0x1C0 && cyc[6] == cyc[7] && cyc[7] == cyc[8]) { posFix = unpackPos(b + 12, lat, lon); posOk = true; posUpdates++; m |= GOT_POS; }
+    if (k == 9) { int r; float q; const bool h = unpackReport(b + 18, r, q); if (!repOk || h != repHeard || (h && (r != rssi || q != snr))) m |= GOT_REPORT; repOk = true; repHeard = h; if (h) { rssi = r; snr = q; } }
+    return m;
+  }
+};
+// A packet is the last of a transmission when it is one byte longer than a normal one and that byte is EOT_BYTE.
+inline bool isLastPacket(const uint8_t *p, int len, int mode, bool backup, bool slow) { return len == packetBytes(mode, backup, slow) + 1 && p[len - 1] == EOT_BYTE; }
 }  // namespace vl
