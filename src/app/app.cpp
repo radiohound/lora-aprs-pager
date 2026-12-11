@@ -1678,6 +1678,19 @@ static bool vsHwPeerHeard() { return vcCall.peerHeard(); }
 static void vsHwBye(const char *who) { vcCall.bye(who, millis()); vcApply(); }
 static int vlMy = 0, vlBx0 = 44, vlIy = 0;                         // where the meter and the info line are, remembered for the light redraw
 static int vlPx = 0, vlPy = 0, vlPw = 0, vlPh = 0; static bool vlDp = false, vlWide = true; static uint32_t vlPanelVer = 0, vlPanelAt = 0;     // the slow-data panel (layout B): where it is, whether it is shown, when it was last drawn
+// Top row, after our call sign: GPS (green with the satellite count when our position is live, so it goes out in the slow data; grey with a dash when not)
+// and, while monitoring, RX (filled green while a transmission is coming in).
+static int vlTagX = 120;
+static void vcTags(lgfx::LovyanGFX &D) {
+  const uint16_t BK = TFT_BLACK, GN = D.color565(50, 190, 90), GY = D.color565(120, 130, 140);
+  double la, lo; const bool fix = myShownPos(la, lo) == FIX_LIVE; const int sats = gpsStrongSats(); char g[12];
+  if (fix && sats > 0) snprintf(g, sizeof g, "GPS %d", sats); else snprintf(g, sizeof g, fix ? "GPS" : "GPS -");
+  D.setFont(&fonts::Font2); D.setTextDatum(lgfx::middle_center);
+  int x = vlTagX; const int w = (int)D.textWidth("GPS 88") + 10;
+  D.fillRect(x, 3, w + (vmMonOn ? 40 : 0), 19, BK); D.drawRoundRect(x, 3, w, 18, 4, fix ? GN : GY); D.setTextColor(fix ? GN : GY, BK); D.drawString(g, x + w / 2, 12);
+  if (vmMonOn) { const bool rx = vsUi.mode == 2; x += w + 5; const int rw = (int)D.textWidth("RX") + 10; const uint16_t c = rx ? GN : GY;
+    if (rx) D.fillRoundRect(x, 3, rw, 18, 4, c); else D.drawRoundRect(x, 3, rw, 18, 4, c); D.setTextColor(rx ? TFT_WHITE : c, rx ? c : BK); D.drawString("RX", x + rw / 2, 12); }
+}
 // The talker's call sign at the top right, with a tick once the slow data says it really is the station we called.
 static void vcTopRight(lgfx::LovyanGFX &D, int W, bool dp) {
   if (vmMonOn) { D.setFont(&fonts::Font2); D.setTextDatum(lgfx::top_right); D.setTextColor(D.color565(175, 140, 255), TFT_BLACK); D.fillRect(W - 4 - 130, 3, 130, 20, TFT_BLACK); D.drawString("MONITORING", W - 4, 4); return; }
@@ -1755,6 +1768,7 @@ static void vcDataPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wid
 static void drawVoiceLight() {
   const int W = SCREEN_W, n = 32; const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, DG = tft.color565(50, 54, 62), GN = tft.color565(50, 190, 90), OR = tft.color565(240, 150, 30);
   { const uint16_t tg = vmMonOn ? tft.color565(100, 60, 200) : GN; tft.fillRoundRect(4, 3, 46, 18, 4, tg); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, tg); tft.drawString(vmMonOn ? "MON" : "RX", 27, 12); }
+  vcTags(tft);
   const float level = constrain((vsUi.rssi + 125.0f) / 85.0f, 0.0f, 1.0f), seg = (W - 8 - vlBx0) / (float)n;
   for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = v <= level; const uint16_t c = on ? (v < 0.3f ? OR : (v < 0.75f ? WHITE : GN)) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
   char t[48]; if (vmMonOn) snprintf(t, sizeof t, "%d packets  %.1f s", vsUi.rxGot, vsUi.rxGot * 0.16f); else snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot);
@@ -1866,7 +1880,7 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
   const int mode = vsUi.mode; const bool mon = vmMonOn; const char *tag = mon ? "MON" : mode == 1 ? "TX" : mode == 2 ? "RX" : "STBY"; const uint16_t tc = mon ? D.color565(100, 60, 200) : mode == 1 ? RD : mode == 2 ? GN : DG;
   D.fillRoundRect(4, 3, 46, 18, 4, tc); D.setTextColor((mode || mon) ? WHITE : GREY, tc); D.setTextDatum(lgfx::middle_center); D.drawString(tag, 27, 12);
   const bool dp = mon || (mode == 2 && vsUi.slowOn);                                  // hearing a sender that sends slow data: layout B (smaller frequency, a data box, no scope)
-  text(56, 4, S.call, WHITE, lgfx::top_left); if (dp) vcTopRight(D, W, true); else text(W - 4, 4, vcCall.peer().c_str(), CY, lgfx::top_right);
+  text(56, 4, S.call, WHITE, lgfx::top_left); vlTagX = 56 + (int)D.textWidth(S.call) + 10; vcTags(D); if (dp) vcTopRight(D, W, true); else text(W - 4, 4, vcCall.peer().c_str(), CY, lgfx::top_right);
   char t[48]; int x = 6; const int cy = 26;                                     // chips: LoRa, SFn, rate
   const char *chips[3] = {"LoRa", nullptr, nullptr}; char c2[8], c3[8]; snprintf(c2, sizeof c2, "SF%d", mon ? S.voiceSf : p.sf); snprintf(c3, sizeof c3, "%d", mon ? (mode == 2 ? vl::modeRate(vsRxMode) : S.voiceRate) : p.rate); chips[1] = c2; chips[2] = c3;
   for (int i = 0; i < 3; i++) { const int w = (int)D.textWidth(chips[i]) + 14; D.drawRoundRect(x, cy, w, 18, 4, i == 0 ? BLUE : LB); if (i == 0) D.fillRoundRect(x, cy, w, 18, 4, BLUE); D.setTextDatum(lgfx::middle_center); D.setTextColor(WHITE, i == 0 ? BLUE : BG); D.drawString(chips[i], x + w / 2, cy + 9); x += w + 5; }

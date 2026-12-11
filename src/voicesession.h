@@ -363,14 +363,15 @@ static void vsTransmit() {
     vsUi.talkedMs = millis() - t0; vs.service();
     const uint32_t wd = micros() - tb; if (wd > wMax) wMax = wd; if (wd > 16000) over++;
   }
+  const uint32_t loopMs = millis() - t0;                                                                  // how long the microphone loop ran (the packet wait and the end packet come after)
   if (frames > 0 || seq > 0) { int16_t z[320] = {0}; while (frames < fpp) { codec2_encode(c, pk + 3 + frames * bpf, z); frames++; } flush(true); }       // the last packet (speech padded with silence) carries the end byte
   if (busy) vsWaitTx(400);
   codec2_destroy(c); if (c700) codec2_destroy(c700); vs.micStop();
   uint8_t end[20]; int m = vl::putHeader(end, vl::K_END, mode, 0); end[m++] = (uint8_t)seq; end[m++] = (uint8_t)(seq >> 8); memcpy(end + m, vsMe, cl); m += cl;
   vs.sendBlocking(end, m);
   Serial.printf("voice: sent %d packets (%.1f s) in %lu ms; microphone peak %ld; backup copy %s\n", seq, seq * 0.16f, (unsigned long)(millis() - t0), peak, vsBackup ? "on" : "off");
-  Serial.printf("voice: timing (cpu %d MHz): work per 16 ms microphone block, worst %lu us, over 16 ms %d times; one speech encode worst %lu us, one 700C encode worst %lu us; preparing a packet worst %lu us; packets more than 40 ms late %d (worst %ld ms); microphone blocks %d of about %lu expected\n",
-                (int)getCpuFrequencyMhz(), (unsigned long)wMax, over, (unsigned long)e3Max, (unsigned long)e7Max, (unsigned long)fMax, late, lateMax, blocks, (unsigned long)((millis() - t0) / 16));
+  Serial.printf("voice: timing (cpu %d MHz): work per 16 ms microphone block, worst %lu us, over 16 ms %d times; one speech encode worst %lu us, one 700C encode worst %lu us; preparing a packet worst %lu us; packets more than 40 ms late %d (worst %ld ms); microphone blocks %d in %lu ms of microphone time (%lu ms of sound read; a shortfall would be sound lost)\n",
+                (int)getCpuFrequencyMhz(), (unsigned long)wMax, over, (unsigned long)e3Max, (unsigned long)e7Max, (unsigned long)fMax, late, lateMax, blocks, (unsigned long)loopMs, (unsigned long)blocks * 16);
   vsMode_(0); vsFlag = false; vsR->startReceive();
   if (!vs.sessionOn() || vs.endRequested()) return;
   bool got = false; const uint32_t until = millis() + 3500;                   // the other side's report
