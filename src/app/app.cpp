@@ -1765,6 +1765,8 @@ static void drawVoiceLight() {
 // So only the meter and the time line are redrawn often (a few ms, straight to the panel); the whole screen only about once a second.
 static void drawVoiceLightTx() {
   const int W = SCREEN_W, n = 32; const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, DG = tft.color565(50, 54, 62), GN = tft.color565(50, 190, 90), RD = tft.color565(215, 40, 40);
+  tft.fillRoundRect(4, 3, 46, 18, 4, RD); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, RD); tft.drawString("TX", 27, 12);        // the tag and the meter's label are drawn here too: no full redraw follows
+  tft.setTextDatum(lgfx::top_left); tft.setTextColor(WHITE, BG); tft.fillRect(8, vlMy, 34, 14, BG); tft.drawString("MIC", 8, vlMy);
   const float level = vsUi.micPct / 100.0f, seg = (W - 8 - vlBx0) / (float)n;
   for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = v <= level; const uint16_t c = on ? (v > 0.9f ? RD : GN) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
   char t[48]; snprintf(t, sizeof t, "TALKING  %d:%02d / 0:30", (int)(vsUi.talkedMs / 60000), (int)(vsUi.talkedMs / 1000) % 60);
@@ -1776,10 +1778,9 @@ static void vsHwService() {
   esp_task_wdt_reset(); vsPollKeys(); vcKeepAwake();
   while (Serial.available()) { if (Serial.read() == 'S') { render(); sendScreenshot(); } }      // (a full frame first: while hearing only a light one is drawn)
   static uint32_t drawAt = 0, drawMax = 0, drawSum = 0, drawN = 0;                               // the screen is redrawn slowly while hearing: the radio holds one packet, and a long redraw makes it miss some
-  static uint32_t fullAt = 0;
   if (vsUi.mode == 2) { if (millis() - drawAt >= 300) { drawAt = millis(); drawVoiceLight(); } }
-  else if (vsUi.mode == 1 && millis() - fullAt < 1200) { if (millis() - drawAt >= 250) { drawAt = millis(); drawVoiceLightTx(); } }       // talking: a light redraw, a full one every 1.2 s
-  else if (millis() - drawAt >= 250) { fullAt = millis(); drawAt = millis(); const uint32_t d0 = millis(); render(); const uint32_t d = millis() - d0; drawSum += d; drawN++; if (d > drawMax) drawMax = d;
+  else if (vsUi.mode == 1) { if (millis() - drawAt >= 250) { drawAt = millis(); drawVoiceLightTx(); } }       // talking: only the light redraw, never a full one (65 ms, and the microphone is lost for that long)
+  else if (millis() - drawAt >= 250) { drawAt = millis(); const uint32_t d0 = millis(); render(); const uint32_t d = millis() - d0; drawSum += d; drawN++; if (d > drawMax) drawMax = d;
     if (drawN >= 20) { Serial.printf("voice: screen redraw avg %lu ms, longest %lu ms (last %u)\n", (unsigned long)(drawSum / drawN), (unsigned long)drawMax, (unsigned)drawN); drawN = drawSum = drawMax = 0; } }
   {                                                              // failsafes: the session must never be able to hold the unit
     const uint32_t now = millis();
