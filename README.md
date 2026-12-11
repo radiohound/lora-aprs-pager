@@ -48,8 +48,9 @@ or offered for download.*
   beaconing and turn beacons. It listens first and skips the beacon if the channel is busy. Auto-beacon is off at every power-on.
 - **Messaging.** Conversations per call sign, acknowledgements and retries, quick replies, emoticons shown as pictures. [Messaging design](docs/messaging.md)
 - **It can talk.** Messages can be read aloud (PicoTTS) and the device says why when it cannot do something.
-- **LoRa Voice (experimental).** Push-to-talk voice between a T-Deck Plus and a pager, one to one, over 433.200 MHz with Codec2. Off by default,
-  not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md)
+- **LoRa Voice (experimental).** Push-to-talk voice between a T-Deck Plus and a pager, one to one, over 433.200 MHz with Codec2. The call screen shows who is
+  talking, how far away they are and in which direction (their position travels with the voice). A **monitor** mode listens to the channel and plays any call, showing who
+  is talking to whom. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md)
 - **Heading-up map.** The map turns so the way you are moving is at the top, steadied by the gyro on the pager. North-up is one key away.
 - **GPS handling.** A GPS screen with the satellites in the sky, checks that hold back doubtful positions, and a marker that carries on
   through short losses.
@@ -69,6 +70,10 @@ are in **[Controls](docs/full-readme.md#controls)**.
 | LIST + MAP view (demo data) | A conversation |
 | ![Close-up vector map](docs/screenshots/demo-streets.png) | ![GPS screen](docs/screenshots/gps-screen.png) |
 | Close-up vector map (demo data) | GPS screen (position and altitude replaced with sample values) |
+| ![LoRa Voice call on the pager](docs/screenshots/voice-call-pager.png) | ![LoRa Voice call on the T-Deck Plus](docs/screenshots/voice-call-tdeck.png) |
+| LoRa Voice call, pager (drawn from the screen layout, sample values) | LoRa Voice call, T-Deck Plus (drawn, sample values) |
+| ![LoRa Voice monitor on the pager](docs/screenshots/voice-monitor-pager.png) | ![LoRa Voice monitor on the T-Deck Plus](docs/screenshots/voice-monitor-tdeck.png) |
+| LoRa Voice monitor, pager: a call to us (drawn) | LoRa Voice monitor, T-Deck Plus (drawn) |
 
 ## Before you transmit
 
@@ -131,7 +136,7 @@ needed, but there are [photos and notes](docs/disassembly.md). Pin numbers and t
 
 Other position formats (weather, telemetry) are not decoded; bulletins, group text and meeting-spot objects are designed but not built; speech
 does not yet announce stations; the LilyGO menu cannot be kept alongside this application; the tocall is the experimental `APZPGR`
-(`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed); LoRa Voice is one to one only, between these two devices, and listening in on a voice frequency (monitoring) has not been built;
+(`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed); LoRa Voice calls are one to one only, between these two devices (the monitor listens but cannot talk, and there is no group or "call everyone");
 the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the web map
 maker has no shaded terrain (that takes [files you make yourself](docs/map-files.md#making-your-own-terrain)).
 

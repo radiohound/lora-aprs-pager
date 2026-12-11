@@ -2,6 +2,27 @@
 
 Newest first. All releases are testing releases; what has and has not been tried is said in the [full feature list](full-readme.md#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.13 (2026-12-11): LoRa Voice shows who and where, a voice monitor, both devices
+
+- 2026-12-11 **LoRa Voice slow data:** every voice packet carries 2 bytes that, over 1.6 s, send your call sign, the call sign you are calling, your position and how you
+  heard the other side. The call screen shows the talker, the distance and the bearing; a third station on the channel is ignored; the last packet carries an end
+  marker. Old devices (alpha.12) ignore the extra bytes and still play the speech ([details](voice.md#slow-data-who-where-and-how-well))
+- 2026-12-11 **LoRa Voice monitor** (Menu, LoRa Voice, Monitor voice channel): listens to the voice channel, plays every call and shows who is talking to whom
+  (*TO YOU* or *not for you*); it never transmits ([details](voice.md#monitoring))
+- 2026-12-11 **The voice screen** has a **GPS tag** (green with the satellite count when your position is live) and, in the monitor, an **RX tag**; a smaller frequency
+  and a data box while hearing a sender that sends slow data
+- 2026-12-11 **GPS during calls:** the GPS is read while you listen and its data is thrown away while you transmit (the radio spoils it); the position that goes out is
+  the last live one. Before this the GPS was not read during a call at all
+- 2026-12-11 **1600 bit/s replaces 1200** in the speech options (SF8 fits only 1600); a saved 1200 becomes 1600 and a 1200 call from alpha.12 is still understood
+- 2026-12-11 **Backup copy of speech (experimental, off by default):** each packet repeats the previous one's speech at low quality; measured too slow for the processor,
+  so leave it off. Lost packets stay silent gaps
+- 2026-12-11 **Voice on the T-Deck:** the screen is not fully redrawn while you talk (a full redraw took 65 ms and cost a quarter of the microphone blocks); 0 lost packets
+  and no late packets in the test
+- 2026-12-11 **57 KB less internal memory in use** (the debugging record of GPS headings moved to external memory); the voice playback task now says in the log if it
+  could not start
+- 2026-12-11 **T-Deck: GPS sleep is on by default** with a 1 minute wake (it was off); a saved set still on the old defaults is changed once; see [T-Deck low power](tdeck-low-power.md)
+- The README is shorter (full text in [full-readme.md](full-readme.md), this page for the history)
+
 ### v0.1.0-alpha.12 (2026-12-08): ESP-IDF 5, the new pager screens, voice at 1200 bit/s, both devices
 
 - 2026-12-08 **Built on ESP-IDF 5.5** (Arduino-ESP32 3.3.13 through pioarduino) instead of the end-of-life ESP-IDF 4.4
