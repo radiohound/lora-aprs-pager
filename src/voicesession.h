@@ -222,7 +222,7 @@ static void vsReceiveSession() {
   vsDec7 = vsRxBackup ? codec2_create(CODEC2_MODE_700C) : nullptr;
   vsPlayDone = false; vsRingN = vsRingPos = 0; vsDecFrames = 0; const uint32_t p0 = millis();
 #ifdef VS_SPLIT_AUDIO
-  if (vsDec) {
+  if (vsDec && vsTask) {
     vsPlayStop = false; vsPlayFinished = false; xSemaphoreGive(vsGo);
     Serial.printf("voice: playing a transmission: %d packets so far (max %d), mode %d, backup %d, slow %d\n", (int)vsUi.rxGot, (int)vsMax, vsRxMode, (int)vsRxBackup, (int)vsRxSlow);
     uint32_t dgAt = millis();
@@ -263,7 +263,9 @@ static void vsShowReport(const uint8_t *rb, int rl) {
 // the way the sender does it. The main speech bytes must be identical both ways; the 700C packing must survive pack/unpack; the encode times show the headroom against 160 ms.
 static void vsBench() {
   const int P = 12, PKS = 1280;                                    // 12 packets of 160 ms at 8 kHz
-  static int16_t sig[1280 * 12], dec[320]; static uint8_t A[12][64], B[12][64], S7[12][16], U7[16];
+  struct BenchMem { int16_t sig[1280 * 12], dec[320]; uint8_t A[12][64], B[12][64], S7[12][16], U7[16]; };       // in PSRAM: as static arrays these 32 KB used up the internal memory the playback task's stack needs
+  BenchMem *bm = (BenchMem *)ps_calloc(1, sizeof(BenchMem)); if (!bm) { Serial.println("voice bench: out of memory"); return; }
+  int16_t *sig = bm->sig, *dec = bm->dec; auto &A = bm->A; auto &B = bm->B; auto &S7 = bm->S7; auto &U7 = bm->U7;
   float ph = 0; uint32_t seed = 12345;
   for (int i = 0; i < P * PKS; i++) {
     const float t = i / 8000.0f, f0 = 120.0f + 40.0f * sinf(6.2832f * 0.7f * t), env = 0.5f + 0.5f * sinf(6.2832f * 3.0f * t);
@@ -278,7 +280,7 @@ static void vsBench() {
     const int mode = modes[mi], bpf = vl::frameBytes(mode), fsm = vl::frameSamples(mode), fpp = vl::framesPer(mode);
     const int cm = mode == vl::MODE_3200 ? CODEC2_MODE_3200 : mode == vl::MODE_1600 ? CODEC2_MODE_1600 : CODEC2_MODE_2400;
     CODEC2 *a = codec2_create(cm), *b = codec2_create(cm), *c7 = codec2_create(CODEC2_MODE_700C), *da = codec2_create(cm), *d7 = codec2_create(CODEC2_MODE_700C);
-    if (!a || !b || !c7 || !da || !d7) { Serial.println("voice bench: out of memory"); if (a) codec2_destroy(a); if (b) codec2_destroy(b); if (c7) codec2_destroy(c7); if (da) codec2_destroy(da); if (d7) codec2_destroy(d7); return; }
+    if (!a || !b || !c7 || !da || !d7) { Serial.println("voice bench: out of memory"); if (a) codec2_destroy(a); if (b) codec2_destroy(b); if (c7) codec2_destroy(c7); if (da) codec2_destroy(da); if (d7) codec2_destroy(d7); free(bm); return; }
     for (int p = 0; p < P; p++) for (int f = 0; f < fpp; f++) codec2_encode(a, A[p] + f * bpf, sig + p * PKS + f * fsm);          // main encoder alone
     uint32_t mainSum = 0, mainMax = 0, sevSum = 0, sevMax = 0, pkMax = 0, pkSum = 0;
     for (int p = 0; p < P; p++) {                                                                                                // main encoder with the 700C encoder beside it
@@ -303,7 +305,7 @@ static void vsBench() {
                   (unsigned long)(mainSum / P), (unsigned long)(sevSum / P), (unsigned long)(pkSum / P), (unsigned long)pkMax, (unsigned long)mainMax, (unsigned long)sevMax, sqrt(eM / eS), sqrt(e7 / eS));
     codec2_destroy(a); codec2_destroy(b); codec2_destroy(c7); codec2_destroy(da); codec2_destroy(d7);
   }
-  Serial.println("voice bench end");
+  free(bm); Serial.println("voice bench end");
 }
 static void vsTransmit() {
   vsR->standby();
@@ -389,7 +391,8 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
   if (!vsSlots) { vsSlots = (VsSlot *)ps_calloc(vl::MAX_PACKETS, sizeof(VsSlot)); vsRssi = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsSnr = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsFirInit(); }
 #ifdef VS_SPLIT_AUDIO
   if (!spkI2cLock) spkI2cLock = xSemaphoreCreateMutex();
-  if (!vsTask) { vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0); }
+  if (!vsTask) { vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; const BaseType_t ok = xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0);
+    Serial.printf("voice: playback task %s (largest free internal block %u KB, free internal %u KB)\n", ok == pdPASS ? "started" : "COULD NOT BE STARTED: no sound", (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024)); if (ok != pdPASS) vsTask = nullptr; }
 #endif
   vsUi = VsUi(); vsReceiving = false; vsFlag = false;
   vsR->setPacketReceivedAction(vsIsr); vsR->setPacketSentAction(vsIsr); vsR->startReceive();
