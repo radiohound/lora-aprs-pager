@@ -388,7 +388,8 @@ static char selCall[10] = "";               // selected station (kept by call si
 static Chase chase;                          // what the map follows (me unless a station is chosen) and "keep screen on" (chase.h)
 // The heading record: one line for each speed and course reading of the GPS, kept for the last hour or so, read with the USB command Y.
 struct HdgRec { uint32_t utc; int16_t kmh10, gps10, shown10, old10; uint8_t flags; };   // flags: 1 gyro-steadied heading on, 2 GPS course not used (transmitting), 4 snapped to GPS, 8 no correction (turning), 16 stopped, 32 filter has a direction, 64 no fix
-static const int HDG_REC_N = 3600; static HdgRec hdgRec[HDG_REC_N]; static uint32_t hdgRecN = 0; static unsigned hdgSkipped = 0, hdgSnaps = 0;
+// the heading record: 57 KB, in PSRAM (allocated at the first reading), so the internal memory is left for the voice tasks
+static const int HDG_REC_N = 3600; static HdgRec *hdgRec = nullptr; static uint32_t hdgRecN = 0; static unsigned hdgSkipped = 0, hdgSnaps = 0;
 static Predict pred;      // the last fix, to draw my marker a little ahead of it (predict.h)
 static HeadingFilter hdgFilter; static double hdgDrawn = 0; static uint32_t txGuardUntil = 0;   // the gyro-steadied direction (headingfilter.h), what was last drawn, and when the GPS course is believed again after a transmission
 static HeadingUp heading;                    // the direction of travel, for the heading-up map (headingup.h)
@@ -3173,7 +3174,8 @@ static void gpsRead() {
         }
         if (!courseOk) hdgSkipped++;
         if (hdgFilter.ev & HF_EV_SNAP) hdgSnaps++;
-        { HdgRec &r = hdgRec[hdgRecN++ % HDG_REC_N]; r.utc = utcNow(); r.kmh10 = (int16_t)lround(gps.fix.speedKmh * 10); r.gps10 = gps.fix.courseDeg < 0 ? -1 : (int16_t)lround(gps.fix.courseDeg * 10);
+        if (!hdgRec) hdgRec = (HdgRec *)ps_calloc(HDG_REC_N, sizeof(HdgRec));
+        if (hdgRec) { HdgRec &r = hdgRec[hdgRecN++ % HDG_REC_N]; r.utc = utcNow(); r.kmh10 = (int16_t)lround(gps.fix.speedKmh * 10); r.gps10 = gps.fix.courseDeg < 0 ? -1 : (int16_t)lround(gps.fix.courseDeg * 10);
           r.shown10 = (heading.have || hdgFilter.have) ? (int16_t)lround(headingShown() * 10) : -1; r.old10 = heading.have ? (int16_t)lround(heading.deg * 10) : -1;
           r.flags = (S.gyroHeading ? 1 : 0) | (courseOk ? 0 : 2) | ((hdgFilter.ev & HF_EV_SNAP) ? 4 : 0) | ((hdgFilter.ev & HF_EV_TURNING) ? 8 : 0) | (heading.stopped ? 16 : 0) | (hdgFilter.have ? 32 : 0) | (gps.fix.valid ? 0 : 64); hdgFilter.ev = 0; }
         } }      // north-up too: my chevron turns
