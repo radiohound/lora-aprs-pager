@@ -1799,7 +1799,10 @@ static void drawVoiceLightTx() {
 }
 static void sendScreenshot();                                  // (below) the 'S' byte from the Mac works during a call too: for the pictures in the docs
 static void vsHwService() {
-  esp_task_wdt_reset(); vsPollKeys(); vcKeepAwake(); if (vsUi.mode != 1) { gpsRead(); double ka, ko; vsOwnPos(ka, ko); }               // the GPS is read during a call too (the main loop that does it waits for the call); not while sending: the radio spoils it
+  esp_task_wdt_reset(); vsPollKeys(); vcKeepAwake(); { static uint32_t gpsHold = 0;                                                  // the GPS is spoiled while the radio sends: what it says then (and for 1.5 s after) is thrown away, the last live position is kept
+    if (vsUi.mode == 1) { while (Serial1.available()) Serial1.read(); gpsHold = millis() + 1500; }
+    else if ((int32_t)(millis() - gpsHold) < 0) { while (Serial1.available()) Serial1.read(); }
+    else { gpsRead(); double ka, ko; vsOwnPos(ka, ko); } }               // the GPS is read during a call too (the main loop that does it waits for the call); not while sending: the radio spoils it
   while (Serial.available()) { if (Serial.read() == 'S') { render(); sendScreenshot(); } }      // (a full frame first: while hearing only a light one is drawn)
   static uint32_t drawAt = 0, drawMax = 0, drawSum = 0, drawN = 0;                               // the screen is redrawn slowly while hearing: the radio holds one packet, and a long redraw makes it miss some
   if (vsUi.mode == 2) { if (millis() - drawAt >= 300) { drawAt = millis(); drawVoiceLight(); } }
