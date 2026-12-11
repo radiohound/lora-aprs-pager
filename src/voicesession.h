@@ -89,6 +89,7 @@ static volatile bool vsEnd = false, vsPlayDone = false;                 // (vola
 static volatile int vsMax = -1, vsTotal = -1;
 static volatile int vsRepaired = 0;      // packets filled in from the backup copy (700C) during this transmission
 // Concealment (OFF by default: Walter chose silent gaps after listening; serial 'c' turns it on to compare): a lost packet (with no backup copy to fill it) repeats the last frame that was heard, fading to nothing over the 160 ms; a second lost packet in a row is silence.
+static bool vsDump = true;                                              // serial 'k': after each heard transmission print the speech bytes of every packet, to make a recording on a computer
 static bool vsConceal = false; static int vsDropEvery = 0;               // vsDropEvery: test only (serial 'd'): ignore every Nth voice packet when receiving, to hear a lossy link
 static bool vsMonitor = false;                                              // monitoring: any station's calls are heard and played, nothing is ever sent
 struct VsHeard { char from[12]; char to[12]; uint32_t at; bool toMe; };
@@ -241,6 +242,16 @@ static void vsReceiveSession() {
   vsReceiving = false; vsMode_(0);
   if (got > 0) { vsHaveRx = true; vsRxRssiLast = rs / got; vsRxSnrLast = ss / got; }                  // goes into our own slow data
   if (vsMonitor && vsUi.peerCallOk) { const bool toMe = vsUi.listenOk && vl::sameCall(vsUi.listenCall, vsMe); vsHeardAdd(vsUi.peerCall, vsUi.listenOk ? vsUi.listenCall : "", toMe); Serial.printf("voice: monitor: heard %s to %s%s, %d of %d packets\n", vsUi.peerCall, vsUi.listenOk ? vsUi.listenCall : "(unknown)", toMe ? " (to us)" : "", got, n); }
+  if (vsDump && got > 0) {                                                                              // the speech as it arrived, for a computer to decode: 'voice: cap begin', one line per packet ('-' = lost), 'voice: cap end'
+    const int pb = vl::payloadBytes(vsRxMode), bpf = vl::frameBytes(vsRxMode), fpp = vl::framesPer(vsRxMode);
+    Serial.printf("voice: cap begin mode %d rate %d packetBytes %d frameBytes %d framesPerPacket %d packets %d from %s\n", vsRxMode, vl::modeRate(vsRxMode), pb, bpf, fpp, n, vsMonitor || !vsPeer[0] ? vsUi.peerCall : vsPeer);
+    for (int i = 0; i < n && i < vl::MAX_PACKETS; i++) {
+      char line[200]; int o = snprintf(line, sizeof line, "voice: cap %d ", i);
+      if (vsSlots[i].got) { for (int b = 0; b < pb && o < (int)sizeof line - 3; b++) o += snprintf(line + o, sizeof line - o, "%02x", vsSlots[i].d[b]); } else { line[o++] = '-'; line[o] = 0; }
+      Serial.println(line); if (!(i % 8)) Serial.flush();
+    }
+    Serial.println("voice: cap end");
+  }
   const bool report = !vsMonitor && n > 0 && vs.sessionOn() && !vs.endRequested();
   Serial.printf("voice: heard a transmission: got %d of %d packets, RSSI avg %.0f worst %.0f; played for %lu ms; backup copy %s, %d lost packet(s) filled in from it; %d lost packet(s) concealed by repeating the last sound (%s)%s; slow data %s%s%s, %d position update(s), %d packet(s) ignored as another station's; %s\n", got, n, got ? rs / got : 0, rmin, (unsigned long)(millis() - p0), vsRxBackup ? "sent" : "not sent", (int)vsRepaired, (int)vsConcealed, vsConceal ? "on" : "off", vsDropEvery ? " [test: dropping packets on purpose]" : "", vsRxSlow ? "announced" : "not announced", vsSlowRx.talkerOk ? ", talker " : "", vsSlowRx.talkerOk ? vsSlowRx.talker : "", vsSlowRx.posUpdates, vsThirdDropped, report ? "sending the report" : "no report");
   if (report) vsSendReport(got, n, rs, rmin, ss);

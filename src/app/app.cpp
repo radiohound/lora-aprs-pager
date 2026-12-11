@@ -4234,6 +4234,7 @@ void loop() {
       else if (c == '?') { if (!gpsSleeping) gpsIdentify(); else Serial.println("gps: asleep; wake the screen first"); }   // what is the GPS?
 #endif
       else if (c == 'B') boardGaugeDump();
+      else if (c == 'k') { vsDump = !vsDump; Serial.printf("voice: speech dump after each heard transmission %s\n", vsDump ? "ON" : "off"); }   // test: print the speech bytes of a heard call, to make a recording
       else if (c == 'c') { vsConceal = !vsConceal; Serial.printf("voice: concealment of lost packets %s\n", vsConceal ? "ON" : "off"); }   // test: hear it with and without
       else if (c == 'd') { vsDropEvery = vsDropEvery == 0 ? 5 : vsDropEvery == 5 ? 3 : vsDropEvery == 3 ? 2 : 0; Serial.printf("voice: receiving drops every %d-th packet on purpose (0 = off, not saved)\n", vsDropEvery); }   // test: a lossy link
       else if (c == 'b') { if (!vsReceiving) vsBench(); else Serial.println("voice bench: not during a call"); }   // bench check of the voice encoders (voicesession.h)
