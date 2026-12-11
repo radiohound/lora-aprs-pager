@@ -451,9 +451,9 @@ once**; undo is possible for 10 s), `Backspace` = back, `M` = back to the map. T
 
 ## Before you transmit
 
-This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) at up to 22 dBm. It is for **licensed amateur radio operators only**:
+This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) by default, at up to 22 dBm. It is for **licensed amateur radio operators only**:
 - Use your own call sign. The pager will not transmit until you save one (it ships as `N0CALL`).
-- 433.775 MHz is hard-coded. Check that your licence and your country's band plan allow LoRa APRS on that frequency and at the power you set.
+- 433.775 MHz is the default; the frequency can be changed (420 to 450 MHz, see **Radio channel**), and LoRa Voice uses 433.200 MHz. Check that your licence and your country's band plan allow what you set, on that frequency and at that power.
 - It beacons your **GPS position publicly**: anyone on the network can see where you are. Auto-beacon is off at every power-on unless you switch
   it on. One exception: after a **crash restart** (not a power-on or the RST button) it is switched back on if it was on, at most three times in
   a row.
@@ -689,7 +689,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; speech does not yet announce stations (with road names: tried only as samples on a computer); the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-LoRa Voice is one to one only, between these two devices, with no menu row for its list of call signs to answer automatically (see [docs/voice.md](docs/voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); there is no easy map downloader yet, and no terrain for the public base map.
+LoRa Voice is one to one only, between these two devices: listening in on a voice frequency (monitoring, as on a repeater or a net) has not been built, and there is no menu row for its list of call signs to answer automatically (see [docs/voice.md](docs/voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the [web map maker](https://radiohound.github.io/lora-aprs-pager/) has no shaded terrain (that takes [files you make yourself](docs/map-files.md#making-your-own-terrain)).
 
 
 ## Releases
