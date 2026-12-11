@@ -1675,6 +1675,47 @@ static void vsHwHeard() { vcCall.voiceHeard(millis()); }
 static bool vsHwPeerHeard() { return vcCall.peerHeard(); }
 static void vsHwBye(const char *who) { vcCall.bye(who, millis()); vcApply(); }
 static int vlMy = 0, vlBx0 = 44, vlIy = 0;                         // where the meter and the info line are, remembered for the light redraw
+static int vlPx = 0, vlPy = 0, vlPw = 0, vlPh = 0; static bool vlDp = false, vlWide = true; static uint32_t vlPanelVer = 0, vlPanelAt = 0;     // the slow-data panel (layout B): where it is, whether it is shown, when it was last drawn
+// The talker's call sign at the top right, with a tick once the slow data says it really is the station we called.
+static void vcTopRight(lgfx::LovyanGFX &D, int W, bool dp) {
+  const uint16_t CY = D.color565(80, 210, 230), GN = D.color565(50, 190, 90), RD = D.color565(215, 40, 40);
+  const bool third = dp && vsUi.thirdAt && millis() - vsUi.thirdAt < 3000; const bool ok = dp && vsUi.peerCallOk && !third;
+  const char *who = third ? vsUi.thirdCall : vcCall.peer().c_str(); const uint16_t c = third ? RD : CY;
+  D.setFont(&fonts::Font2); D.setTextDatum(lgfx::top_right); D.setTextColor(c, TFT_BLACK); const int tw = (int)D.textWidth(who);
+  D.fillRect(W - 4 - 130, 3, 130, 20, TFT_BLACK); D.drawString(who, W - 4, 4);
+  if (ok) { const int x0 = W - 4 - tw - 16; D.drawLine(x0, 12, x0 + 4, 16, GN); D.drawLine(x0 + 4, 16, x0 + 11, 6, GN); D.drawLine(x0, 13, x0 + 4, 17, GN); D.drawLine(x0 + 4, 17, x0 + 11, 7, GN); }
+}
+// Layout B: a box with the distance and bearing to the talker, their position, and how they heard us (all from the slow data).
+static void vcDataPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wide) {
+  const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, GREY = D.color565(150, 155, 165), DG = D.color565(100, 108, 120), CY = D.color565(80, 210, 230), RD = D.color565(215, 40, 40), GN = D.color565(50, 190, 90), OR = D.color565(240, 150, 30), LINE = D.color565(40, 70, 100);
+  D.fillRect(x, y, w, h, BG); D.drawRoundRect(x, y, w, h, 6, LINE); D.setTextDatum(lgfx::top_left);
+  auto tx = [&](int xx, int yy, const char *s, uint16_t c, const lgfx::IFont *f) { D.setFont(f); D.setTextColor(c, BG); D.drawString(s, xx, yy); };
+  const int pad = 10; char a[40], b[48];
+  if (vsUi.thirdAt && millis() - vsUi.thirdAt < 3000) {
+    snprintf(a, sizeof a, "NOT %s", vcCall.peer().c_str()); tx(x + pad, y + 6, a, RD, &fonts::Font4); tx(x + pad, y + 6 + (wide ? 34 : 30), "speech ignored", RD, &fonts::Font2);
+    snprintf(b, sizeof b, "%s is on the channel", vsUi.thirdCall); tx(x + pad, y + h - 22, b, GREY, &fonts::Font2); return;
+  }
+  if (!vsUi.peerCallOk) { tx(x + pad, y + 6, "who is it?", GREY, &fonts::Font4); tx(x + pad, y + 6 + (wide ? 34 : 30), "call sign in 0.5 s", GREY, &fonts::Font2); return; }
+  double la = 0, lo = 0; const bool mine = myShownPos(la, lo) == FIX_LIVE;
+  char pos[40] = ""; if (vsUi.havePos) { if (wide) snprintf(pos, sizeof pos, "%.5f, %.5f", vsUi.peerLat, vsUi.peerLon); else snprintf(pos, sizeof pos, "%.4f,%.4f", vsUi.peerLat, vsUi.peerLon); }
+  if (vsUi.havePos && mine) {
+    const double km = geoDistKm(la, lo, vsUi.peerLat, vsUi.peerLon), br = geoBearing(la, lo, vsUi.peerLat, vsUi.peerLon);
+    geoFmtDist(a, sizeof a, km, true); snprintf(b, sizeof b, "%s  %.0f\xC2\xB0", geoCompass(br), br);
+    tx(x + pad, y + 6, a, WHITE, &fonts::Font4);
+    if (wide) { tx(x + pad, y + 40, b, CY, &fonts::Font4); tx(x + pad, y + 70, pos, DG, &fonts::Font0); } else { D.setTextDatum(lgfx::top_right); tx(x + w - pad, y + 6, b, CY, &fonts::Font4); D.setTextDatum(lgfx::top_left); }       // narrow: the bearing at the right; the position goes at the right of the bottom row, below
+  } else if (vsUi.havePos) {
+    tx(x + pad, y + 6, "no distance", GREY, &fonts::Font4); tx(x + pad, y + (wide ? 40 : 34), "your GPS has no fix", GREY, &fonts::Font2); if (wide) tx(x + pad, y + 58, pos, DG, &fonts::Font0);
+  } else {
+    tx(x + pad, y + 6, "no position", GREY, &fonts::Font4); tx(x + pad, y + (wide ? 40 : 34), "their GPS has no fix", GREY, &fonts::Font2);
+  }
+  if (vsUi.haveSig) { if (wide) snprintf(b, sizeof b, "heard you %d dBm  SNR %+.0f", vsUi.sigRssi, vsUi.sigSnr); else snprintf(b, sizeof b, "heard you %d dBm %+.0f dB", vsUi.sigRssi, vsUi.sigSnr); tx(x + pad, y + h - 22, b, GN, &fonts::Font2); }
+  else if (vsUi.sigKnown) tx(x + pad, y + h - 22, "not heard you yet", OR, &fonts::Font2);
+  if (!wide && vsUi.havePos) {                                    // narrow: the position on the same row as 'heard you', same size, at the right; fewer decimals if the two would touch
+    D.setFont(&fonts::Font2); const int used = (vsUi.haveSig || vsUi.sigKnown) ? (int)D.textWidth(vsUi.haveSig ? b : "not heard you yet") : 0;
+    if (used + (int)D.textWidth(pos) + 14 > w - 2 * pad) snprintf(pos, sizeof pos, "%.3f,%.3f", vsUi.peerLat, vsUi.peerLon);
+    D.setTextDatum(lgfx::top_right); tx(x + w - pad, y + h - 22, pos, DG, &fonts::Font2); D.setTextDatum(lgfx::top_left);
+  }
+}
 // While hearing the other station the screen is drawn lightly: only the tag, the meter and the info line, straight to the panel in a few ms. The
 // radio holds one packet and the gap between two packets is about 50 ms, so a full redraw (50 to 80 ms) made the receiver miss some.
 static void drawVoiceLight() {
@@ -1684,6 +1725,7 @@ static void drawVoiceLight() {
   for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = v <= level; const uint16_t c = on ? (v < 0.3f ? OR : (v < 0.75f ? WHITE : GN)) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
   char t[48]; snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot);
   tft.fillRect(0, vlIy, W, 18, BG); tft.setTextDatum(lgfx::top_left); tft.setTextColor(GN, BG); tft.drawString(t, 8, vlIy);
+  if (vlDp) { vcTopRight(tft, W, true); if (vsUi.dataVer != vlPanelVer || millis() - vlPanelAt >= 1500) { vlPanelVer = vsUi.dataVer; vlPanelAt = millis(); vcDataPanel(tft, vlPx, vlPy, vlPw, vlPh, vlWide); } }
   tft.setFont(&lgfx::fonts::Font0); tft.setTextSize(1); tft.setTextDatum(lgfx::top_left);     // the rest of the app draws in the plain font and expects it back
 }
 static void sendScreenshot();                                  // (below) the 'S' byte from the Mac works during a call too: for the pictures in the docs
@@ -1747,16 +1789,19 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
   auto text = [&](int x, int y, const char *t, uint16_t c, int datum) { D.setTextDatum(datum); D.setTextColor(c, BG); D.drawString(t, x, y); };
   const int mode = vsUi.mode; const char *tag = mode == 1 ? "TX" : mode == 2 ? "RX" : "STBY"; const uint16_t tc = mode == 1 ? RD : mode == 2 ? GN : DG;
   D.fillRoundRect(4, 3, 46, 18, 4, tc); D.setTextColor(mode ? WHITE : GREY, tc); D.setTextDatum(lgfx::middle_center); D.drawString(tag, 27, 12);
-  text(56, 4, S.call, WHITE, lgfx::top_left); text(W - 4, 4, vcCall.peer().c_str(), CY, lgfx::top_right);
+  const bool dp = mode == 2 && vsUi.slowOn;                                  // hearing a sender that sends slow data: layout B (smaller frequency, a data box, no scope)
+  text(56, 4, S.call, WHITE, lgfx::top_left); if (dp) vcTopRight(D, W, true); else text(W - 4, 4, vcCall.peer().c_str(), CY, lgfx::top_right);
   char t[48]; int x = 6; const int cy = 26;                                     // chips: LoRa, SFn, rate
   const char *chips[3] = {"LoRa", nullptr, nullptr}; char c2[8], c3[8]; snprintf(c2, sizeof c2, "SF%d", p.sf); snprintf(c3, sizeof c3, "%d", p.rate); chips[1] = c2; chips[2] = c3;
   for (int i = 0; i < 3; i++) { const int w = (int)D.textWidth(chips[i]) + 14; D.drawRoundRect(x, cy, w, 18, 4, i == 0 ? BLUE : LB); if (i == 0) D.fillRoundRect(x, cy, w, 18, 4, BLUE); D.setTextDatum(lgfx::middle_center); D.setTextColor(WHITE, i == 0 ? BLUE : BG); D.drawString(chips[i], x + w / 2, cy + 9); x += w + 5; }
   text(W - 4, cy + 3, "LoRa Voice (experimental)", GREY, lgfx::top_right);
   const int fy = cy + 24; snprintf(t, sizeof t, "%.3f", p.mhz);
-  D.setFont(wide ? &fonts::Font8 : &fonts::Font6); D.setTextDatum(lgfx::top_left); D.setTextColor(WHITE, BG); D.drawString(t, 8, fy); const int fh = (int)D.fontHeight();
-  D.setFont(&fonts::Font2); text(W - 6, fy + fh - 18, "MHz", GREY, lgfx::top_right);
+  D.setFont((wide && !dp) ? &fonts::Font8 : &fonts::Font6); D.setTextDatum(lgfx::top_left); D.setTextColor(WHITE, BG); D.drawString(t, 8, fy); const int fh = (int)D.fontHeight();
+  D.setFont(&fonts::Font2); if (dp && wide) text(8, fy + fh + 2, "MHz", GREY, lgfx::top_left); else text(W - 6, fy + fh - 18, "MHz", GREY, lgfx::top_right);
+  vlDp = dp; vlWide = wide;
+  if (dp) { if (wide) { vlPx = 254; vlPy = fy; vlPw = W - 6 - vlPx; vlPh = 96; } else { vlPx = 4; vlPy = fy + fh + 4; vlPw = W - 8; vlPh = 62; } vlPanelVer = vsUi.dataVer; vlPanelAt = millis(); vcDataPanel(D, vlPx, vlPy, vlPw, vlPh, wide); }
   // the meter: signal strength of the last packet heard (dBm) or the microphone level while talking
-  const int my = fy + fh + 4; const int bx0 = 44, bx1 = W - 8; const int n = 32; const float seg = (bx1 - bx0) / (float)n;
+  const int my = dp ? vlPy + vlPh + 6 : fy + fh + 4; const int bx0 = 44, bx1 = W - 8; const int n = 32; const float seg = (bx1 - bx0) / (float)n;
   vlMy = my; vlBx0 = bx0;
   text(8, my, mode == 1 ? "MIC" : "dBm", WHITE, lgfx::top_left);
   const float level = mode == 1 ? vsUi.micPct / 100.0f : constrain((vsUi.rssi + 125.0f) / 85.0f, 0.0f, 1.0f);
@@ -1768,13 +1813,15 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
 #else
   const int sy0 = my + 18, sy1 = H - 44;
 #endif
+  if (!dp) {
   D.fillRect(6, sy0, W - 12, sy1 - sy0, PANEL); D.drawRect(6, sy0, W - 12, sy1 - sy0, D.color565(40, 70, 120));
   for (int i = 1; i < 4; i++) D.drawFastHLine(6, sy0 + (sy1 - sy0) * i / 4, W - 12, D.color565(20, 30, 46));
   text(10, sy0 + 2, vsUi.traceMic ? "MICROPHONE LEVEL" : "PACKET SIGNAL", D.color565(110, 115, 125), lgfx::top_left);
-  if (vsUi.traceN > 1) { int px = 0, py = 0; for (int i = 0; i < vsUi.traceN; i++) { const float v = vsUi.traceMic ? vsUi.trace[i] / 100.0f : constrain((vsUi.trace[i] + 125.0f) / 85.0f, 0.0f, 1.0f);
+  }
+  if (!dp && vsUi.traceN > 1) { int px = 0, py = 0; for (int i = 0; i < vsUi.traceN; i++) { const float v = vsUi.traceMic ? vsUi.trace[i] / 100.0f : constrain((vsUi.trace[i] + 125.0f) / 85.0f, 0.0f, 1.0f);
       const int xx = 8 + (W - 16) * i / 47, yy = sy1 - 3 - (int)((sy1 - sy0 - 8) * v); if (i) D.drawLine(px, py, xx, yy, mode == 1 ? OR : CY); px = xx; py = yy; } }
   // what is happening, and the report
-  const int iy = sy1 + 4;
+  const int iy = dp ? my + 20 : sy1 + 4;
   vlIy = iy;
   if (vsUi.noteUntil && (int32_t)(millis() - vsUi.noteUntil) < 0) text(8, iy, vsUi.note, OR, lgfx::top_left);
   else if (mode == 1) { snprintf(t, sizeof t, "TALKING  %d:%02d / 0:30", (int)(vsUi.talkedMs / 60000), (int)(vsUi.talkedMs / 1000) % 60); text(8, iy, t, WHITE, lgfx::top_left); }

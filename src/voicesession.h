@@ -37,6 +37,9 @@ struct VsUi {
   uint32_t talkedMs = 0;
   // slow data from the talker (see voicelink.h): filled in while receiving, for the screen
   char peerCall[12] = ""; bool peerCallOk = false; bool havePos = false; double peerLat = 0, peerLon = 0; uint32_t posAt = 0; bool haveSig = false; int sigRssi = 0; float sigSnr = 0;       // sig: how the talker heard OUR last transmission
+  bool slowOn = false, sigKnown = false;               // the talker announced slow data; a report has arrived (haveSig false = 'not heard you yet')
+  char thirdCall[12] = ""; uint32_t thirdAt = 0;       // another station was heard on the channel (not the partner), and when
+  uint32_t dataVer = 0;                                // counts changes of the slow data, so the screen redraws its panel only when needed
   char note[40] = "";                                  // a short remark: "Channel busy", "No report: too far?"
   uint32_t noteUntil = 0;
 };
@@ -96,7 +99,7 @@ static CODEC2 *vsDec = nullptr;
 static int16_t vsRing[8192]; static int vsRingN = 0, vsRingPos = 0;
 
 static void vsRxReset() {
-  memset(vsSlots, 0, sizeof(VsSlot) * vl::MAX_PACKETS); vsMax = -1; vsTotal = -1; vsPlayIdx = 0; vsEnd = false; vsPlayDone = false; vsRingN = vsRingPos = 0; vsRepaired = 0; vsConcealed = 0; vsHaveLast = false; vsLostRun = 0; vsSlowRx.reset(); vsThirdDropped = 0; vsUi.peerCallOk = false; vsUi.havePos = false; vsUi.haveSig = false;
+  memset(vsSlots, 0, sizeof(VsSlot) * vl::MAX_PACKETS); vsMax = -1; vsTotal = -1; vsPlayIdx = 0; vsEnd = false; vsPlayDone = false; vsRingN = vsRingPos = 0; vsRepaired = 0; vsConcealed = 0; vsHaveLast = false; vsLostRun = 0; vsSlowRx.reset(); vsThirdDropped = 0; vsUi.peerCallOk = false; vsUi.havePos = false; vsUi.haveSig = false; vsUi.sigKnown = false; vsUi.thirdAt = 0; vsUi.slowOn = false; vsUi.dataVer++;
   memset(vsUpHist, 0, sizeof vsUpHist); vsUi.rxGot = vsUi.rxTotal = 0; vsUi.traceN = 0; vsUi.traceMic = false;
 }
 static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
@@ -107,18 +110,19 @@ static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
   if (k == vl::K_CFG && len >= 6 && !vsReceiving) {
     char who[12]; int cl = min(len - 6, 11); memcpy(who, p + 6, cl); who[cl] = 0;
     if (strcasecmp(who, vsPeer) != 0) return;                         // somebody else's call on the same channel
-    vsRxReset(); vsReceiving = true; vsRxMode = p[5]; vsRxBackup = (p[4] & vl::CFG_BACKUP) != 0; vsRxSlow = (p[4] & vl::CFG_SLOW) != 0; vsFirstPkt = vsLastPkt = now; vs.heard(); vsMode_(2); vsUi.rssi = rssi; vsUi.snr = snr;
+    vsRxReset(); vsReceiving = true; vsRxMode = p[5]; vsRxBackup = (p[4] & vl::CFG_BACKUP) != 0; vsRxSlow = (p[4] & vl::CFG_SLOW) != 0; vsUi.slowOn = vsRxSlow; vsUi.dataVer++; vsFirstPkt = vsLastPkt = now; vs.heard(); vsMode_(2); vsUi.rssi = rssi; vsUi.snr = snr;
   } else if (k == vl::K_VOICE && vsReceiving && seq < vl::MAX_PACKETS && len >= 3 + vl::payloadBytes(mode)) {
     if (vsDropEvery > 0 && seq % vsDropEvery == vsDropEvery - 1) { if ((int)seq > vsMax) vsMax = seq; vsLastPkt = now; vs.heard(); return; }       // test: pretend this one was lost (it still counts as the sequence moving on)
     const int bkOff = 3 + vl::payloadBytes(mode), slOff = bkOff + (vsRxBackup ? vl::BACKUP_BYTES : 0);
     const bool hasSlow = vsRxSlow && len >= slOff + vl::SLOW_BYTES;
     if (hasSlow) {
       const int got = vsSlowRx.put(seq, p + slOff);
-      if (vsSlowRx.talkerOk && vsPeer[0] && !vl::sameCall(vsSlowRx.talker, vsPeer)) { vsThirdDropped++; if (vsThirdDropped == 1) Serial.printf("voice: packet %d says it is from %s, not %s: another station on the channel, ignored\n", (int)seq, vsSlowRx.talker, vsPeer); return; }
+      if (vsSlowRx.talkerOk && vsPeer[0] && !vl::sameCall(vsSlowRx.talker, vsPeer)) { vsThirdDropped++; strncpy(vsUi.thirdCall, vsSlowRx.talker, 11); vsUi.thirdCall[11] = 0; vsUi.thirdAt = now ? now : 1; vsUi.dataVer++; if (vsThirdDropped == 1) Serial.printf("voice: packet %d says it is from %s, not %s: another station on the channel, ignored\n", (int)seq, vsSlowRx.talker, vsPeer); return; }
       if (got & vl::SlowRx::GOT_TALKER) { strncpy(vsUi.peerCall, vsSlowRx.talker, 11); vsUi.peerCall[11] = 0; vsUi.peerCallOk = true; Serial.printf("voice: slow data: talker is %s (packet %d, %.1f s)\n", vsSlowRx.talker, (int)seq, (seq + 1) * 0.16f); }
       if ((got & vl::SlowRx::GOT_LISTENER) && vsSlowRx.listenerOk) Serial.printf("voice: slow data: addressed to %s (packet %d)\n", vsSlowRx.listener, (int)seq);
       if (got & vl::SlowRx::GOT_POS) { vsUi.havePos = vsSlowRx.posFix; vsUi.peerLat = vsSlowRx.lat; vsUi.peerLon = vsSlowRx.lon; vsUi.posAt = now; if (vsSlowRx.posUpdates == 1) { if (vsSlowRx.posFix) Serial.printf("voice: slow data: talker's position %.5f, %.5f (packet %d, %.1f s)\n", vsSlowRx.lat, vsSlowRx.lon, (int)seq, (seq + 1) * 0.16f); else Serial.printf("voice: slow data: talker has no position fix (packet %d)\n", (int)seq); } }
-      if (got & vl::SlowRx::GOT_REPORT) { vsUi.haveSig = vsSlowRx.repHeard; vsUi.sigRssi = vsSlowRx.rssi; vsUi.sigSnr = vsSlowRx.snr; if (vsSlowRx.repHeard) Serial.printf("voice: slow data: the talker heard our last transmission at RSSI %d dBm, SNR %.1f dB\n", vsSlowRx.rssi, vsSlowRx.snr); else Serial.println("voice: slow data: the talker has not heard us yet"); }
+      if (got) vsUi.dataVer++;
+      if (got & vl::SlowRx::GOT_REPORT) { vsUi.sigKnown = true; vsUi.haveSig = vsSlowRx.repHeard; vsUi.sigRssi = vsSlowRx.rssi; vsUi.sigSnr = vsSlowRx.snr; if (vsSlowRx.repHeard) Serial.printf("voice: slow data: the talker heard our last transmission at RSSI %d dBm, SNR %.1f dB\n", vsSlowRx.rssi, vsSlowRx.snr); else Serial.println("voice: slow data: the talker has not heard us yet"); }
     }
     memcpy(vsSlots[seq].d, p + 3, vl::payloadBytes(mode));
     if (vsRxBackup && len >= 3 + vl::payloadBytes(mode) + vl::BACKUP_BYTES) { memcpy(vsSlots[seq].bk, p + bkOff, vl::BACKUP_BYTES); vsSlots[seq].gotBk = true; }
