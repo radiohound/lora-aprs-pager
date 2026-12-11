@@ -15,8 +15,7 @@ only one side talks at a time.
 |---|---|
 | ![Pager monitoring: a call to us](screenshots/voice-monitor-pager.png) | ![T-Deck Plus monitoring: a call to us](screenshots/voice-monitor-tdeck.png) |
 
-*These four are drawn from the screen layouts with sample call signs, distances and positions; they are not photographs or screen captures.* The talking
-screens are in [In a call](#in-a-call).
+*These pictures are drawn from the screen layouts with sample call signs, distances and positions; they are not photographs or screen captures.*
 
 ## Before you use it
 
@@ -97,6 +96,10 @@ The caller can **cancel** while it is calling with **Backspace**. If the other s
 within about 30 seconds, you get a short note saying so.
 
 ## In a call
+
+| Pager, talking | T-Deck Plus, talking |
+|---|---|
+| ![Pager talking: TX tag, microphone level, time](screenshots/voice-talking-pager.png) | ![T-Deck Plus talking: TX tag, microphone level, time and the END CALL button](screenshots/voice-talking-tdeck.png) |
 
 | | T-Deck Plus | Pager |
 |---|---|---|
