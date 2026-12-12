@@ -6,7 +6,7 @@
 #include <string>
 #include "settings_core.h"
 
-enum MenuGroup : int { MG_BEACON = 0, MG_CONTENT, MG_MAP, MG_SCREEN, MG_GPS, MG_VOICE, MG_COUNT };
+enum MenuGroup : int { MG_BEACON = 0, MG_CONTENT, MG_MAP, MG_SCREEN, MG_GPS, MG_VOICE, MG_DIGI, MG_COUNT };
 enum MenuOptKind : int { MO_FLAG, MO_LIST, MO_BRIGHT, MO_VOLUME, MO_MSGSOUND, MO_HEADING, MO_TOUCHCAL };     // the last five have their own handling
 struct MenuOpt { int group, kind; const char *key, *label; bool PagerSettings::*flag; int PagerSettings::*num; const int *vals; int n; const char *const *names; const char *unit; };
 
@@ -59,6 +59,7 @@ static const MenuOpt MENU_OPTS[] = {
   MO_F(MG_GPS, "slow40", "40 MHz with screen off", slow40),
   MO_L(MG_GPS, "tz", "Time zone, hours from UTC", utcOffset, TZ, nullptr, ""),
   MO_F(MG_GPS, "dst", "US daylight saving", usDst),
+  MO_F(MG_DIGI, "digimov", "Moving stations only", digiMoving),
   MO_F(MG_VOICE, "voice", "Voice calls", voiceOn),
   MO_L(MG_VOICE, "vkhz", "Voice channel", voiceKHz, VKHZ, menuopt_lists::VKHZ_N, nullptr),
   MO_L(MG_VOICE, "vsf", "Spreading factor", voiceSf, VSF, nullptr, ""),
@@ -70,7 +71,7 @@ static const MenuOpt MENU_OPTS[] = {
   MO_F(MG_VOICE, "vbk", "Backup copy of speech", voiceBackup),
 };
 static const int MENU_OPT_COUNT = sizeof MENU_OPTS / sizeof MENU_OPTS[0];
-inline const char *menuGroupTitle(int g) { static const char *const T[MG_COUNT] = {"Beacons", "Beacon contents", "Map", "Screen and sound", "GPS, power and clock", "LoRa Voice (experimental)"}; return g >= 0 && g < MG_COUNT ? T[g] : ""; }
+inline const char *menuGroupTitle(int g) { static const char *const T[MG_COUNT] = {"Beacons", "Beacon contents", "Map", "Screen and sound", "GPS, power and clock", "LoRa Voice (experimental)", "Digipeater"}; return g >= 0 && g < MG_COUNT ? T[g] : ""; }
 // "label: value" for a flag or list setting.
 inline std::string menuOptText(const PagerSettings &s, const MenuOpt &o) {
   std::string t = o.label; t += ": ";

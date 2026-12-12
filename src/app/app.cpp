@@ -97,6 +97,7 @@ static void rxApply();
 #include "fixgate.h"
 #include "txbackoff.h"
 #include "repeater.h"
+#include "digipeat.h"
 #include "rsthist.h"
 #include "gpsduty.h"
 #include <esp_task_wdt.h>
@@ -130,6 +131,7 @@ static const char *TOCALL = "APZPGR";          // experimental tocall (APZ...), 
 static PagerSettings S;                         // call sign, path, symbol, power, intervals...: set on the phone setup page, kept in flash
 static PagerSettings loadSettings();           // defined further down
 static bool autoBeacon = false;
+static dg::Digi digi; static dg::Mode digiMode = dg::OFF;        // the digipeater (digipeat.h): off at every power-on, switched on in Settings, Digipeater
 static void autoBeaconChanged();                       // the T-Deck keeps the auto-beacon state across restarts (below)
 static bool demoMode = false;     // test hook D: simulated stations and position for screenshots; NOTHING is transmitted while it is on (RST ends it)
 static BeaconScheduler beacon;
@@ -767,7 +769,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 #endif
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_VOICE, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK, MA_MONITOR };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_VOICE, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK, MA_MONITOR, MA_GROUP_DIGI, MA_DIGI_MODE };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][40]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static int stEdit = -1; static TextEdit stText; static char stError[56] = "";   // "My station": the field being typed (stationedit.h), -1 none
@@ -2173,7 +2175,7 @@ static void saveSettings(const PagerSettings &x) {
 #endif
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
+  p.putString("digimov", x.digiMoving ? "1" : "0"); p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 #ifdef BOARD_TDECK
@@ -3340,6 +3342,21 @@ static bool sendBeacon(bool automatic = false) {
   return true;
 }
 
+// The digipeater (digipeat.h): the repeat that is due goes out after listening first (txFrame). Nothing wakes the screen, plays a sound or buzzes; the notice
+// shows only if the screen is on already.
+static void digiTick() {
+  if (digiMode == dg::OFF) return;
+  if (!radioOk || demoMode || vcOnVoice || vcCall.state() != vc::IDLE || strcmp(S.call, "N0CALL") == 0 || (batPct >= 0 && batPct <= 10 && !batCharging)) { digi.clear(); return; }
+  if (!txBack.allowed(millis())) return;
+  dg::Job *j = digi.due(millis()); if (!j) return;
+  const int r = txFrame((const unsigned char *)j->text, j->len);
+  Serial.printf("digi: %s (%u bytes): %s\n", r == 0 ? "repeated" : (r == 1 ? "BUSY" : "FAILED"), (unsigned)j->len, j->text + 3);
+  if (r == 0) {
+    digi.sent(j, millis()); txCount++;
+    if (screenState != 2) { static char note[40]; size_t n = 0; while (j->text[3 + n] != '>' && n < 9) n++; snprintf(note, sizeof note, "Repeated %.*s", (int)n, j->text + 3); say(note); }
+  } else digi.busy(j, millis(), esp_random() & 0xFFFF);
+}
+
 // The status report, a packet of its own, a little after a beacon (see beacontext.h). It needs no position. Quiet: no box on the screen.
 static void sendStatus() {
   if (demoMode || !radioOk || strcmp(S.call, "N0CALL") == 0) { statusPlan.cancel(); return; }
@@ -3513,6 +3530,7 @@ static void openMapMenu(int sel) {          // "Settings": the groups; everythin
   mmAdd("Screen and sound...", MA_GROUP_SCREEN);
   mmAdd("GPS, power and clock...", MA_GROUP_GPS);
   mmAdd("LoRa Voice (experimental)...", MA_GROUP_VOICE);
+  mmAdd("Digipeater...", MA_GROUP_DIGI);
   mmAdd("Close menu", MA_CLOSE);
   mainMenu.sel = sel; dirty = true;
 }
@@ -3521,6 +3539,11 @@ static int optGroup = 0, optRow[11];                       // the group on the s
 static void openGroup(int g, int sel) {
   stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strncpy(mainMenu.title, menuGroupTitle(g), sizeof mainMenu.title - 1); optGroup = g;
   strcpy(mainMenu.info1, "Press a line to change it."); mainMenu.info2[0] = mainMenu.info3[0] = 0;
+  if (g == MG_DIGI) {                                          // the digipeater itself is not a saved setting: off at every power-on
+    char t[48]; snprintf(t, sizeof t, "Digipeater: %s", digiMode == dg::WIDE ? "wide (WIDE1-1, WIDE2-N)" : digiMode == dg::FILL_IN ? "fill-in (WIDE1-1)" : "off");
+    optRow[mainMenu.n] = -1; mmAdd(t, MA_DIGI_MODE);
+    snprintf(mainMenu.info2, sizeof mainMenu.info2, "Repeated %u, skipped %u since power-on.", (unsigned)digi.repeated, (unsigned)(digi.skipped + digi.cancelled));
+  }
   for (int i = 0; i < MENU_OPT_COUNT; i++) { const MenuOpt &o = MENU_OPTS[i]; if (o.group != g || mainMenu.n >= 11) continue;
 #ifdef BOARD_TDECK
     if (!tdeckHasOpt(o.key)) continue;
@@ -3650,6 +3673,12 @@ static void mainMenuAct(MenuAct a) {
     case MA_GROUP_SCREEN: openGroup(MG_SCREEN, 0); break;
     case MA_GROUP_GPS: openGroup(MG_GPS, 0); break;
     case MA_GROUP_VOICE: openGroup(MG_VOICE, 0); break;
+    case MA_GROUP_DIGI: openGroup(MG_DIGI, 0); break;
+    case MA_DIGI_MODE:
+      if (digiMode == dg::OFF && strcmp(S.call, "N0CALL") == 0) { refuse(REF_NO_CALL); break; }
+      digiMode = digiMode == dg::OFF ? dg::FILL_IN : digiMode == dg::FILL_IN ? dg::WIDE : dg::OFF; digi.clear();
+      Serial.printf("digi: %s\n", digiMode == dg::WIDE ? "wide" : digiMode == dg::FILL_IN ? "fill-in" : "off");
+      openGroup(MG_DIGI, 0); break;
     case MA_OPT: groupPress(picked); break;
     case MA_OPT_BACK: if (optGroup == MG_CONTENT) openGroup(MG_BEACON, 0); else openMapMenu(optGroup == MG_BEACON ? 1 : optGroup == MG_MAP ? 3 : optGroup == MG_SCREEN ? 4 : 5); break;
     case MA_LORA_PRESET: { int pi = loraPresetIndex(S.sf, S.bwKHz, S.freqMHz); const LoraPreset &q = LORA_PRESETS[pi < 0 ? 0 : (pi + 1) % LORA_PRESET_COUNT]; S.sf = q.sf; S.bwKHz = q.bwKHz; S.freqMHz = q.mhz; radioChanged(0); } break;
@@ -4267,6 +4296,13 @@ void loop() {
           }
         }
       }
+      if (digiMode != dg::OFF && !demoMode) {             // the digipeater: a repeat of a packet we hold cancels ours; a new one is queued (3.5 s later)
+        digi.heard((const uint8_t *)f.c_str(), f.length());
+        AprsPos dp; const bool hasPos = aprsParse((const unsigned char *)f.c_str(), f.length(), dp);
+        char me[10]; for (size_t i = 0; i < sizeof me; i++) me[i] = S.call[i] >= 'a' && S.call[i] <= 'z' ? S.call[i] - 32 : S.call[i];
+        const dg::Why w = digi.consider((const uint8_t *)f.c_str(), f.length(), me, digiMode, S.digiMoving, S.moveMetres, hasPos, hasPos ? dp.lat : 0, hasPos ? dp.lon : 0, millis(), esp_random() & 0xFFFF);
+        if (w == dg::OK) Serial.printf("digi: queued, repeat in about 3.5 s\n"); else if (w != dg::W_OFF) Serial.printf("digi: not repeated: %s\n", dg::whyText(w));
+      }
       AprsPos pos;
       if (aprsParse((const unsigned char *)f.c_str(), f.length(), pos)) {
         if (strcasecmp(pos.call, S.call) != 0) { stationUpdate(pos, radio->getRSSI(), radio->getSNR(), f.c_str() + ((uint8_t)f[0] == 0x3C ? 3 : 0), f.length() - ((uint8_t)f[0] == 0x3C ? 3 : 0));
@@ -4472,6 +4508,7 @@ void loop() {
       ui.dirty = true; dirty = true;
     }
   }
+  digiTick();
   // save the messages a few seconds after the last change (flash, not the SD card)
   static uint32_t chgAt = 0;
   if (M.changed) { if (!chgAt) chgAt = millis(); if (millis() - chgAt > 3000) { msgSave(); M.changed = false; chgAt = 0; } }

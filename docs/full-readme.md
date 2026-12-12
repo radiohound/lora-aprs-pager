@@ -542,7 +542,7 @@ The parsers and engines are plain C++ and are tested on a PC:
 
     for t in aprs batterywarn beacontext buzzquiet cardcheck chargercfg chase clock compress credits emoticons \
              fixgate fixhold gaugecap geo gpsduty gsv hapticpower headingfilter headingup levels loraparams menuopts \
-             messaging motionrec msgsounds predict refusal repeater rsthist rxduty savekeys settings smartbeacon \
+             messaging motionrec msgsounds predict refusal repeater digipeat rsthist rxduty savekeys settings smartbeacon \
              speechtext stationedit textedit turnbeacon txbackoff ubx vbase vfiles voicecall voicehost voicelink vrender vterrain vtiles; do
       c++ -std=c++17 -I src test/host/test_$t.cpp -o /tmp/test_$t && /tmp/test_$t; done
 
