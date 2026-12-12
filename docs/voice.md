@@ -85,6 +85,15 @@ So at the default SF7, **2400 + backup** (123 ms, the same airtime as 3200 today
 copy at any speech rate, so the backup copy is switched off by itself there (with a note on the call screen). The sender announces the backup copy in the call-setup packet, so the
 receiver needs nothing set; an older receiver (alpha.12) ignores it and plays the normal speech, a lost packet simply stays a gap there.
 
+## What it sounds like
+
+Two recordings, so you can judge the quality before you try it (your browser plays them):
+
+- **[A real call](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav):** the pager talking, received by the T-Deck Plus over the air
+  at 3200 bit/s, 42 of 42 packets, 6.7 seconds. It is the sound Codec2 gives back after the radio link, with nothing added.
+- **[The pager's speech](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav):** what the built-in text to speech (PicoTTS) says,
+  for comparison. This is not sent over the radio.
+
 ## Making a call
 
 1. On the map or in the list, **select the station** you want to talk to (it must be one of our devices with **Voice calls** on).

@@ -5,7 +5,7 @@ name: map maker page
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'test/web/**', 'docs/video/**', 'docs/screenshots/**', 'tools/make_site.py', '.github/workflows/pages.yml']
+    paths: ['web/**', 'test/web/**', 'docs/video/**', 'docs/audio/**', 'docs/screenshots/**', 'tools/make_site.py', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read

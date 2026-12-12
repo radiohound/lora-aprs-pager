@@ -77,6 +77,7 @@ def main():
     shutil.copytree(os.path.join(root, "web/mapmaker"), a.out, dirs_exist_ok=True)
     os.makedirs(os.path.join(a.out, "video"), exist_ok=True)
     shutil.copy(os.path.join(root, "docs/video/heading-up-drive.mp4"), os.path.join(a.out, "video"))
+    shutil.copytree(os.path.join(root, "docs/audio"), os.path.join(a.out, "audio"), dirs_exist_ok=True)
     inst = os.path.join(a.out, "install")
     shutil.copytree(os.path.join(root, "web/installer"), inst, dirs_exist_ok=True)
     os.remove(os.path.join(inst, "release.json"))
