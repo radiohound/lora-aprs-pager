@@ -2,6 +2,12 @@
 
 Newest first. All releases are testing releases; what has and has not been tried is said in the [full feature list](full-readme.md#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### Not released yet
+
+- 2026-12-11 **Digipeater (experimental):** repeats plain LoRa APRS packets (fill-in or wide), off at every power-on, 3.5 s wait with cancel when another station repeats first,
+  30 s duplicate check, optional moving stations only; set in Settings, Digipeater and on the phone page ([details](digipeater.md))
+- 2026-12-11 **LoRa Voice:** after each heard transmission the speech bytes can be printed on the USB log (key `k`), to make a recording of a call on a computer
+
 ### v0.1.0-alpha.13 (2026-12-11): LoRa Voice shows who and where, a voice monitor, both devices
 
 - 2026-12-11 **LoRa Voice slow data:** every voice packet carries 2 bytes that, over 1.6 s, send your call sign, the call sign you are calling, your position and how you

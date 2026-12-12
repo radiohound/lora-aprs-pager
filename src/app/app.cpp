@@ -131,7 +131,7 @@ static const char *TOCALL = "APZPGR";          // experimental tocall (APZ...), 
 static PagerSettings S;                         // call sign, path, symbol, power, intervals...: set on the phone setup page, kept in flash
 static PagerSettings loadSettings();           // defined further down
 static bool autoBeacon = false;
-static dg::Digi digi; static dg::Mode digiMode = dg::OFF;        // the digipeater (digipeat.h): off at every power-on, switched on in Settings, Digipeater
+static dg::Digi digi;        // the digipeater (digipeat.h); its mode is S.digiMode: off at every power-on, switched on in Settings, Digipeater or on the phone page
 static void autoBeaconChanged();                       // the T-Deck keeps the auto-beacon state across restarts (below)
 static bool demoMode = false;     // test hook D: simulated stations and position for screenshots; NOTHING is transmitted while it is on (RST ends it)
 static BeaconScheduler beacon;
@@ -3345,7 +3345,7 @@ static bool sendBeacon(bool automatic = false) {
 // The digipeater (digipeat.h): the repeat that is due goes out after listening first (txFrame). Nothing wakes the screen, plays a sound or buzzes; the notice
 // shows only if the screen is on already.
 static void digiTick() {
-  if (digiMode == dg::OFF) return;
+  if (S.digiMode == dg::OFF) return;
   if (!radioOk || demoMode || vcOnVoice || vcCall.state() != vc::IDLE || strcmp(S.call, "N0CALL") == 0 || (batPct >= 0 && batPct <= 10 && !batCharging)) { digi.clear(); return; }
   if (!txBack.allowed(millis())) return;
   dg::Job *j = digi.due(millis()); if (!j) return;
@@ -3540,7 +3540,7 @@ static void openGroup(int g, int sel) {
   stEdit = -1; freqAdj = false; mainMenu.n = 0; mainMenu.on = true; strncpy(mainMenu.title, menuGroupTitle(g), sizeof mainMenu.title - 1); optGroup = g;
   strcpy(mainMenu.info1, "Press a line to change it."); mainMenu.info2[0] = mainMenu.info3[0] = 0;
   if (g == MG_DIGI) {                                          // the digipeater itself is not a saved setting: off at every power-on
-    char t[48]; snprintf(t, sizeof t, "Digipeater: %s", digiMode == dg::WIDE ? "wide (WIDE1-1, WIDE2-N)" : digiMode == dg::FILL_IN ? "fill-in (WIDE1-1)" : "off");
+    char t[48]; snprintf(t, sizeof t, "Digipeater: %s", S.digiMode == dg::WIDE ? "wide (WIDE1-1, WIDE2-N)" : S.digiMode == dg::FILL_IN ? "fill-in (WIDE1-1)" : "off");
     optRow[mainMenu.n] = -1; mmAdd(t, MA_DIGI_MODE);
     snprintf(mainMenu.info2, sizeof mainMenu.info2, "Repeated %u, skipped %u since power-on.", (unsigned)digi.repeated, (unsigned)(digi.skipped + digi.cancelled));
   }
@@ -3675,9 +3675,9 @@ static void mainMenuAct(MenuAct a) {
     case MA_GROUP_VOICE: openGroup(MG_VOICE, 0); break;
     case MA_GROUP_DIGI: openGroup(MG_DIGI, 0); break;
     case MA_DIGI_MODE:
-      if (digiMode == dg::OFF && strcmp(S.call, "N0CALL") == 0) { refuse(REF_NO_CALL); break; }
-      digiMode = digiMode == dg::OFF ? dg::FILL_IN : digiMode == dg::FILL_IN ? dg::WIDE : dg::OFF; digi.clear();
-      Serial.printf("digi: %s\n", digiMode == dg::WIDE ? "wide" : digiMode == dg::FILL_IN ? "fill-in" : "off");
+      if (S.digiMode == dg::OFF && strcmp(S.call, "N0CALL") == 0) { refuse(REF_NO_CALL); break; }
+      S.digiMode = S.digiMode == dg::OFF ? (int)dg::FILL_IN : S.digiMode == dg::FILL_IN ? (int)dg::WIDE : (int)dg::OFF; digi.clear();
+      Serial.printf("digi: %s\n", S.digiMode == dg::WIDE ? "wide" : S.digiMode == dg::FILL_IN ? "fill-in" : "off");
       openGroup(MG_DIGI, 0); break;
     case MA_OPT: groupPress(picked); break;
     case MA_OPT_BACK: if (optGroup == MG_CONTENT) openGroup(MG_BEACON, 0); else openMapMenu(optGroup == MG_BEACON ? 1 : optGroup == MG_MAP ? 3 : optGroup == MG_SCREEN ? 4 : 5); break;
@@ -4296,11 +4296,11 @@ void loop() {
           }
         }
       }
-      if (digiMode != dg::OFF && !demoMode) {             // the digipeater: a repeat of a packet we hold cancels ours; a new one is queued (3.5 s later)
+      if (S.digiMode != dg::OFF && !demoMode) {             // the digipeater: a repeat of a packet we hold cancels ours; a new one is queued (3.5 s later)
         digi.heard((const uint8_t *)f.c_str(), f.length());
         AprsPos dp; const bool hasPos = aprsParse((const unsigned char *)f.c_str(), f.length(), dp);
         char me[10]; for (size_t i = 0; i < sizeof me; i++) me[i] = S.call[i] >= 'a' && S.call[i] <= 'z' ? S.call[i] - 32 : S.call[i];
-        const dg::Why w = digi.consider((const uint8_t *)f.c_str(), f.length(), me, digiMode, S.digiMoving, S.moveMetres, hasPos, hasPos ? dp.lat : 0, hasPos ? dp.lon : 0, millis(), esp_random() & 0xFFFF);
+        const dg::Why w = digi.consider((const uint8_t *)f.c_str(), f.length(), me, (dg::Mode)S.digiMode, S.digiMoving, S.moveMetres, hasPos, hasPos ? dp.lat : 0, hasPos ? dp.lon : 0, millis(), esp_random() & 0xFFFF);
         if (w == dg::OK) Serial.printf("digi: queued, repeat in about 3.5 s\n"); else if (w != dg::W_OFF) Serial.printf("digi: not repeated: %s\n", dg::whyText(w));
       }
       AprsPos pos;
