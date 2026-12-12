@@ -38,7 +38,7 @@ They are the ones of the Pi digipeater (`lora-aprs-pi`):
 On 2026-12-11 the T-Deck (K6ATV-4, path `WIDE1-1`) beaconed and the pager (fill-in) repeated it: the repeat began about 3.8 to 4.2 s after the pager finished
 hearing the packet (about 6 s after it began, at SF12 where this packet lasts 2.3 s), and the T-Deck heard it at -37 and -40 dBm. When a hill digipeater repeated a
 packet during the wait, the pager cancelled its own repeat. **Not yet tried on the air:** moving stations only, the 30 s duplicate check (both are
-tested on a PC), the phone page card, a long run, and what it does to the battery.
+tested on a PC), a long run, and what it does to the battery. The phone page card was tried on 2026-12-11 and works.
 
 ## Not done
 
