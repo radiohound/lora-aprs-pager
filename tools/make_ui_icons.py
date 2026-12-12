@@ -66,6 +66,28 @@ def envelope():
     d.line([(1, 1), (10, 8), (11, 8), (20, 1)], fill=BK, width=1)
     return im
 
+def relay():                             # the digipeater is on: a green relay tower in a black disc with a white ring (below the envelope)
+    n, K = 26, 8; S = n * K; c = S / 2; u = S / 27.0
+    im = Image.new('RGB', (S, S), (255, 0, 255)); d = ImageDraw.Draw(im)       # magenta = outside the disc
+    d.ellipse([0, 0, S - 1, S - 1], fill=WH); d.ellipse([u * 1.2, u * 1.2, S - 1 - u * 1.2, S - 1 - u * 1.2], fill=BK)
+    top = u * 8.6
+    d.polygon([(c, top), (c - u * 4.6, u * 22.2), (c + u * 4.6, u * 22.2)], outline=GR, width=int(u * 1.4))
+    d.line((c - u * 2.9, u * 18, c + u * 2.9, u * 18), fill=GR, width=int(u * 1.2))
+    d.ellipse((c - u * 1.3, top - u * 1.5, c + u * 1.3, top + u * 1.3), fill=GR)
+    for r in (u * 4.6, u * 7.2):
+        d.arc((c - r, top - r, c + r, top + r), -45, 15, fill=GR, width=int(u * 1.3)); d.arc((c - r, top - r, c + r, top + r), 165, 225, fill=GR, width=int(u * 1.3))
+    sm = im.resize((n, n), Image.LANCZOS); out = []
+    for y in range(n):
+        line = ''
+        for x in range(n):
+            r_, g_, b_ = sm.getpixel((x, y))
+            if min(r_, b_) - g_ > 70: line += '.'                                  # outside (magenta, or its blend with the ring)
+            elif g_ - max(r_, b_) > 50: line += 'G'
+            elif (r_ + g_ + b_) / 3 > 100: line += 'W'
+            else: line += 'K'
+        out.append(line)
+    return out
+
 def rows(im):
     """Cut to the exact shape and add the one pixel black outline."""
     pad = Image.new('RGB', (im.width + 4, im.height + 4), BK); pad.paste(im, (2, 2))
@@ -83,10 +105,10 @@ def rows(im):
     return out
 
 ICONS = [('PAN_X', pan_x()), ('PAN_Y', pan_y()), ('ZOOM', zoom()), ('STATIONS', stations()),
-         ('GPS_FIX', gps(GR)), ('GPS_NONE', gps(GY)), ('TX_AUTO', tx(GR)), ('TX_OFF', tx(GY)), ('TX_NOW', tx(RD)), ('RX_NOW', tx(PU)), ('MAIL', envelope()), ('LOCK', lock())]
+         ('GPS_FIX', gps(GR)), ('GPS_NONE', gps(GY)), ('TX_AUTO', tx(GR)), ('TX_OFF', tx(GY)), ('TX_NOW', tx(RD)), ('RX_NOW', tx(PU)), ('MAIL', envelope()), ('LOCK', lock()), ('RELAY', None)]
 text = '// Made by tools/make_ui_icons.py: do not edit by hand.\n#pragma once\n\nstruct UiIcon { int w, h; const char *const *rows; };\n'
 for name, im in ICONS:
-    r = rows(im)
+    r = relay() if name == 'RELAY' else rows(im)
     text += f'\nstatic const char *const UI_{name}_ROWS[] = {{\n' + ''.join(f'  "{l}",\n' for l in r) + '};\n'
     text += f'static const UiIcon UI_{name} = {{{len(r[0])}, {len(r)}, UI_{name}_ROWS}};\n'
 open('src/ui_icons.h', 'w').write(text)

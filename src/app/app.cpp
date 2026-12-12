@@ -1398,7 +1398,7 @@ static void render() {
       for (int k = 0; k < no; k++) {
         const int i = ord[k]; const bool must = strcmp(mk[i].st->call, selCall) == 0 || (!chase.followingMe() && strcmp(mk[i].st->call, chase.call) == 0);
         const int w = 6 * (int)strlen(mk[i].st->call), off = 14; int x = mk[i].ix + off, y = mk[i].iy - 4;        // x, y: where the text starts
-        if (x + w + 2 > (y < (chase.keepScreen ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W)) x = mk[i].ix - off - w - 1;     // no room on the right: put it on the left
+        if (x + w + 2 > (y < ((chase.keepScreen || S.digiMode != dg::OFF) ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W)) x = mk[i].ix - off - w - 1;     // no room on the right: put it on the left
         bool placed = false;
         const bool leftFirst = x < mk[i].ix;                                     // which side the first try is on
         for (int tries = 0; tries < (must ? 8 : 2) && !placed; tries++) {
@@ -1412,7 +1412,7 @@ static void render() {
           else if (must) y += 11;                                                // the selected station slides down
           else {                                                                 // any other: the other side of the icon, if it fits on the screen
             y = mk[i].iy - 4; x = leftFirst ? mk[i].ix + off : mk[i].ix - off - w - 1;
-            const bool inside = leftFirst ? x + w + 2 <= (y < (chase.keepScreen ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W) : x >= x0;
+            const bool inside = leftFirst ? x + w + 2 <= (y < ((chase.keepScreen || S.digiMode != dg::OFF) ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W) : x >= x0;
             if (!inside) break;
           }
         }
@@ -1480,7 +1480,7 @@ static void render() {
     D.fillTriangle(nx - (int)(11 * ux), ny - (int)(11 * uy), nx - (int)(4 * uy), ny + (int)(4 * ux), nx + (int)(4 * uy), ny - (int)(4 * ux), TFT_WHITE);
     D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); D.setCursor(nx - 2, ny + 15); D.print("N");
   }
-  if (chase.keepScreen) drawUiIcon(D, UI_LOCK, W - ICON_COL_W / 2, 164);
+  if (chase.keepScreen) drawUiIcon(D, UI_LOCK, W - ICON_COL_W / 2, S.digiMode != dg::OFF && !demoMode ? 192 : 164);   // (lower when the relay icon is above it)
   if (loraPresetIndex(radioSf, radioBw, radioFreq) != 0) {  // not the usual channel (SF12, 125 kHz, 433.775 MHz): always in view, so it is not forgotten
     char t[8]; loraLabel(t, sizeof t); int tw = 12 * (int)strlen(t) + 4;
     D.fillRect(W - tw - 1, 181, tw, 20, TFT_YELLOW); D.setTextSize(2); D.setTextColor(TFT_BLACK, TFT_YELLOW); D.setCursor(W - tw + 1, 183); D.print(t); D.setTextSize(1);
@@ -1499,6 +1499,7 @@ static void render() {
       D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); char um[8]; snprintf(um, sizeof um, "%d", (int)M.unreadTotal());
       D.setCursor(ix - 3 * (int)strlen(um), 139); D.print(um);
     }
+    if (S.digiMode != dg::OFF && !demoMode) drawUiIcon(D, UI_RELAY, ix, 164);              // the digipeater is on: a relay tower under the envelope; nothing when it is off
   }
   if (noMaps && !vec) {                                     // without a map, a scale bar says how far apart things are
     int px; double m = geoScaleBar(geoMetresPerPixel(clat, z), 100, px);
