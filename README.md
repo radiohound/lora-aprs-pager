@@ -50,7 +50,7 @@ or offered for download.*
 - **It can talk.** Messages can be read aloud (PicoTTS) and the device says why when it cannot do something.
 - **LoRa Voice (experimental).** Push-to-talk voice between a T-Deck Plus and a pager, one to one, over 433.200 MHz with Codec2. The call screen shows who is
   talking, how far away they are and in which direction (their position travels with the voice). A **monitor** mode listens to the channel and plays any call, showing who
-  is talking to whom. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md). **Listen:** [a real call](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav) (the pager, 3200 bit/s), [the pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav)
+  is talking to whom. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md). **Listen:** [LoRa Voice encoded sample](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav) (the pager, 3200 bit/s), [the pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav)
 - **Heading-up map.** The map turns so the way you are moving is at the top, steadied by the gyro on the pager. North-up is one key away.
 - **GPS handling.** A GPS screen with the satellites in the sky, checks that hold back doubtful positions, and a marker that carries on
   through short losses.
