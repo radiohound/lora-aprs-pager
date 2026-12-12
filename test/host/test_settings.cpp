@@ -57,11 +57,11 @@ int main() {
   { PagerSettings d; expect(d.commentEvery == 10 && d.status[0] == 0 && d.statusMin == 60, "defaults: comment with every tenth beacon, no status, 60 minutes");
     std::string a, b, c; expect(settingsLaterDefault("comev", a) && a == "10" && settingsLaterDefault("status", b) && b == "" && settingsLaterDefault("stmin", c) && c == "60", "older saved settings read the same");
     M m = good(); m["comev"] = "5"; m["status"] = "  on the hill, \"QRV\"  "; m["stmin"] = "30"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.commentEvery == 5 && std::string(u.status) == "on the hill, \"QRV\"" && u.statusMin == 30, "comment turn and status parsed, text trimmed");
-    std::string j = settingsToJson(u); expect(j.find("\"comev\":5,\"status\":\"on the hill, \\\"QRV\\\"\",\"stmin\":30,\"smart\":0,\"bfmt\":0,\"balt\":0,\"sf\":12,\"bw\":125,\"freq\":433.7750,\"hgyro\":0,\"ppos\":0,\"digimov\":0,\"digi\":0}") != std::string::npos, "JSON carries them, quotes escaped");
+    std::string j = settingsToJson(u); expect(j.find("\"comev\":5,\"status\":\"on the hill, \\\"QRV\\\"\",\"stmin\":30,\"smart\":0,\"bfmt\":0,\"balt\":0,\"sf\":12,\"bw\":125,\"freq\":433.7750,\"hgyro\":0,\"ppos\":0,\"digimov\":0}") != std::string::npos, "JSON carries them, quotes escaped");
     m["status"] = std::string(62, 'x'); expect(parse(m, u, e), "62 characters of status"); m["status"] = std::string(63, 'x'); expect(!parse(m, u, e), "63 refused");
     m["status"] = "a|b"; expect(!parse(m, u, e), "reserved character refused"); m["status"] = ""; m["comev"] = "0"; expect(!parse(m, u, e), "every 0 refused"); m["comev"] = "101"; expect(!parse(m, u, e), "every 101 refused");
     m["comev"] = "1"; m["stmin"] = "9"; expect(!parse(m, u, e), "status more often than 10 minutes refused");
-    PagerSettings big; memset(big.status, '"', 62); big.status[62] = 0; memset(big.comment, '\\', 43); big.comment[43] = 0; std::string k = settingsToJson(big); expect(k.back() == '}' && k.find("\"freq\":433.7750,\"hgyro\":1,\"ppos\":1,\"digimov\":0,\"digi\":0}") != std::string::npos, "the longest text still fits the JSON"); }
+    PagerSettings big; memset(big.status, '"', 62); big.status[62] = 0; memset(big.comment, '\\', 43); big.comment[43] = 0; std::string k = settingsToJson(big); expect(k.back() == '}' && k.find("\"freq\":433.7750,\"hgyro\":1,\"ppos\":1,\"digimov\":0}") != std::string::npos, "the longest text still fits the JSON"); }
   { M m = good(); m["smart"] = "0"; m["hgyro"] = "0"; m["ppos"] = "0"; PagerSettings u; std::string e; expect(parse(m, u, e) && !u.smartBeacon && !u.gyroHeading && !u.predictPos, "a saved choice of off stays off"); }
   // only what the pager's menus changed is saved: it is kept, and the rest has the defaults
   { M only = {{"call", "W1AW-7"}, {"comment", "set on the pager \"here\""}, {"msgsnd", "5"}, {"path", "WIDE2-1"}}; PagerSettings u; std::string e;
@@ -92,7 +92,7 @@ int main() {
   { PagerSettings d; expect(d.gyroHeading, "the gyro-steadied heading is on by default"); std::string v; expect(settingsLaterDefault("hgyro", v) && v == "1", "and for older saved settings");
     M m = good(); m["hgyro"] = "1"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.gyroHeading && settingsToJson(u).find("\"hgyro\":1,") != std::string::npos, "parsed and carried"); m["hgyro"] = "2"; expect(!parse(m, u, e), "2 refused"); }
   { PagerSettings d; expect(d.predictPos, "the predicted position is on by default"); std::string v; expect(settingsLaterDefault("ppos", v) && v == "1", "and for older saved settings");
-    M m = good(); m["ppos"] = "1"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.predictPos && settingsToJson(u).find("\"ppos\":1,\"digimov\":0,\"digi\":0}") != std::string::npos, "parsed and carried"); m["ppos"] = "2"; expect(!parse(m, u, e), "2 refused"); }
+    M m = good(); m["ppos"] = "1"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.predictPos && settingsToJson(u).find("\"ppos\":1,\"digimov\":0}") != std::string::npos, "parsed and carried"); m["ppos"] = "2"; expect(!parse(m, u, e), "2 refused"); }
   { M m = good(); m.erase("bright"); std::string e; PagerSettings t; expect(!parse(m, t, e) && e.find("bright") != std::string::npos, "missing field named in the error"); }
   { M m = good(); m["table"] = "L"; m["sym"] = "&"; PagerSettings t; std::string e; expect(parse(m, t, e) && t.table == 'L' && t.sym == '&', "overlay symbol L& accepted"); }
   { M m = good(); m["table"] = "\\"; m["sym"] = "&"; PagerSettings t; std::string e; expect(parse(m, t, e) && t.table == '\\', "alternate table accepted"); }
@@ -131,7 +131,7 @@ int main() {
   { M m8 = good(); m8["mapterr"] = "1"; m8["tedge"] = "1"; PagerSettings u8; std::string e8; expect(parse(m8, u8, e8) && u8.terrain == 1 && u8.trailEdge, "map terrain and trail outline parsed");
     { M m9 = good(); m9["mapterr"] = "2"; PagerSettings u9; std::string e9; expect(parse(m9, u9, e9) && u9.terrain == 2 && settingsToJson(u9).find("\"mapterr\":2") != std::string::npos, "terrain off");
       m9["mapterr"] = "3"; expect(!parse(m9, u9, e9), "terrain 3 refused"); }
-    std::string j8 = settingsToJson(u8); expect(j8.find("\"mapterr\":1,\"tedge\":1,") != std::string::npos && j8.find("\"ppos\":0,\"digimov\":0,\"digi\":0}") == j8.size() - 30, "JSON carries them, and is not cut off");
+    std::string j8 = settingsToJson(u8); expect(j8.find("\"mapterr\":1,\"tedge\":1,") != std::string::npos && j8.find("\"ppos\":0,\"digimov\":0}") == j8.size() - 21, "JSON carries them, and is not cut off");
     PagerSettings d8; expect(d8.terrain == 0 && !d8.trailEdge, "full terrain and no trail outline by default"); }
   // ---- LoRa Voice (experimental): off by default, every key optional, limits checked
   { M m = good(); m["vsf"] = "8"; m["vrate"] = "3200"; PagerSettings u; std::string e; expect(parse(m, u, e) && u.voiceSf == 8 && u.voiceRate == 1600, "SF8 with 3200 is corrected to 1600"); }

@@ -3030,6 +3030,7 @@ static void handleSave() {
   bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
   if (strcmp(n.comment, S.comment) || n.commentEvery != S.commentEvery) commentTurn.restart();
   if (strcmp(n.status, S.status) || strcmp(n.call, S.call)) statusPlan.restart();
+  n.digiMode = S.digiMode;                                   // the digipeater is switched on in the menu only: saving the page leaves it as it is
   S = n; saveSettings(S); applySettings(); savedAt = millis();
   if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
   webReply(200, "application/json", "{\"ok\":true}");

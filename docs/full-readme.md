@@ -116,7 +116,7 @@ What each version added is in the **[version history](version-history.md)**.
   an envelope with the number of unread messages; a padlock while the screen is kept on. The top line shows only `DEMO MODE` or, while following
   a station, its distance, bearing and age.
 - **Digipeater (experimental).** Repeats other stations' plain LoRa APRS packets: fill-in or wide, off at every power-on, waits 3.5 s and cancels its repeat if another
-  station repeats first, optionally only stations that have moved, never wakes the screen. Set in Settings, Digipeater or on the phone page. [Details and what was tried](digipeater.md)
+  station repeats first, optionally only stations that have moved, never wakes the screen. Switched on in Settings, Digipeater (a relay icon shows while it is on); "moving stations only" is also on the phone page. [Details and what was tried](digipeater.md)
 - **Repeaters that hear you.** When a digipeater repeats one of your packets and the path shows which one, the pager says so and lists it with
   its signal and when it was heard. It has no map position until the pager hears the digipeater's own position.
 - **Beacon.** Sends your position with your chosen symbol and comment. Listens first (channel activity detection) and skips the beacon if

@@ -68,7 +68,7 @@ struct PagerSettings {
   int voiceRate = 3200;             // speech rate in bit/s: 1600, 2400 or 3200 (Codec2); SF7 + 3200 is the default (best sound); SF8 + 1600 is for long-distance trials
   bool voiceBackup = false;         // each voice packet also carries a backup copy of the previous one's speech (700C), to fill a lost packet; off unless it fits (voicelink.h)
   int voiceGain = 18;               // microphone gain in dB: 12 to 30
-  int digiMode = 0;                 // digipeater: 0 off, 1 fill-in, 2 wide. NEVER saved: it is off at every power-on (set in the menu or on the phone page)
+  int digiMode = 0;                 // digipeater: 0 off, 1 fill-in, 2 wide. NEVER saved and not on the phone page: it is off at every power-on and is switched on in the menu
   bool digiMoving = false;          // digipeater: repeat only stations that have moved (the digipeater itself is off at every power-on, digipeat.h)
   bool voiceRing = true;            // ring (sound and vibration) on an incoming call
   bool voiceAuto = false;           // answer a call by itself, but only for the call signs in voiceAllow (a base station)
@@ -274,7 +274,6 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
     if (get("vgain", v) && !toInt(v, 12, 30, n.voiceGain)) { err = "Voice microphone gain: 12 to 30 dB"; return false; }
     if (get("vring", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice ring: 0 or 1"; return false; } n.voiceRing = vb; }
     if (get("vauto", v)) { if (!toInt(v, 0, 1, vb)) { err = "Answer by itself: 0 or 1"; return false; } n.voiceAuto = vb; }
-    if (get("digi", v) && !toInt(v, 0, 2, n.digiMode)) { err = "Digipeater: 0 (off), 1 (fill-in) or 2 (wide)"; return false; }
     if (get("digimov", v)) { if (!toInt(v, 0, 1, vb)) { err = "Digipeater, moving stations only: 0 or 1"; return false; } n.digiMoving = vb; }
     if (get("vbk", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice backup copy: 0 or 1"; return false; } n.voiceBackup = vb; }
     if (get("vallow", v)) { std::string a = upper(trim(v)); if (!settingsValidAllow(a)) { err = "Allowed call signs: up to 62 characters, call signs separated by commas"; return false; } strcpy(n.voiceAllow, a.c_str()); } }
@@ -293,9 +292,9 @@ inline std::string settingsToJson(const PagerSettings &s) {
   std::string cm = settingsJsonEscape(s.comment), pa = settingsJsonEscape(s.path), st = settingsJsonEscape(s.status), va = settingsJsonEscape(s.voiceAllow);
   char t[3] = {s.table, 0, 0}; std::string tb = settingsJsonEscape(t); char y[2] = {s.sym, 0}; std::string sy = settingsJsonEscape(y);
   snprintf(b, sizeof b, "{\"call\":\"%s\",\"path\":\"%s\",\"table\":\"%s\",\"sym\":\"%s\",\"comment\":\"%s\",\"txdbm\":%d,\"moving\":%d,"
-           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"startsnd\":%d,\"msgsnd\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d,\"voice\":%d,\"vkhz\":%d,\"vsf\":%d,\"vdbm\":%d,\"vrate\":%d,\"vgain\":%d,\"vring\":%d,\"vauto\":%d,\"vbk\":%d,\"vallow\":\"%s\",\"comev\":%d,\"status\":\"%s\",\"stmin\":%d,\"smart\":%d,\"bfmt\":%d,\"balt\":%d,\"sf\":%d,\"bw\":%g,\"freq\":%.4f,\"hgyro\":%d,\"ppos\":%d,\"digimov\":%d,\"digi\":%d}",
+           "\"stationary\":%d,\"movem\":%d,\"auto\":%d,\"haptic\":%d,\"batsnd\":%d,\"startsnd\":%d,\"msgsnd\":%d,\"vol\":%d,\"bright\":%d,\"tz\":%d,\"dst\":%d,\"baticon\":%d,\"dim\":%d,\"off\":%d,\"gpssl\":%d,\"gpsmv\":%d,\"gpsst\":%d,\"gpsmo\":%d,\"gpsbk\":%d,\"rxd\":%d,\"slow40\":%d,\"gpsoff\":%d,\"headup\":%d,\"mapterr\":%d,\"tedge\":%d,\"voice\":%d,\"vkhz\":%d,\"vsf\":%d,\"vdbm\":%d,\"vrate\":%d,\"vgain\":%d,\"vring\":%d,\"vauto\":%d,\"vbk\":%d,\"vallow\":\"%s\",\"comev\":%d,\"status\":\"%s\",\"stmin\":%d,\"smart\":%d,\"bfmt\":%d,\"balt\":%d,\"sf\":%d,\"bw\":%g,\"freq\":%.4f,\"hgyro\":%d,\"ppos\":%d,\"digimov\":%d}",
            s.call, pa.c_str(), tb.c_str(), sy.c_str(), cm.c_str(), s.txDbm, s.movingSec, s.stationaryMin, s.moveMetres,
-           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.startSound ? 1 : 0, s.msgSound, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.voiceOn ? 1 : 0, s.voiceKHz, s.voiceSf, s.voiceDbm, s.voiceRate, s.voiceGain, s.voiceRing ? 1 : 0, s.voiceAuto ? 1 : 0, s.voiceBackup ? 1 : 0, va.c_str(), s.commentEvery, st.c_str(), s.statusMin, s.smartBeacon ? 1 : 0, s.beaconFormat, s.sendAltitude ? 1 : 0, s.sf, (double)s.bwKHz, s.freqMHz, s.gyroHeading ? 1 : 0, s.predictPos ? 1 : 0, s.digiMoving ? 1 : 0, s.digiMode);
+           s.autoAtBoot ? 1 : 0, s.haptic ? 1 : 0, s.batSound ? 1 : 0, s.startSound ? 1 : 0, s.msgSound, s.volume, s.brightness, s.utcOffset, s.usDst ? 1 : 0, s.batIcon ? 1 : 0, s.dimSec, s.offSec, s.gpsSleep ? 1 : 0, s.gpsMoveSec, s.gpsStillMin, s.gpsMotion ? 1 : 0, s.gpsBackstopMin, s.rxDuty ? 1 : 0, s.slow40 ? 1 : 0, s.gpsPowerOff ? 1 : 0, s.headingUp ? 1 : 0, s.terrain, s.trailEdge ? 1 : 0, s.voiceOn ? 1 : 0, s.voiceKHz, s.voiceSf, s.voiceDbm, s.voiceRate, s.voiceGain, s.voiceRing ? 1 : 0, s.voiceAuto ? 1 : 0, s.voiceBackup ? 1 : 0, va.c_str(), s.commentEvery, st.c_str(), s.statusMin, s.smartBeacon ? 1 : 0, s.beaconFormat, s.sendAltitude ? 1 : 0, s.sf, (double)s.bwKHz, s.freqMHz, s.gyroHeading ? 1 : 0, s.predictPos ? 1 : 0, s.digiMoving ? 1 : 0);
   return b;
 }
 
