@@ -89,7 +89,7 @@ receiver needs nothing set; an older receiver (alpha.12) ignores it and plays th
 
 Two recordings, so you can judge the quality before you try it (your browser plays them):
 
-- **[A real call](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav):** the pager talking, received by the T-Deck Plus over the air
+- **[LoRa Voice encoded sample](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav):** the pager talking, received by the T-Deck Plus over the air
   at 3200 bit/s, 42 of 42 packets, 6.7 seconds. It is the sound Codec2 gives back after the radio link, with nothing added.
 - **[The pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav):** what the built-in text to speech (PicoTTS) says,
   for comparison. This is not sent over the radio.
