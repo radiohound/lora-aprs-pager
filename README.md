@@ -4,7 +4,7 @@
 
 Both devices are **433 MHz, SX1262**, and this firmware is written from scratch for them. It listens on 433.775 MHz, draws the stations it
 hears on a map from your own SD card, beacons your position, and sends and receives APRS messages with acknowledgements, all on the device's
-own screen and keyboard. Settings are changed on the device or from a phone.
+own screen and keyboard. Settings are changed on the device or from a phone, and a phone APRS app can use the device as a **Bluetooth LE TNC**.
 
 <table>
   <tr>
@@ -53,8 +53,11 @@ or offered for download.*
   is talking to whom. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md). **Listen:** [LoRa Voice encoded sample](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav) (the pager, 3200 bit/s), [the pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav)
 - **Digipeater (experimental).** Repeats other stations' plain LoRa APRS packets (fill-in or wide), off at every power-on, with a 3.5 s wait, cancelled when a higher
   digipeater repeats first, and an option for moving stations only. [How it works](docs/digipeater.md)
-- **Bluetooth LE TNC (experimental).** A phone app (aprs.fi, PocketPacket, RadioMail) sees every packet the pager or T-Deck Plus hears over Bluetooth LE and can have its messages sent
-  through it; the pager sleeps with the link up (about 15 mA for the whole pager, radio and Bluetooth link included, with the screen dark on battery; measured on the pager, the T-Deck draws more). One switch, off at every power-on. [How it works](docs/ble-tnc.md)
+- **Bluetooth LE TNC (experimental).** A phone APRS app sees every packet the pager or T-Deck Plus hears, and can have its own messages sent through it:
+  KISS over **Bluetooth LE** (the standard in hessu's BLE-KISS-API; it is not classic Bluetooth, so choose "Bluetooth LE" or "BLE TNC" in the app). Tested with **aprs.fi on iPhone**;
+  PocketPacket, RadioMail and Android are not tried yet. One switch (Settings, Bluetooth LE TNC), off at every power-on. Pairing uses a random passkey shown on the screen, and only a phone
+  paired with it can send. The pager sleeps with the link up (about 15 mA for the whole pager, radio and Bluetooth link included, with the screen dark on battery; measured on the pager,
+  the T-Deck draws more). A Bluetooth icon shows on the screen while it is on. [How it works](docs/ble-tnc.md)
 - **Heading-up map.** The map turns so the way you are moving is at the top, steadied by the gyro on the pager. North-up is one key away.
 - **GPS handling.** A GPS screen with the satellites in the sky, checks that hold back doubtful positions, and a marker that carries on
   through short losses.
