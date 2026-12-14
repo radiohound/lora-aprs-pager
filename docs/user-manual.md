@@ -12,9 +12,9 @@ detailed pages.
 | Level | Topic |
 |---|---|
 | **1. Basics** | [Before you start](#1-before-you-start) · [First start: your call sign](#2-first-start-your-call-sign) · [Your station: symbol, comment, path](#3-your-station-symbol-comment-and-path) · [Maps](#4-maps) |
-| **2. Everyday use** | [Beacons](#5-beacons) · [Screen, sound and battery](#6-screen-sound-and-battery) · [The GPS](#7-the-gps) |
-| **3. More** | [Digipeater](#8-digipeater) |
-| **4. Advanced** | [Bluetooth LE TNC](#9-bluetooth-le-tnc-with-a-phone-app) · [The "Phone may send" setting](#the-phone-may-send-setting) · [Phone apps and beacons](#phone-apps-and-beacons) |
+| **2. Everyday use** | [The screen and its icons](#5-the-screen-and-its-icons) · [Beacons](#6-beacons) · [Screen, sound and battery](#7-screen-sound-and-battery) · [The GPS](#8-the-gps) |
+| **3. More** | [Digipeater](#9-digipeater) |
+| **4. Advanced** | [Bluetooth LE TNC](#10-bluetooth-le-tnc-with-a-phone-app) · [The "Phone may send" setting](#the-phone-may-send-setting) · [Phone apps and beacons](#phone-apps-and-beacons) |
 
 ## Keywords
 
@@ -24,11 +24,12 @@ detailed pages.
 | symbol, comment, path, WIDE1-1 | [3](#3-your-station-symbol-comment-and-path) |
 | calibrate, calibration, touch screen, taps miss (T-Deck) | [2](#2-first-start-your-call-sign) |
 | SD card, FAT32, exFAT, format, map, tiles, no map | [4](#4-maps) |
-| beacon, auto-beacon, smart beaconing, how often | [5](#5-beacons) |
-| screen off, dim, brightness, battery, sound | [6](#6-screen-sound-and-battery) |
-| GPS, fix, position, time zone | [7](#7-the-gps) |
-| digipeater, repeat, relay, moving | [8](#8-digipeater) |
-| Bluetooth, BLE, TNC, KISS, pair, passkey, PIN | [9](#9-bluetooth-le-tnc-with-a-phone-app) |
+| icon, icons, symbols on the screen, antenna, padlock, envelope, SF12 | [5](#5-the-screen-and-its-icons) |
+| beacon, auto-beacon, smart beaconing, how often | [6](#6-beacons) |
+| screen off, dim, brightness, battery, sound | [7](#7-screen-sound-and-battery) |
+| GPS, fix, position, time zone | [8](#8-the-gps) |
+| digipeater, repeat, relay, moving | [9](#9-digipeater) |
+| Bluetooth, BLE, TNC, KISS, pair, passkey, PIN | [10](#10-bluetooth-le-tnc-with-a-phone-app) |
 | aprs.fi, iPhone, app, PocketPacket, RadioMail | [Which phone apps work?](#which-phone-apps-work) |
 | Phone may send, my messages, my packets, refused, "only messages are allowed" | [The "Phone may send" setting](#the-phone-may-send-setting) |
 | phone beacon, position from the phone, two beacons | [Phone apps and beacons](#phone-apps-and-beacons) |
@@ -92,7 +93,35 @@ Notes:
 
 # Level 2: Everyday use
 
-## 5. Beacons
+## 5. The screen and its icons
+
+The map screen, with every icon and box numbered. The same icons are used on the T-Deck. Picture: demo data; the envelope and the padlock are added where the firmware draws them, using the
+firmware's own icon bitmaps.
+
+![The map screen with numbered icons](screenshots/screen-icons.png)
+
+| No. | What you see | What it means |
+|---|---|---|
+| **1** | Battery shape, top right | The charge, in green; yellow below 30 %, red below 15 %. A white lightning bolt while charging. If you switch **Battery shape** off, the percentage is written next to the clock instead, with a `+` while charging. |
+| **2** | Pin | **Green:** the GPS has a fix. **Grey:** no fix. |
+| **3** | Antenna | **Grey:** auto-beacon is off. **Green:** auto-beacon is on. **Red:** transmitting right now. **Purple:** a packet was just received (for 2 seconds). |
+| **4** | What the knob does | **Pager:** a magnifier (the knob zooms; it starts like this), horizontal arrows (it pans left and right), vertical arrows (it pans up and down) or the station list (it scrolls the stations). **T-Deck:** a ball (the trackball moves the map in every direction; zoom with **I** and **O**) or the station list. |
+| **5** | Envelope and a number | Unread messages, and how many. It is not shown when there are none. |
+| **6** | Relay tower | The **digipeater** is on. |
+| **7** | Bluetooth | **Grey:** Bluetooth LE TNC is on and waiting for a phone. **Blue:** a phone is connected. |
+| **8** | Padlock | The screen is being **kept on**. With three of the icons 5 to 8 on, the padlock sits beside the lowest one. |
+| **9** | Position and `TX hh:mm` | Latitude and longitude at the **centre of the map** (yours while the map follows you), and the time of your **last beacon**. The beacon time is left out when the row is too short. |
+| **10** | Date and time | Local time from the GPS clock (set the time zone under Settings, GPS, power and clock). |
+| **11** | `SF12` box | The radio's **spreading factor** (SF7, SF12 and so on). A `*` after it means the radio is not on the standard 125 kHz / 433.775 MHz. |
+
+Every icon in every state:
+
+![Every icon in every state](screenshots/icon-sheet.png)
+
+Also on the map: **DEMO MODE** at the top left in demo mode; a **FOLLOW** line there while you follow a station (its distance, bearing and how long ago it was heard; **PAUSED** if following is paused);
+a **north arrow** with a red tip when the map is turned (heading-up); and a **red crosshair** at the centre of the map. The icon column is kept clear of station labels.
+
+## 6. Beacons
 
 A **beacon** sends your position with your symbol and comment. It listens first and **skips the beacon if the channel is busy**.
 
@@ -102,7 +131,7 @@ A **beacon** sends your position with your symbol and comment. It listens first 
 * **Beacon contents** (Menu, Settings, Beacons, Beacon contents...): *Position format* (plain or compressed), *Send altitude*, *Comment, every Nth beacon*, *Status at most every*.
 * **Smart beaconing** adjusts the interval to your speed and sends an extra beacon after a turn. Details: [full notes](full-readme.md).
 
-## 6. Screen, sound and battery
+## 7. Screen, sound and battery
 
 * **Let the screen go off.** It is the single cheapest saving: the screen on uses about 70 to 96 mA on the pager, off about 10 mA asleep. **Menu, Settings, Screen and sound**: *Dim after*, *Screen off after*, *Brightness*.
   Any key or the knob wakes it at once; there is no lock screen. A new message also wakes it.
@@ -111,7 +140,7 @@ A **beacon** sends your position with your symbol and comment. It listens first 
 * Plan on about **4 to 5 days** with the screen off on the pager's 1500 mAh battery, and about 11 hours driving with the screen on. See [low power](low-power.md); the T-Deck draws more ([T-Deck low power](tdeck-low-power.md)).
 * **USB:** while plugged in the device never sleeps, so do not judge battery life on USB.
 
-## 7. The GPS
+## 8. The GPS
 
 * With the **screen on**, the GPS runs all the time. With the screen **off** it sleeps and wakes at intervals to save power. **Menu, Settings, GPS, power and clock**: *GPS sleeps (screen off)*,
   *GPS wake, moving*, *GPS wake, still*, *Motion wakes GPS*, *GPS power off between*.
@@ -123,7 +152,7 @@ A **beacon** sends your position with your symbol and comment. It listens first 
 
 # Level 3: More
 
-## 8. Digipeater
+## 9. Digipeater
 
 The device can **repeat** other stations' packets. Think first: a handheld indoors is a poor digipeater, and one that repeats everything makes a busy channel busier.
 
@@ -138,7 +167,7 @@ The device can **repeat** other stations' packets. Think first: a handheld indoo
 
 # Level 4: Advanced
 
-## 9. Bluetooth LE TNC with a phone app
+## 10. Bluetooth LE TNC with a phone app
 
 ### What does Bluetooth do?
 
@@ -220,7 +249,7 @@ per interval from the same call sign. Sending the app's beacons through the devi
 ### Can the app change the device's beacons or radio settings?
 
 **No.** KISS has command frames (TX delay, persistence and so on); the device **ignores them all**, as the standard allows. The app can send packets (as far as "Phone may send" allows) and nothing else.
-The device's own beaconing is set only on the device or the setup page ([Beacons](#5-beacons)).
+The device's own beaconing is set only on the device or the setup page ([Beacons](#6-beacons)).
 
 ### Does the device use the phone's position?
 
