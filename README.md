@@ -69,7 +69,7 @@ or offered for download.*
   Warnings for a low battery. [Figures below](#power)
 
 The full list, with what was tried, how and when, is in **[the full feature list](docs/full-readme.md#what-it-does)**. Keys and knob actions
-are in **[Controls](docs/full-readme.md#controls)**.
+are in **[Controls](docs/full-readme.md#controls)**. Setup and everyday questions are in the **[user manual](docs/user-manual.md)**.
 
 | | |
 |---|---|
@@ -101,6 +101,8 @@ This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) by default,
 Chrome or Edge, and keeps your saved settings when updating. Building it yourself, flashing by hand and backing up the factory firmware are in
 **[Build and flash](docs/full-readme.md#build-and-flash)**. Installing replaces whatever is on the device, so save the factory firmware first if you
 want to go back.
+
+**New to it? Start with the [user manual](docs/user-manual.md):** questions and answers from the first-start basics (call sign, SD card, maps, beacons) to the advanced topics (digipeater, Bluetooth LE TNC), with a keyword list to search.
 
 **First start:** press Enter, join the device's hotspot from your phone (scan the QR code), open `http://192.168.4.1` and save your call sign.
 Until then it listens and shows the map but will not transmit.
