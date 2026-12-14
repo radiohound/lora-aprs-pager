@@ -4,6 +4,13 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include "motion.h"
+#include "pstable.h"
+#ifdef BLE_BENCH
+static bool bbOn = false, bbHold80 = true;      // Bluetooth is running (blebench.h); serial h: hold 80 MHz while it runs (on) or let the screen-off 40 MHz happen (off)
+#define BB_HOLD80 && !(bbOn && bbHold80)                      // the Bluetooth controller needs at least 80 MHz: never the 40 MHz screen-off speed while it runs
+#else
+#define BB_HOLD80 && !bleOn()
+#endif
 #include "gyro.h"
 #include "esp_private/panic_internal.h"
 #include "../rxduty.h"
@@ -144,7 +151,8 @@ static double smartKmh = -1, smartCourse = -1; static uint32_t smartKmhAt = 0;  
 struct Station { char call[10]; double lat, lon; char table, sym; uint32_t heard, first, heardUtc, firstUtc; float rssi, snr; bool used;      // heard/first: millis(); heardUtc/firstUtc: real time (0 = clock not set)
 
                  uint16_t count; char raw[121], path[40], via[10], comment[44]; bool noPos; };   // noPos: heard (it repeated our packet) but we do not know where it is   // raw = the last packet as text; via = the digipeater that repeated it ("" = heard directly)
-static Station stations[48];
+static Station (*stationsP)[48] = nullptr;
+#define stations (*stationsP)                  // in PSRAM (pstable.h, psTablesInit): 13 KB less internal RAM
 static uint32_t utcNow();
 // Wakes the receiver from backup: a low level on its receive line. A 0x00 byte holds the line low for 9 bit times, 0xFF for only 1. With 0xFF
 // many wake-ups went unanswered and needed several retries; PW's GPS window log shows how many each search needs now.
@@ -269,6 +277,10 @@ static const char *notice = nullptr; static uint32_t noticeUntil = 0;
 static const uint32_t NOTICE_MS = 4000;       // shown as a large banner across the top (drawBanner)
 static void say(const char *m) { notice = m; noticeUntil = millis() + NOTICE_MS; dirty = true; }
 static void mailBox(const char *from, const std::string &text) { strncpy(mailFrom, from, 9); mailFrom[9] = 0; mailText = text; mailAt = millis(); mailOn = true; dirty = true; }
+// The Bluetooth pairing box (bletnc.h): the passkey while waiting, then PHONE PAIRED or PAIRING FAILED. 1 = waiting for the passkey (30 s), 2 = paired, 3 = failed (5 s each).
+static uint8_t pairKind = 0; static uint32_t pairAt = 0, pairNum = 0;
+static uint32_t pairBoxMs() { return pairKind == 1 ? 30000 : 5000; }
+static void pairBox(uint8_t kind, uint32_t num) { pairKind = kind; pairNum = num; pairAt = millis(); dirty = true; }
 
 // ---- Clock and battery. Time: from GPS (UTC), kept running with millis(), and saved to the RTC chip (PCF85063) so it is right at power-on
 // even with no fix. Shown in local time using the offset from the setup page. Battery: the BQ27220 fuel gauge (percent), BQ25896 charger (charging).
@@ -322,6 +334,13 @@ static void drawBatIcon(lgfx::LovyanGFX &D, int W) {
 }
 // Status icons down the right edge of the map, under the battery (shapes: src/ui_icons.h). The map shows around them.
 static const int ICON_COL_W = 40, ICON_COL_BOTTOM = 150;     // station labels keep out of this corner
+// Where the icons down the right edge are centred (y). The pager's column is packed 6 px apart so that the three icons that come and go (relay tower, Bluetooth,
+// lock) fit above the date; the T-Deck keeps its old spacing.
+#ifdef BOARD_TDECK
+static const int IY_GPS = 33, IY_TX = 65, IY_MOVE = 97, IY_MAIL = 128, IY_OPT0 = 164, IY_OPT_STEP = 28;
+#else
+static const int IY_GPS = 31, IY_TX = 58, IY_MOVE = 86, IY_MAIL = 111, IY_OPT0 = 147, IY_OPT_STEP = 32;
+#endif
 static const uint32_t RX_ICON_MS = 2000;                     // the antenna is purple this long after a packet was read
 static uint32_t rxIconUntil = 0;                             // 0 = no recent packet
 static void drawUiIcon(lgfx::LovyanGFX &D, const UiIcon &ic, int cx, int cy) {       // centred on cx, cy
@@ -336,6 +355,8 @@ static void drawUiIcon(lgfx::LovyanGFX &D, const UiIcon &ic, int cx, int cy) {  
       case 'Y': c = D.color565(255, 230, 0); break;
       case 'R': c = D.color565(255, 40, 40); break;
       case 'P': c = D.color565(200, 60, 255); break;
+      case 'B': c = D.color565(75, 141, 255); break;        // Bluetooth rune, connected
+      case 'L': c = D.color565(175, 175, 175); break;       // Bluetooth rune, waiting for a phone
       default: continue;
     }
     D.drawPixel(x0 + x, y0 + y, c);
@@ -388,6 +409,19 @@ static int stView = 0;
 static bool sortByDistance = true;          // S key: nearest first, or most recently heard first
 static char selCall[10] = "";               // selected station (kept by call sign so it survives re-sorting)
 static Chase chase;                          // what the map follows (me unless a station is chosen) and "keep screen on" (chase.h)
+static bool bleOn(); static bool bleConnected();              // bletnc.h (the T-Deck has stubs)
+static uint8_t demoIcons = 0;                                  // screenshots only (UI_DEMO build, serial PI<n>): 1 = relay icon, 2 = Bluetooth waiting, 4 = Bluetooth connected; demo mode otherwise hides both
+static bool digiIconShown() { return (S.digiMode != dg::OFF && !demoMode) || (demoIcons & 1); }
+static bool bleIconShown() { return (bleOn() && !demoMode) || (demoIcons & 6); }
+static bool bleIconConnected() { return (bleConnected() && !demoMode) || (demoIcons & 4); }
+static int optIcons() { return (digiIconShown() ? 1 : 0) + (bleIconShown() ? 1 : 0) + (chase.keepScreen ? 1 : 0); }
+static int iconColBottom() {                                  // the lowest row the icon column reaches: station labels keep out of it
+#ifdef BOARD_TDECK
+  return optIcons() ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM;
+#else
+  const int n = optIcons(); return 132 + (n ? IY_OPT_STEP * std::min(n, 2) : 0);
+#endif
+}
 // The heading record: one line for each speed and course reading of the GPS, kept for the last hour or so, read with the USB command Y.
 struct HdgRec { uint32_t utc; int16_t kmh10, gps10, shown10, old10; uint8_t flags; };   // flags: 1 gyro-steadied heading on, 2 GPS course not used (transmitting), 4 snapped to GPS, 8 no correction (turning), 16 stopped, 32 filter has a direction, 64 no fix
 // the heading record: 57 KB, in PSRAM (allocated at the first reading), so the internal memory is left for the voice tasks
@@ -506,6 +540,20 @@ static bool hasRasterAt(int z, double lat, double lon) {
 }
 static void vmRasterFree() { for (auto &c : cache) if (c.s) { c.s->deleteSprite(); delete c.s; } cache.clear(); }
 static void cpuSet(int mhz);
+#if !defined(BOARD_TDECK) || defined(BLE_TDECK)
+#define BLE_BOARD 1                                              // this build has the Bluetooth LE TNC (the pager; the T-Deck only in env:tdeck_bletnc)
+#endif
+static bool bleAutoSleep = false;                                // bletnc.h: automatic light sleep is on (phone connected, battery): esp_pm owns the processor speed
+#ifdef CONFIG_PM_ENABLE
+#include "esp_pm.h"
+#endif
+static bool bleOn(); static bool bleConnected();                                              // Bluetooth LE TNC (bletnc.h): while it runs the pager neither light-sleeps nor drops to 40 MHz
+static void bleForwardFrame(const unsigned char *f, size_t n);
+static void bleStop();
+static void bleInfo();
+static void bleTestFrame(); static void bleSpeedTest(); static void bleInjectTest();
+static void bleCycleTest(int n);
+static void bleLeakStages();
 
 static msg::Messenger M;                       // conversations, acks, retries (src/messaging.h)
 
@@ -769,7 +817,7 @@ static void drawFullList(lgfx::LovyanGFX &D, int W, int H) {
 #endif
 
 // ---- Main menu (Backspace on the map): knob turn = move, press = choose, long press or Backspace = close ----
-enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_VOICE, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK, MA_MONITOR, MA_GROUP_DIGI, MA_DIGI_MODE };
+enum MenuAct { MA_NONE, MA_MESSAGES, MA_SETUP, MA_BEACON, MA_AUTO, MA_POWEROFF_ASK, MA_POWEROFF_YES, MA_NO, MA_CLOSE, MA_HELP, MA_FOLLOW_ME, MA_FOLLOW_STATION, MA_KEEP_ASK, MA_KEEP_YES, MA_KEEP_OFF, MA_HEADING, MA_MAPOPTS, MA_TERRAIN, MA_TRAILEDGE, MA_GPS, MA_VOLUME, MA_BRIGHT, MA_MSGSOUND, MA_RADIO, MA_LORA_PRESET, MA_LORA_SF, MA_LORA_BW, MA_LORA_FREQ, MA_STATION, MA_ST_FIELD, MA_ST_BACK, MA_GROUP_BEACON, MA_GROUP_MAP, MA_GROUP_SCREEN, MA_GROUP_GPS, MA_GROUP_VOICE, MA_GROUP_CONTENT, MA_OPT, MA_OPT_BACK, MA_LOCK, MA_MONITOR, MA_GROUP_DIGI, MA_DIGI_MODE, MA_GROUP_BLE, MA_BLE_MODE };
 struct MainMenu { bool on = false; int sel = 0, n = 0; char label[11][40]; MenuAct act[11]; char title[34] = "Menu"; char info1[56] = "", info2[56] = "", info3[56] = ""; };
 static MainMenu mainMenu;
 static int stEdit = -1; static TextEdit stText; static char stError[56] = "";   // "My station": the field being typed (stationedit.h), -1 none
@@ -1173,9 +1221,27 @@ static void drawMailBox(lgfx::LovyanGFX &D) {
   for (size_t i = 0; i < lines.size(); i++) { D.setCursor(x + 8, y + 24 + 20 * (int)i); D.print(lines[i].c_str()); }
   D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(x + 8, y + h - 11); D.print(SCREEN_NARROW ? "M: open messages    other key: close" : "M: open messages        any other key: close");
 }
+// The Bluetooth pairing box, in the style of the message box: blue while it waits for the passkey, green when it worked, red when it did not.
+static void drawPairBox(lgfx::LovyanGFX &D) {
+  if (millis() - pairAt >= pairBoxMs()) { pairKind = 0; return; }
+  const uint16_t col = pairKind == 2 ? (uint16_t)TFT_GREEN : pairKind == 3 ? D.color565(255, 60, 60) : D.color565(75, 141, 255);
+  const char *title = pairKind == 1 ? "PAIR THE PHONE" : pairKind == 2 ? "PHONE PAIRED" : "PAIRING FAILED";
+  const char *text = pairKind == 1 ? "Type this number on the phone" : pairKind == 2 ? "Bluetooth is on and the phone is connected" : "Wrong number or cancelled. Try again.";
+  std::vector<std::string> lines; creditsWrap(text, (SCREEN_W - 36) / 12, 3, lines);
+  const int nl = (int)std::max<size_t>(1, lines.size()), w = SCREEN_W - 20, x = 10;
+  const int h = pairKind == 1 ? 62 + 20 * nl + 6 : 28 + 20 * nl + 18, y = SCREEN_H - h - 1;
+  D.fillRect(x - 3, y - 3, w + 6, h + 6, col); D.fillRect(x, y, w, h, TFT_BLACK);
+  D.setTextSize(2); D.setTextColor(col); D.setCursor(SCREEN_W / 2 - 6 * (int)strlen(title), y + 5); D.print(title);
+  int ty = y + 28;
+  if (pairKind == 1) { char n[12]; snprintf(n, sizeof n, "%06lu", (unsigned long)pairNum); D.setTextSize(4); D.setTextColor(TFT_WHITE); D.setCursor(SCREEN_W / 2 - 12 * 6, ty); D.print(n); ty += 36; }
+  D.setTextSize(2); D.setTextColor(TFT_WHITE);
+  for (size_t i = 0; i < lines.size(); i++) { D.setCursor(SCREEN_W / 2 - 6 * (int)lines[i].size(), ty + 20 * (int)i); D.print(lines[i].c_str()); }
+  if (pairKind != 1) { const char *f = "closes by itself in 5 s, or press a key"; D.setTextSize(1); D.setTextColor(0xC618); D.setCursor(SCREEN_W / 2 - 3 * (int)strlen(f), y + h - 11); D.print(f); }
+}
 // Why something asked for cannot be done: a box over whatever is on the screen.
 static void drawRefusalBox(lgfx::LovyanGFX &D) {
   if (vcUiActive()) { drawVoiceBox(D); return; }                   // a voice call box matters more than mail
+  if (pairKind) { drawPairBox(D); return; }                        // the Bluetooth pairing box
   if (!refusalOn) { drawMailBox(D); return; }
   if (millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; return; }
   RefusalText t = refusalText(refusalOn);
@@ -1398,7 +1464,7 @@ static void render() {
       for (int k = 0; k < no; k++) {
         const int i = ord[k]; const bool must = strcmp(mk[i].st->call, selCall) == 0 || (!chase.followingMe() && strcmp(mk[i].st->call, chase.call) == 0);
         const int w = 6 * (int)strlen(mk[i].st->call), off = 14; int x = mk[i].ix + off, y = mk[i].iy - 4;        // x, y: where the text starts
-        if (x + w + 2 > (y < ((chase.keepScreen || S.digiMode != dg::OFF) ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W)) x = mk[i].ix - off - w - 1;     // no room on the right: put it on the left
+        if (x + w + 2 > (y < iconColBottom() ? W - ICON_COL_W : W)) x = mk[i].ix - off - w - 1;     // no room on the right: put it on the left
         bool placed = false;
         const bool leftFirst = x < mk[i].ix;                                     // which side the first try is on
         for (int tries = 0; tries < (must ? 8 : 2) && !placed; tries++) {
@@ -1412,7 +1478,7 @@ static void render() {
           else if (must) y += 11;                                                // the selected station slides down
           else {                                                                 // any other: the other side of the icon, if it fits on the screen
             y = mk[i].iy - 4; x = leftFirst ? mk[i].ix + off : mk[i].ix - off - w - 1;
-            const bool inside = leftFirst ? x + w + 2 <= (y < ((chase.keepScreen || S.digiMode != dg::OFF) ? ICON_COL_BOTTOM + 28 : ICON_COL_BOTTOM) ? W - ICON_COL_W : W) : x >= x0;
+            const bool inside = leftFirst ? x + w + 2 <= (y < iconColBottom() ? W - ICON_COL_W : W) : x >= x0;
             if (!inside) break;
           }
         }
@@ -1480,26 +1546,28 @@ static void render() {
     D.fillTriangle(nx - (int)(11 * ux), ny - (int)(11 * uy), nx - (int)(4 * uy), ny + (int)(4 * ux), nx + (int)(4 * uy), ny - (int)(4 * ux), TFT_WHITE);
     D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); D.setCursor(nx - 2, ny + 15); D.print("N");
   }
-  if (chase.keepScreen) drawUiIcon(D, UI_LOCK, W - ICON_COL_W / 2, S.digiMode != dg::OFF && !demoMode ? 192 : 164);   // (lower when the relay icon is above it)
-  if (loraPresetIndex(radioSf, radioBw, radioFreq) != 0) {  // not the usual channel (SF12, 125 kHz, 433.775 MHz): always in view, so it is not forgotten
-    char t[8]; loraLabel(t, sizeof t); int tw = 12 * (int)strlen(t) + 4;
-    D.fillRect(W - tw - 1, 181, tw, 20, TFT_YELLOW); D.setTextSize(2); D.setTextColor(TFT_BLACK, TFT_YELLOW); D.setCursor(W - tw + 1, 183); D.print(t); D.setTextSize(1);
-  }
   {
     int ix = W - ICON_COL_W / 2;
-    drawUiIcon(D, gps.fix.valid ? UI_GPS_FIX : UI_GPS_NONE, ix, 33);
-    drawUiIcon(D, txOnAir ? UI_TX_NOW : rxIconUntil ? UI_RX_NOW : (autoBeacon && !demoMode) ? UI_TX_AUTO : UI_TX_OFF, ix, 65);
+    drawUiIcon(D, gps.fix.valid ? UI_GPS_FIX : UI_GPS_NONE, ix, IY_GPS);
+    drawUiIcon(D, txOnAir ? UI_TX_NOW : rxIconUntil ? UI_RX_NOW : (autoBeacon && !demoMode) ? UI_TX_AUTO : UI_TX_OFF, ix, IY_TX);
 #ifdef BOARD_TDECK
-    if (mode == M_LIST) drawUiIcon(D, UI_STATIONS, ix, 97); else drawMoveIcon(D, ix, 97);     // the ball moves the map both ways (zoom: I and O)
+    if (mode == M_LIST) drawUiIcon(D, UI_STATIONS, ix, IY_MOVE); else drawMoveIcon(D, ix, IY_MOVE);     // the ball moves the map both ways (zoom: I and O)
 #else
-    drawUiIcon(D, mode == M_ZOOM ? UI_ZOOM : mode == M_PANX ? UI_PAN_X : mode == M_PANY ? UI_PAN_Y : UI_STATIONS, ix, 97);
+    drawUiIcon(D, mode == M_ZOOM ? UI_ZOOM : mode == M_PANX ? UI_PAN_X : mode == M_PANY ? UI_PAN_Y : UI_STATIONS, ix, IY_MOVE);
 #endif
     if (M.unreadTotal() && !demoMode) {                                     // unread messages: envelope and count
-      drawUiIcon(D, UI_MAIL, ix, 128);
+      drawUiIcon(D, UI_MAIL, ix, IY_MAIL);
       D.setTextColor(TFT_WHITE, TFT_BLACK); D.setTextSize(1); char um[8]; snprintf(um, sizeof um, "%d", (int)M.unreadTotal());
-      D.setCursor(ix - 3 * (int)strlen(um), 139); D.print(um);
+      D.setCursor(ix - 3 * (int)strlen(um), IY_MAIL + 11); D.print(um);
     }
-    if (S.digiMode != dg::OFF && !demoMode) drawUiIcon(D, UI_RELAY, ix, 164);              // the digipeater is on: a relay tower under the envelope; nothing when it is off
+    // The icons that come and go, one under the other below the envelope: the relay tower (digipeater on), Bluetooth (blue = a phone is connected, grey = waiting for one)
+    // and the lock (keep screen on). With all three the lock goes beside the lowest one.
+    int oy = IY_OPT0, placed = 0, lastY = IY_OPT0;
+    if (digiIconShown()) { drawUiIcon(D, UI_RELAY, ix, oy); lastY = oy; oy += IY_OPT_STEP; placed++; }
+#ifdef BLE_BOARD
+    if (bleIconShown()) { drawUiIcon(D, bleIconConnected() ? UI_BT_ON : UI_BT_WAIT, ix, oy); lastY = oy; oy += IY_OPT_STEP; placed++; }
+#endif
+    if (chase.keepScreen) { if (placed >= 2) drawUiIcon(D, UI_LOCK, ix - 28, lastY); else drawUiIcon(D, UI_LOCK, ix, oy); }
   }
   if (noMaps && !vec) {                                     // without a map, a scale bar says how far apart things are
     int px; double m = geoScaleBar(geoMetresPerPixel(clat, z), 100, px);
@@ -1511,13 +1579,21 @@ static void render() {
 #if SCREEN_NARROW
   {   // the position and the clock, each on a rounded black patch
     char p[48]; int n = snprintf(p, sizeof p, "%.4f %.4f", clat, clon);
-    if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); snprintf(p + n, sizeof p - n, "  TX %02d:%02d", bt.hour, bt.min); }
+    char pTx[48]; strcpy(pTx, p);
+    if (lastBeaconUtc) { LocalTime bt = clockLocal(lastBeaconUtc, S.utcOffset, S.usDst); snprintf(pTx + n, sizeof pTx - n, "  TX %02d:%02d", bt.hour, bt.min); }
+    // the clock and the channel box take the right end of this row (below): the position keeps its "TX hh:mm" only while there is room for it
+    char cc[32] = "--:--"; { const uint32_t u0 = utcNow(); if (u0) { LocalTime l0 = clockLocal(u0, S.utcOffset, S.usDst); if (x0 == 0) clockFmt(cc, sizeof cc, l0); else snprintf(cc, sizeof cc, "%02d:%02d", l0.hour, l0.min); } else if (x0 == 0) strcpy(cc, "no time yet"); if (batPct >= 0 && !S.batIcon) snprintf(cc + strlen(cc), sizeof cc - strlen(cc), " %d%%%s", batPct, batCharging ? "+" : ""); }
+    const int rightEdge = W - (ncWidth(D, smooth10(), cc) + 10) - 2 - (ncWidth(D, smooth10(), "SF12*") + 10 + 3);       // where the clock pill starts
+    if (x0 + 2 + ncWidth(D, smooth10(), pTx) + 10 + 3 <= rightEdge) strcpy(p, pTx);
     D.fillRoundRect(x0 + 2, H - 15, ncWidth(D, smooth10(), p) + 10, 14, 6, TFT_BLACK); ncText(D, smooth10(), x0 + 7, H - 14, TFT_WHITE, TFT_BLACK, p);
     char c[32] = "--:--"; const uint32_t u = utcNow();
     if (u) { LocalTime lt = clockLocal(u, S.utcOffset, S.usDst); if (x0 == 0) clockFmt(c, sizeof c, lt); else snprintf(c, sizeof c, "%02d:%02d", lt.hour, lt.min); }
     else if (x0 == 0) strcpy(c, "no time yet");
     if (batPct >= 0 && !S.batIcon) snprintf(c + strlen(c), sizeof c - strlen(c), " %d%%%s", batPct, batCharging ? "+" : "");
-    const int cw = ncWidth(D, smooth10(), c) + 10; D.fillRoundRect(W - cw - 2, H - 15, cw, 14, 6, TFT_BLACK); ncText(D, smooth10(), W - cw + 3, H - 14, TFT_WHITE, TFT_BLACK, c);
+    // the radio's spreading factor in a box of its own at the right end of this row, always shown, always the width of the widest text ("SF12*"; the star = not the standard 125 kHz / 433.775 MHz), so the clock never moves
+    const bool sfBox = true; const int sfw = ncWidth(D, smooth10(), "SF12*") + 10, shift = sfBox ? sfw + 3 : 0;
+    if (sfBox) { char lt[8]; loraLabel(lt, sizeof lt); D.fillRoundRect(W - sfw - 2, H - 15, sfw, 14, 6, TFT_BLACK); ncText(D, smooth10(), W - sfw + 3, H - 14, TFT_WHITE, TFT_BLACK, lt); }
+    const int cw = ncWidth(D, smooth10(), c) + 10; D.fillRoundRect(W - cw - 2 - shift, H - 15, cw, 14, 6, TFT_BLACK); ncText(D, smooth10(), W - cw + 3 - shift, H - 14, TFT_WHITE, TFT_BLACK, c);
   }
 #else
   {   // the position and the clock, each on a rounded black patch with room round the small pixel-font text (as on the T-Deck)
@@ -1528,7 +1604,10 @@ static void render() {
     char c[32] = "--:--"; const uint32_t u = utcNow();
     if (u) { LocalTime lt = clockLocal(u, S.utcOffset, S.usDst); clockFmt(c, sizeof c, lt); } else strcpy(c, "no time yet");
     if (batPct >= 0 && !S.batIcon) snprintf(c + strlen(c), sizeof c - strlen(c), " %d%%%s", batPct, batCharging ? "+" : "");
-    const int cw = 6 * (int)strlen(c) + 12; D.fillRoundRect(W - cw - 3, H - 17, cw, 14, 6, TFT_BLACK); D.setCursor(W - cw + 3, H - 14); D.print(c);
+    // the radio's spreading factor in a box of its own at the right end of this row, always shown, always the width of the widest text ("SF12*"; the star = not the standard 125 kHz / 433.775 MHz), so the clock never moves
+    const bool sfBox = true; const int sfw = 6 * 5 + 12, shift = sfBox ? sfw + 3 : 0;
+    if (sfBox) { char lt[8]; loraLabel(lt, sizeof lt); D.fillRoundRect(W - sfw - 3, H - 17, sfw, 14, 6, TFT_BLACK); D.setCursor(W - sfw - 3 + (sfw - 6 * (int)strlen(lt)) / 2, H - 14); D.print(lt); }
+    const int cw = 6 * (int)strlen(c) + 12; D.fillRoundRect(W - cw - 3 - shift, H - 17, cw, 14, 6, TFT_BLACK); D.setCursor(W - cw + 3 - shift, H - 14); D.print(c);
   }
 #endif
   drawBatIcon(D, W);
@@ -1855,6 +1934,7 @@ static void voiceMonitor() {
   VsHw hw = {vsHwMonMic, vsHwMonNone, vsHwMonBlock, vsHwSpeak, vsHwNoPtt, vsHwService, vsHwMonOn, vsHwEnd, vsHwNoSend, vsHwNoSend, vsHwMonNone, vsHwMonPeerHeard, vsHwMonBye};
   const int cpuWas = (int)getCpuFrequencyMhz(); cpuSet(240);
   Serial.printf("voice: monitor on %.3f MHz SF%d (receive only)\n", p.mhz, p.sf);
+  Serial.printf("voice: monitor starting, internal free %u B, largest block %u B\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
   vsRun(radio, hw, S.call, "", vl::modeFromRate(p.rate), p.sf, S.voiceDbm, 1.2f, false, true);
 #ifdef BOARD_TDECK
   vsTouchStop();
@@ -2024,8 +2104,17 @@ static void tdeckLimits() {
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
 static void plogPanicHook(arduino_panic_info_t *info, void *);
 #endif
+// The big fixed tables, in PSRAM (pstable.h): the stations heard, the motion record and the voice playback ring. 41 KB of internal RAM stay free for Bluetooth and calls.
+static void psTablesInit() {
+  stationsP = (Station (*)[48])psTable(sizeof(Station) * 48);
+  motionLogP = new (psTable(sizeof(MotionLog))) MotionLog();
+  vsRingP = (int16_t (*)[8192])psTable(sizeof(int16_t) * 8192);
+  Serial.printf("tables in PSRAM: stations %s, motion record %s, voice ring %s\n", esp_ptr_external_ram(stationsP) ? "yes" : "NO", esp_ptr_external_ram(motionLogP) ? "yes" : "NO", esp_ptr_external_ram(vsRingP) ? "yes" : "NO");
+}
+#define HP(tag) Serial.printf("heap %-12s free %u largest %u\n", tag, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL))
 void setup() {
   Serial.begin(115200); delay(500);
+  HP("start"); psTablesInit(); HP("pstables");
   plogInit();
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   set_arduino_panic_handler(plogPanicHook, nullptr);
@@ -2057,7 +2146,7 @@ void setup() {
   S.headingUp = true;                       // test builds only: heading-up map on without the keyboard or phone page
 #endif
   M.setCall(S.call); msgLoad(); M.restoreTimers(millis()); M.startIds(esp_random());
-  Wire.begin(PIN_SDA, PIN_SCL, 400000);
+  HP("msgload"); Wire.begin(PIN_SDA, PIN_SCL, 400000);
   rtcRead();                                // the time the RTC chip kept, until GPS gives a better one
   rstHistBoot();                            // after the clock, so the record has the time
   bool xpOk = boardPowerOn(xp);
@@ -2065,7 +2154,7 @@ void setup() {
   boardTouchSleep();                                         // the touch controller sleeps unless the set-up (touchcal.h) or touch is in use
   touchCalLoad();
 #endif
-  tft.init(); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
+  HP("pre-tft"); tft.init(); HP("tft"); tft.setRotation(PAGER_ROTATION); tft.setBrightness(S.brightness); tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_GREEN, TFT_BLACK); tft.setTextSize(1);
   // the start-up picture, with the version under it: reading the card takes a moment
   drawSplash(tft);
@@ -2102,11 +2191,11 @@ void setup() {
   // lines were bad in one drive (1.6 % in an earlier north-up one; the cause is not proven). Set before the port is first opened; it is kept
   // when the port is closed and opened again.
   Serial1.setRxBufferSize(2048);
-  Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
+  HP("pre-gps"); Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX); HP("gps");
   gpsSendWake();   // wake the GPS if a restart caught it in backup mode (harmless if it is awake)
   delay(300);
   gpsHint();
-  keys.begin();
+  keys.begin(); HP("keys");
   radio = boardNewRadio();
   if (radioSetup()) radioOk = true;
 
@@ -2176,7 +2265,7 @@ static void saveSettings(const PagerSettings &x) {
 #endif
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("digimov", x.digiMoving ? "1" : "0"); p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
+  p.putString("digimov", x.digiMoving ? "1" : "0"); p.putString("bletx", String(x.bleTx)); p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 #ifdef BOARD_TDECK
@@ -2527,6 +2616,9 @@ static bool aSd = false, aPanel = false, aGps = false;     // what is applied ri
 // its satellite data and wakes hot. While the screen is on it runs all the time. Wake-up is any byte sent to it.
 static const uint32_t GPS_ON_MIN_MS = 6000;      // stay awake at least this long for a fresh fix; when to give up: gpsAwakeLimit() in gpsduty.h
 static bool gpsSleeping = false; static uint32_t gpsWakeAt = 0, gpsOnAt = 0, gpsEpochAtOn = 0, gpsIntervalMs = 60000;
+#ifdef GAUGE_LOG
+static uint8_t glGpsState() { return gpsSleeping ? (gps.fix.valid ? 3 : 2) : (gps.fix.valid ? 1 : 0); }
+#endif
 static int gpsMisses = 0;                                              // wake-ups in a row without a fresh fix
 static bool gpsAwaiting = false; static uint32_t gpsSentAt = 0;        // woken, no answer yet; when the wake bytes last went out
 static int gpsRewakes = 0; static uint32_t gpsFirstDataMs = 0;         // this wake-up: retries needed, and ms until data arrived (0 = none)
@@ -2895,8 +2987,13 @@ static void lkPrint() {
 // One place that changes the processor speed. The GPS serial port's baud rate is set again afterwards, as its clock may have changed.
 static void cpuSet(int mhz) {
   if (speechOn) { if (!ttsDone()) mhz = 240; else if (mhz < 80) mhz = 80; }   // speech: full speed while it is made, then the sound clock needs 80
+  if (bleAutoSleep) return;                                  // esp_pm owns the speed while it sleeps with a phone connected (bletnc.h)
   if ((int)getCpuFrequencyMhz() == mhz) return;
+#ifdef CONFIG_PM_ENABLE
+  { esp_pm_config_t c = {}; c.max_freq_mhz = mhz; c.min_freq_mhz = mhz; c.light_sleep_enable = false; esp_pm_configure(&c); }   // our own SDK build: through the power manager, which would otherwise undo a direct change
+#else
   setCpuFrequencyMhz(mhz);
+#endif
   if (!gpsSleeping) Serial1.updateBaudRate(GPS_BAUD);
 }
 static bool screenTouch() {
@@ -2951,7 +3048,7 @@ static void screenTick() {
 #else
   else if (!usbAt || millis() - usbAt > 2000) { usbAt = millis() | 1; usbIn = usbPresent(); }
 #endif
-  cpuSet(millis() - lastActivity <= 5000 ? 240 : ((S.slow40 && screenState == 2 && !setupMode && !demoMode && !usbIn) ? 40 : 80));
+  cpuSet(millis() - lastActivity <= 5000 ? 240 : ((S.slow40 && screenState == 2 && !setupMode && !demoMode && !usbIn BB_HOLD80) ? 40 : 80));
 #ifdef BOARD_TDECK
   if (pocket.on) {                                            // locked: lit only for a while after something lit it, whatever the screen settings say
     int w = millis() - lastActivity >= POCKET_LIT_MS ? 2 : 0;
@@ -3030,7 +3127,7 @@ static void handleSave() {
   bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
   if (strcmp(n.comment, S.comment) || n.commentEvery != S.commentEvery) commentTurn.restart();
   if (strcmp(n.status, S.status) || strcmp(n.call, S.call)) statusPlan.restart();
-  n.digiMode = S.digiMode;                                   // the digipeater is switched on in the menu only: saving the page leaves it as it is
+  n.bleMode = S.bleMode; n.digiMode = S.digiMode;                                   // the digipeater is switched on in the menu only: saving the page leaves it as it is
   S = n; saveSettings(S); applySettings(); savedAt = millis();
   if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
   webReply(200, "application/json", "{\"ok\":true}");
@@ -3286,7 +3383,7 @@ static int txFrame(const unsigned char *f, size_t len) {
 #endif
   // The antenna icon turns red while we are on the air. transmit() blocks, so it is drawn straight onto the panel just before (a few ms, far
   // quicker than a full redraw), on the map only and never with the screen off; the next redraw puts the normal icon back.
-  if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode && !tcalOn()) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, 65); dirty = true; }
+  if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode && !tcalOn()) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, IY_TX); dirty = true; }
   pstage(22); int st = radioSend(f, len); pstage(23);
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
@@ -3296,7 +3393,7 @@ static int txFrame(const unsigned char *f, size_t len) {
   rxFlag = false;                                   // the TX-done interrupt shares the receive pin
   rxApply();
   pstage(24); M.noteTx(millis());
-  if (st == RADIOLIB_ERR_NONE) { txBack.sent(); return 0; }
+  if (st == RADIOLIB_ERR_NONE) { txBack.sent(); bleForwardFrame(f, len); return 0; }
   txBack.failed(millis()); return 2;
 }
 // A message or ack from the engine: "CALL>TOCALL,PATH" + the engine's info part.
@@ -3344,6 +3441,14 @@ static bool sendBeacon(bool automatic = false) {
   return true;
 }
 
+#ifdef BLE_BENCH
+#include "blebench.h"          // measurement build: the BLE TNC service on the bench (never transmits)
+#endif
+#ifndef BLE_BOARD
+static bool bleOn() { return false; } static bool bleConnected() { return false; } static void bleForwardFrame(const unsigned char *, size_t) {} static void bleStop() {} static void bleTick() {} static void bleInfo() {} static void bleTestFrame() {} static void bleSpeedTest() {} static void bleInjectTest() {} static void bleCycleTest(int) {} static void bleLeakStages() {}      // the T-Deck follows the pager
+#else
+#include "bletnc.h"
+#endif
 // The digipeater (digipeat.h): the repeat that is due goes out after listening first (txFrame). Nothing wakes the screen, plays a sound or buzzes; the notice
 // shows only if the screen is on already.
 static void digiTick() {
@@ -3533,6 +3638,11 @@ static void openMapMenu(int sel) {          // "Settings": the groups; everythin
   mmAdd("GPS, power and clock...", MA_GROUP_GPS);
   mmAdd("LoRa Voice (experimental)...", MA_GROUP_VOICE);
   mmAdd("Digipeater...", MA_GROUP_DIGI);
+#ifdef BLE_BOARD
+#ifdef BLE_BOARD
+  mmAdd("Bluetooth LE TNC...", MA_GROUP_BLE);                  // the T-Deck follows the pager later (phase 7)
+#endif
+#endif
   mmAdd("Close menu", MA_CLOSE);
   mainMenu.sel = sel; dirty = true;
 }
@@ -3546,6 +3656,14 @@ static void openGroup(int g, int sel) {
     optRow[mainMenu.n] = -1; mmAdd(t, MA_DIGI_MODE);
     snprintf(mainMenu.info2, sizeof mainMenu.info2, "Repeated %u, skipped %u since power-on.", (unsigned)digi.repeated, (unsigned)(digi.skipped + digi.cancelled));
   }
+#ifdef BLE_BOARD
+  if (g == MG_BLE) {                                           // the Bluetooth mode is not a saved setting: off at every power-on
+    char t[48]; snprintf(t, sizeof t, "Bluetooth: %s", bl::modeName(S.bleMode)); optRow[mainMenu.n] = -1; mmAdd(t, MA_BLE_MODE);
+    strcpy(mainMenu.info1, S.bleMode == bl::ON ? "Sleeps with the phone linked." : "Press a line to change it.");
+    strcpy(mainMenu.info2, bleConnected() ? "Phone connected." : bleOn() ? "Waiting for a phone." : "Not running.");
+    snprintf(mainMenu.info3, sizeof mainMenu.info3, "Out %u, in %u, sent %u, refused %u.", (unsigned)bleToPhone, (unsigned)bleFromPhone, (unsigned)bleSent, (unsigned)bleRefused);
+  }
+#endif
   for (int i = 0; i < MENU_OPT_COUNT; i++) { const MenuOpt &o = MENU_OPTS[i]; if (o.group != g || mainMenu.n >= 11) continue;
 #ifdef BOARD_TDECK
     if (!tdeckHasOpt(o.key)) continue;
@@ -3681,8 +3799,15 @@ static void mainMenuAct(MenuAct a) {
       S.digiMode = S.digiMode == dg::OFF ? (int)dg::FILL_IN : S.digiMode == dg::FILL_IN ? (int)dg::WIDE : (int)dg::OFF; digi.clear();
       Serial.printf("digi: %s\n", S.digiMode == dg::WIDE ? "wide" : S.digiMode == dg::FILL_IN ? "fill-in" : "off");
       openGroup(MG_DIGI, 0); break;
+    case MA_GROUP_BLE: openGroup(MG_BLE, 0); break;
+#ifdef BLE_BOARD
+    case MA_BLE_MODE:
+      if (S.bleMode == bl::OFF && strcmp(S.call, "N0CALL") == 0) { refuse(REF_NO_CALL); break; }
+      bleSetMode(S.bleMode == bl::OFF ? (int)bl::ON : (int)bl::OFF);
+      openGroup(MG_BLE, 0); break;
+#endif
     case MA_OPT: groupPress(picked); break;
-    case MA_OPT_BACK: if (optGroup == MG_CONTENT) openGroup(MG_BEACON, 0); else openMapMenu(optGroup == MG_BEACON ? 1 : optGroup == MG_MAP ? 3 : optGroup == MG_SCREEN ? 4 : 5); break;
+    case MA_OPT_BACK: if (optGroup == MG_CONTENT) openGroup(MG_BEACON, 0); else openMapMenu(optGroup == MG_BEACON ? 1 : optGroup == MG_MAP ? 3 : optGroup == MG_SCREEN ? 4 : optGroup == MG_VOICE ? 6 : optGroup == MG_DIGI ? 7 : optGroup == MG_BLE ? 8 : 5); break;
     case MA_LORA_PRESET: { int pi = loraPresetIndex(S.sf, S.bwKHz, S.freqMHz); const LoraPreset &q = LORA_PRESETS[pi < 0 ? 0 : (pi + 1) % LORA_PRESET_COUNT]; S.sf = q.sf; S.bwKHz = q.bwKHz; S.freqMHz = q.mhz; radioChanged(0); } break;
     case MA_LORA_SF: S.sf = S.sf >= LORA_SF_MAX ? LORA_SF_MIN : S.sf + 1; radioChanged(1); break;
     case MA_LORA_BW: { int i = loraBwIndex(S.bwKHz); S.bwKHz = LORA_BW_LIST[(i + 1) % LORA_BW_COUNT]; radioChanged(2); } break;
@@ -3962,7 +4087,7 @@ static void touchTap(float rx, float ry) {                    // a finger lifted
   }
 }
 // Dragging and pinching move the map only where the trackball and I / O would: the map screen, with nothing open on top of it.
-static bool touchMapFree() { return !creditsOn && !refusalOn && !(mailOn && !ui.active()) && !helpOn && !ui.active() && !gpsScreen && !mainMenu.on && stEdit < 0 && !freqAdj && stView != 3; }
+static bool touchMapFree() { return !creditsOn && !refusalOn && !pairKind && !(mailOn && !ui.active()) && !helpOn && !ui.active() && !gpsScreen && !mainMenu.on && stEdit < 0 && !freqAdj && stView != 3; }
 static void touchPan(const TgEvent &e) {                       // one finger dragging: the map follows the finger
   if (screenTouch() || !touchMapFree()) return;                // the first touch on a dark screen only wakes it
   const TmPt s = touchCal.map(e.at.x, e.at.y);
@@ -4039,9 +4164,9 @@ void loop() {
   plogRtc.autoOn = autoBeacon ? 1 : 0; if (millis() > 1800000UL) plogRtc.autoRestores = 0;
   if (!appReady) { delay(1000); return; }
 #ifdef BOARD_TDECK
-  if (pwrSleep && tdeckMaySleepNow()) tdeckSleepOnce();
+  if (pwrSleep && !bleOn() && tdeckMaySleepNow()) tdeckSleepOnce();           // not while Bluetooth runs: a nap kills the link (automatic sleep in bletnc.h instead)
 #else
-  if (pwrSleep && !speechOn && screenState == 2 && !setupMode && !demoMode && radioOk &&
+  if (pwrSleep && !bleOn() && !speechOn && screenState == 2 && !setupMode && !demoMode && radioOk &&
 #ifdef GPS_MODES
       gmQuietNow() &&
 #else
@@ -4049,7 +4174,7 @@ void loop() {
 #endif
       (gpsSleeping || !S.gpsSleep || !pwrGps)) lightSleepOnce();
 #endif
-  else delay(screenState ? 10 : 2);                  // let the processor idle between passes (the radio, GPS and knob are interrupt or buffer driven)
+  else delay(bleAutoSleep && screenState == 2 ? 100 : screenState ? 10 : 2);                  // let the processor idle between passes (the radio, GPS and knob are interrupt or buffer driven)
 
   // GPS characters
   gpsRead();
@@ -4162,7 +4287,8 @@ void loop() {
             dirty = true;
           }
 #ifdef UI_DEMO
-          else if (cmd[1] == 'M') { uiDemoMessages(cmd[2] == '1'); }              // PM1 loads sample conversations for screenshots (nothing is sent), PM0 removes them again
+          else if (cmd[1] == 'M') { uiDemoMessages(cmd[2] == '1'); }
+          else if (cmd[1] == 'I') { demoIcons = (uint8_t)atoi(cmd + 2); dirty = true; }   // PI<n>: show the relay / Bluetooth icons in demo mode (1, 2, 4 added)              // PM1 loads sample conversations for screenshots (nothing is sent), PM0 removes them again
 #endif
 #ifdef GPS_TIMING
           else if (cmd[1] == 'K') { gtPrint(); }                                  // PK: the GPS timing table
@@ -4265,6 +4391,22 @@ void loop() {
       else if (c == '?') { if (!gpsSleeping) gpsIdentify(); else Serial.println("gps: asleep; wake the screen first"); }   // what is the GPS?
 #endif
       else if (c == 'B') boardGaugeDump();
+#ifdef BLE_BENCH
+      else if (c == 'u') { if (bbOn) bbStop(); else bbStart(); }
+      else if (c == 'i') bbInfo();
+      else if (c == 'j') { pwrSleep = !pwrSleep; Serial.printf("ble: light sleep %s\n", pwrSleep ? "ON" : "OFF"); }
+      else if (c == 'h') { bbHold80 = !bbHold80; Serial.printf("ble: holding 80 MHz while Bluetooth runs: %s\n", bbHold80 ? "ON" : "off (40 MHz with the screen dark)"); }
+#else
+      else if (c == 'i') bleInfo();                                  // Bluetooth LE TNC: state and counters
+      else if (c == 'Y') bleSpeedTest();
+      else if (c == 'q') bleInjectTest();
+#ifdef BLE_TDECK
+      else if (c == 'm') { S.voiceOn = true; vmMonReq = true; Serial.println("voice: monitor requested (bench; voice switched on in memory only)"); }   // T-Deck bench: starts the receive-only voice monitor; Backspace ends it
+#endif
+      else if (c == 'y') bleTestFrame();                             // Bluetooth LE TNC: a test packet to the phone
+      else if (c == 'x') bleLeakStages();                            // Bluetooth LE TNC: which start-up step leaks memory
+      else if (c == 'z') bleCycleTest(10);                           // Bluetooth LE TNC: stop and start 10 times, memory printed each time
+#endif
       else if (c == 'k') { vsDump = !vsDump; Serial.printf("voice: speech dump after each heard transmission %s\n", vsDump ? "ON" : "off"); }   // test: print the speech bytes of a heard call, to make a recording
       else if (c == 'c') { vsConceal = !vsConceal; Serial.printf("voice: concealment of lost packets %s\n", vsConceal ? "ON" : "off"); }   // test: hear it with and without
       else if (c == 'd') { vsDropEvery = vsDropEvery == 0 ? 5 : vsDropEvery == 5 ? 3 : vsDropEvery == 3 ? 2 : 0; Serial.printf("voice: receiving drops every %d-th packet on purpose (0 = off, not saved)\n", vsDropEvery); }   // test: a lossy link
@@ -4298,6 +4440,7 @@ void loop() {
           }
         }
       }
+      bleForwardFrame((const unsigned char *)f.c_str(), f.length());                  // Bluetooth LE TNC: to the phone, if one is listening
       if (S.digiMode != dg::OFF && !demoMode) {             // the digipeater: a repeat of a packet we hold cancels ours; a new one is queued (3.5 s later)
         digi.heard((const uint8_t *)f.c_str(), f.length());
         AprsPos dp; const bool hasPos = aprsParse((const unsigned char *)f.c_str(), f.length(), dp);
@@ -4325,8 +4468,8 @@ void loop() {
   }
 
   vcTick();                                                           // LoRa Voice: the call's clock, ring and box
-  if (vcInCall()) voiceSession();                                     // LoRa Voice: the call is on the voice channel: run it until it is over
-  else if (vmMonReq) { vmMonReq = false; if (vcCall.state() == vc::IDLE) voiceMonitor(); }      // the monitor: until Backspace
+  if (vcInCall()) { bleStop(); voiceSession(); }                                     // LoRa Voice: the call is on the voice channel: run it until it is over
+  else if (vmMonReq) { vmMonReq = false; if (vcCall.state() == vc::IDLE) { bleStop(); voiceMonitor(); } }      // the monitor: until Backspace
   if (!speechPoll(xp)) chirp();
   msgSoundTick();
   if (setupMode) {   // while the phone setup screen is open, only the battery watch runs besides it (and receiving): nothing is sent
@@ -4348,6 +4491,7 @@ void loop() {
       clkTickAt = millis(); pstage(43); clockTick(); pstage(44); batteryWatchTick(); pstage(45);
       if (refusalOn && millis() - refusalAt >= REFUSAL_BOX_MS) { refusalOn = 0; dirty = true; ui.dirty = true; }
       if (mailOn && (ui.active() || millis() - mailAt >= MAIL_BOX_MS)) { mailOn = false; dirty = true; }
+      if (pairKind && millis() - pairAt >= pairBoxMs()) { pairKind = 0; dirty = true; }
       if (batBoxLevel && !batOff.counting() && (int32_t)(millis() - batBoxUntil) >= 0) { batBoxLevel = 0; dirty = true; if (ui.active()) ui.dirty = true; }
       uint32_t u = utcNow(); int mn = u ? (int)(u / 60) : -1;
       if (mn != lastMin || batPct != lastPct || batCharging != lastChg) { lastMin = mn; lastPct = batPct; lastChg = batCharging; if (ui.active()) ui.dirty = true; else dirty = true; }
@@ -4371,6 +4515,7 @@ void loop() {
     if (creditsOn) { if (e & 0x80) creditsClose(); }
     else if (vcUiActive()) vcKey(e);                               // a voice box: Enter accepts, Backspace declines or ends
     else if (refusalOn && (e & 0x80)) { refusalOn = 0; dirty = true; ui.dirty = true; }   // any key closes the box
+    else if (pairKind && (e & 0x80)) { pairKind = 0; dirty = true; }                         // any key closes the pairing box
     else if (mailOn && (e & 0x80) && keyLookup(e & 0x7F).ch != 'm') { mailOn = false; dirty = true; }   // so does any key on the message box; M goes on and opens the messages
     else if (ui.active()) { ui.key(e & 0x7F, e & 0x80); if (!ui.active()) dirty = true; }
     else if (helpOn) { if (e & 0x80) { if ((e & 0x7F) == KEY_ENTER || (e & 0x7F) == KEY_BACKSPACE) helpOn = false; else helpPage = (helpPage + 1) % 4; dirty = true; } }
@@ -4511,6 +4656,10 @@ void loop() {
     }
   }
   digiTick();
+  bleTick();
+#ifdef BLE_BENCH
+  bbTick();
+#endif
   // save the messages a few seconds after the last change (flash, not the SD card)
   static uint32_t chgAt = 0;
   if (M.changed) { if (!chgAt) chgAt = millis(); if (millis() - chgAt > 3000) { msgSave(); M.changed = false; chgAt = 0; } }

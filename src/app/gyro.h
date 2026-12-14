@@ -3,12 +3,15 @@
 #pragma once
 #include "../gyroturn.h"
 #include "../motionrec.h"
+#include "../pstable.h"
 
 static const uint8_t GYRO_ID = 37;                    // game rotation vector
 static const float GYRO_HZ = 25;
 static GyroTurn gyroT; static bool gyroOn = false, gyroMissing = false;
 static const uint8_t LACC_ID = 31;                    // linear acceleration (gravity removed), for the motion record
-static MotionStats motionStats; static MotionLog motionLog; static bool laccOn = false;
+static MotionStats motionStats; static MotionLog *motionLogP = nullptr;
+#define motionLog (*motionLogP)               // the record is in PSRAM (pstable.h, psTablesInit): 11.5 KB less internal RAM
+ static bool laccOn = false;
 static void laccOnData(uint8_t, const uint8_t *d, uint32_t len, uint64_t *, void *) {
   if (len < 6 || !gyroOn) return;
   int16_t v[3]; for (int i = 0; i < 3; i++) v[i] = (int16_t)(d[2 * i] | (d[2 * i + 1] << 8));

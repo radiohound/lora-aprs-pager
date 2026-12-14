@@ -7,6 +7,7 @@
 #pragma once
 #include <esp_task_wdt.h>
 #include "voicelink.h"
+#include "pstable.h"
 
 struct VsHw {
   bool (*micStart)();                                  // the microphone running
@@ -105,7 +106,9 @@ static int vsPlayIdx = 0, vsRxMode = vl::MODE_2400; static bool vsRxBackup = fal
 static CODEC2 *vsDec7 = nullptr;                    // 700C decoder for filling a lost packet from the next one's backup copy
 static volatile uint32_t vsLastPkt = 0; static uint32_t vsFirstPkt = 0;
 static CODEC2 *vsDec = nullptr;
-static int16_t vsRing[8192]; static int vsRingN = 0, vsRingPos = 0;
+static int16_t (*vsRingP)[8192] = nullptr;
+#define vsRing (*vsRingP)                    // playback ring, in PSRAM (pstable.h, psTablesInit): 16 KB less internal RAM
+static int vsRingN = 0, vsRingPos = 0;
 
 static void vsRxReset() {
   memset(vsSlots, 0, sizeof(VsSlot) * vl::MAX_PACKETS); vsMax = -1; vsTotal = -1; vsPlayIdx = 0; vsEnd = false; vsPlayDone = false; vsRingN = vsRingPos = 0; vsRepaired = 0; vsConcealed = 0; vsHaveLast = false; vsLostRun = 0; vsSlowRx.reset(); vsThirdDropped = 0; vsUi.peerCallOk = false; vsUi.listenOk = false; vsUi.havePos = false; vsUi.haveSig = false; vsUi.sigKnown = false; vsUi.thirdAt = 0; vsUi.slowOn = false; vsUi.dataVer++;
