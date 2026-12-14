@@ -10,3 +10,9 @@ __pycache__/
 !src/emoji18.bin
 !lib/picotts/lang/*.bin
 src/idf_component.yml
+# pioarduino hybrid build (env:blebench_sdk) leaves these
+.dummy/
+CMakeLists.txt
+managed_components/
+sdkconfig.*
+dependencies.lock
