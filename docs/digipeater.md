@@ -12,7 +12,7 @@ Think about where it is: a handheld indoors is a poor digipeater, and a digipeat
 | Setting | Values | What it does |
 |---|---|---|
 | **Digipeater** | off, fill-in, wide | **Fill-in** repeats a packet whose next hop is `WIDE1-1`, or this station's own call sign. **Wide** also repeats `WIDE2-1` and `WIDE2-2`. Off at every power-on and not saved; menu only. While it is on, a green relay tower shows under the envelope on the map. |
-| **Moving stations only** | off, on | A position is repeated only from a station that has moved since the last position the pager kept for it ("Moved means" in the beacon settings: 200 m by default). A station heard for the first time counts as moved. Messages, acknowledgements and status have no position and are always repeated. Saved; in the menu and in the **Digipeater** card of the phone page. |
+| **Moving stations only** | on (default), off | A position is repeated only from a station that has moved since the last position the pager kept for it ("Moved means" in the beacon settings: 200 m by default). A station heard for the first time counts as moved. Messages, acknowledgements and status have no position and are always repeated. Saved; in the menu and in the **Digipeater** card of the phone page. |
 
 In the menu the group shows how many packets were repeated and how many were not since power-on.
 
@@ -37,8 +37,9 @@ They are the ones of the Pi digipeater (`lora-aprs-pi`):
 
 On 2026-12-11 the T-Deck (K6ATV-4, path `WIDE1-1`) beaconed and the pager (fill-in) repeated it: the repeat began about 3.8 to 4.2 s after the pager finished
 hearing the packet (about 6 s after it began, at SF12 where this packet lasts 2.3 s), and the T-Deck heard it at -37 and -40 dBm. When a hill digipeater repeated a
-packet during the wait, the pager cancelled its own repeat. **Not yet tried on the air:** moving stations only, the 30 s duplicate check (both are
-tested on a PC), a long run, and what it does to the battery.
+packet during the wait, the pager cancelled its own repeat. **Moving stations only** was tried on the air on 2026-12-13 with a pager driven around: the first beacon heard was repeated, a second one from the same spot
+(19 m away) was skipped ("station has not moved"), and beacons from 600 m to 3.8 km away were all repeated. Between 19 m and 600 m was not tried, so the 200 m limit itself was not
+seen. **Not yet tried on the air:** the 30 s duplicate check (tested on a PC), a long run, and what it does to the battery.
 
 ## Not done
 

@@ -53,6 +53,8 @@ or offered for download.*
   is talking to whom. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md). **Listen:** [LoRa Voice encoded sample](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav) (the pager, 3200 bit/s), [the pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav)
 - **Digipeater (experimental).** Repeats other stations' plain LoRa APRS packets (fill-in or wide), off at every power-on, with a 3.5 s wait, cancelled when a higher
   digipeater repeats first, and an option for moving stations only. [How it works](docs/digipeater.md)
+- **Bluetooth LE TNC (experimental).** A phone app (aprs.fi, PocketPacket, RadioMail) sees every packet the pager or T-Deck Plus hears over Bluetooth LE and can have its messages sent
+  through it; the pager sleeps with the link up (about 15 mA for the whole pager, radio and Bluetooth link included, with the screen dark on battery; measured on the pager, the T-Deck draws more). One switch, off at every power-on. [How it works](docs/ble-tnc.md)
 - **Heading-up map.** The map turns so the way you are moving is at the top, steadied by the gyro on the pager. North-up is one key away.
 - **GPS handling.** A GPS screen with the satellites in the sky, checks that hold back doubtful positions, and a marker that carries on
   through short losses.

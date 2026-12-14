@@ -4,6 +4,12 @@ Newest first. All releases are testing releases; what has and has not been tried
 
 ### Not released yet
 
+- 2026-12-13 **Always visible on the screen:** the spreading factor (SF7, SF12...) in a white-on-black box in the bottom row next to the clock; a Bluetooth icon (grey with a clock
+  while waiting for a phone, blue when one is connected) in the icon column with the relay and padlock icons
+- 2026-12-13 **Both devices now use the project's own ESP-IDF settings** (power management, tickless idle, Bluetooth modem sleep, the Bluetooth host's memory in the PSRAM); needed for the
+  sleeping Bluetooth link. Flash three images (bootloader, partition table, application) when moving from an older build
+- 2026-12-13 **Bluetooth LE TNC (experimental, pager and T-Deck Plus):** a phone APRS app sees every packet the pager hears and can have messages sent through it (KISS over Bluetooth LE);
+  one switch, off at every power-on; on battery the pager sleeps with the link up (about 15 mA for the whole pager, radio and Bluetooth link together, with the screen dark; measured on the pager, the T-Deck draws more); "Phone may send" is in the menu and on the phone page ([details](ble-tnc.md))
 - 2026-12-11 **Digipeater (experimental):** repeats plain LoRa APRS packets (fill-in or wide), off at every power-on, 3.5 s wait with cancel when another station repeats first,
   30 s duplicate check, optional moving stations only; switched on in Settings, Digipeater (a relay icon shows on the map while it is on); "moving stations only" is also on the phone page ([details](digipeater.md))
 - 2026-12-11 **LoRa Voice:** after each heard transmission the speech bytes can be printed on the USB log (key `k`), to make a recording of a call on a computer
