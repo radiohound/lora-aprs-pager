@@ -2,7 +2,10 @@
 
 Newest first. All releases are testing releases; what has and has not been tried is said in the [full feature list](full-readme.md#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
-### Not released yet
+### v0.1.0-alpha.14 (2026-12-14): Bluetooth LE TNC, the project's own ESP-IDF settings, both devices
+
+- 2026-12-14 **Bluetooth pairing:** a random 6 digit passkey for every pairing, shown big (spoken on the pager), then PHONE PAIRED or PAIRING FAILED; only a phone paired with the passkey may send; a failed pairing hangs up on the phone; the T-Deck does not speak the pairing
+- 2026-12-14 **Digipeater: moving stations only is on by default** (a saved setting is kept); tried on the air
 
 - 2026-12-13 **Always visible on the screen:** the spreading factor (SF7, SF12...) in a white-on-black box in the bottom row next to the clock; a Bluetooth icon (grey with a clock
   while waiting for a phone, blue when one is connected) in the icon column with the relay and padlock icons

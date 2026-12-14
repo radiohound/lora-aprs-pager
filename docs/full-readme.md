@@ -517,10 +517,14 @@ press RST alone to start the new firmware.
 
 **Flashing a release file instead of building** (see the Releases page). Put the pager in download mode first, then, with `esptool` installed:
 
-    # first install (or to start clean): the complete image. This ERASES the saved settings (call sign and so on)
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.8-tlora-pager-sx1262.bin
-    # update an already installed pager and keep its settings: only the application
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.8-tlora-pager-sx1262-app-only.bin
+    # first install, a start from scratch, or an update from alpha.13 or earlier: the complete image. This ERASES the saved settings (call sign and so on)
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.14-tlora-pager-sx1262.bin
+    # update a pager that already runs alpha.14 or later and keep its settings: only the application
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.14-tlora-pager-sx1262-app-only.bin
+
+**Alpha.14 changed the bootloader** (the project's own ESP-IDF settings, needed for Bluetooth that sleeps), so an application-only flash from an older release is
+not enough. The web installer writes all the parts and keeps your settings; by hand, write the complete image (above, settings erased) or all three images:
+bootloader at 0x0, partition table at 0x8000 and application at 0x10000 (`pio run -e app_release_sdk -t upload` does this for the pager, `-e tdeck_release_sdk` for the T-Deck Plus).
 
 The T-Deck Plus files have `tdeck-plus` in their names in place of `tlora-pager` and are used the same way (download mode: hold the trackball down,
 tap reset, let go). **Do not put one device's file on the other.**

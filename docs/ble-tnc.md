@@ -1,6 +1,6 @@
 # Bluetooth LE TNC (pager)
 
-DRAFT, written while the feature is still being tested (December 2026). Figures marked "measured" come from the battery gauge on two pagers; what is not yet
+Experimental, in release v0.1.0-alpha.14 (December 2026). Figures marked "measured" come from the battery gauge on two pagers; what is not yet
 tried is listed at the end. It runs on the **T-LoRa Pager and the T-Deck Plus**; the figures for the T-Deck are in the section "T-Deck Plus".
 
 The pager can act as a **Bluetooth LE TNC** (KISS over Bluetooth LE, the standard in github.com/hessu/aprs-specs, `BLE-KISS-API.md`). A phone APRS app that
