@@ -48,15 +48,17 @@ inline bool isProt(int k) { for (int j = 0; j < PROT_BITS; j++) if (PROT[j] == k
 inline int frameBit(const uint8_t *f, int k) { return (f[k / 8] >> (7 - k % 8)) & 1; }
 inline int spread(int i) { return (int)(((uint32_t)i * 151u) % PACKET_BITS); }
 
+// (plain functions, not lambdas: on the device's compiler a lambda that advanced a counter left it unchanged, and the packet came out as garbage)
+inline void putWord(uint8_t *pl, int &n, uint32_t d) { const uint32_t w = golayEnc(d); for (int i = 0; i < 24; i++) pl[n++] = (w >> i) & 1; }
+inline uint32_t getBits(const uint8_t *q, int &pos, int bits) { uint32_t w = 0; for (int i = 0; i < bits; i++) { w |= (uint32_t)q[pos] << i; pos++; } return w; }
 // frames: 6 frames of 6 bytes in packet order (see frameAt). hdrByte = kind << 4 | mode. slow = 2 bytes. Writes 53 bytes.
 inline void packPacket(uint8_t *out, uint8_t hdrByte, uint16_t seq, const uint8_t *slow, const uint8_t frames[FRAMES_PER_PACKET][FRAME_BYTES]) {
   golayInit();
   uint8_t pl[PACKET_BITS]; int n = 0;
-  auto word = [&](uint32_t d) { const uint32_t w = golayEnc(d); for (int i = 0; i < 24; i++) pl[n++] = (w >> i) & 1; };
   const uint32_t h = (uint32_t)hdrByte | ((uint32_t)seq << 8);
-  word(h & 0xFFF); word((h >> 12) & 0xFFF);
+  putWord(pl, n, h & 0xFFF); putWord(pl, n, (h >> 12) & 0xFFF);
   for (int s = 0; s < 2; s++) for (int i = 0; i < 8; i++) pl[n++] = (slow[s] >> i) & 1;
-  for (int z = 0; z < FRAMES_PER_PACKET; z++) { uint32_t d = 0; for (int j = 0; j < PROT_BITS; j++) d |= (uint32_t)frameBit(frames[z], PROT[j]) << j; word(d); }
+  for (int z = 0; z < FRAMES_PER_PACKET; z++) { uint32_t d = 0; for (int j = 0; j < PROT_BITS; j++) d |= (uint32_t)frameBit(frames[z], PROT[j]) << j; putWord(pl, n, d); }
   for (int z = 0; z < FRAMES_PER_PACKET; z++) for (int k = 0; k < FRAME_BITS; k++) if (!isProt(k)) pl[n++] = frameBit(frames[z], k);
   uint8_t a[PACKET_BITS]; for (int i = 0; i < PACKET_BITS; i++) a[spread(i)] = pl[i];
   memset(out, 0, PACKET_BYTES); for (int i = 0; i < PACKET_BITS; i++) if (a[i]) out[i / 8] |= (uint8_t)(1 << (i % 8));
@@ -78,19 +80,18 @@ inline bool unpackPacket(const uint8_t *in, int len, Unpacked &u) {
   golayInit();
   uint8_t q[PACKET_BITS]; for (int i = 0; i < PACKET_BITS; i++) q[i] = (in[spread(i) / 8] >> (spread(i) % 8)) & 1;
   int pos = 0;
-  auto get = [&](int bits) { uint32_t w = 0; for (int i = 0; i < bits; i++) w |= (uint32_t)q[pos++] << i; return w; };
   int sum = 0;
-  uint32_t d0 = golayDec(get(24), u.hdrDist[0]), d1 = golayDec(get(24), u.hdrDist[1]);
+  uint32_t d0 = golayDec(getBits(q, pos, 24), u.hdrDist[0]); uint32_t d1 = golayDec(getBits(q, pos, 24), u.hdrDist[1]);
   sum += u.hdrDist[0] + u.hdrDist[1];
   u.hdrOk = u.hdrDist[0] <= 3 && u.hdrDist[1] <= 3;
   const uint32_t h = d0 | (d1 << 12); u.hdrByte = (uint8_t)(h & 0xFF); u.seq = (uint16_t)(h >> 8);
-  u.slow[0] = (uint8_t)get(8); u.slow[1] = (uint8_t)get(8);
+  u.slow[0] = (uint8_t)getBits(q, pos, 8); u.slow[1] = (uint8_t)getBits(q, pos, 8);
   memset(u.frame, 0, sizeof u.frame);
   for (int z = 0; z < FRAMES_PER_PACKET; z++) {
-    const uint32_t d = golayDec(get(24), u.frameDist[z]); sum += u.frameDist[z]; u.frameOk[z] = u.frameDist[z] <= 3;
+    const uint32_t d = golayDec(getBits(q, pos, 24), u.frameDist[z]); sum += u.frameDist[z]; u.frameOk[z] = u.frameDist[z] <= 3;
     for (int j = 0; j < PROT_BITS; j++) if ((d >> j) & 1) u.frame[z][PROT[j] / 8] |= (uint8_t)(0x80 >> (PROT[j] % 8));
   }
-  for (int z = 0; z < FRAMES_PER_PACKET; z++) for (int k = 0; k < FRAME_BITS; k++) if (!isProt(k)) { if (q[pos++]) u.frame[z][k / 8] |= (uint8_t)(0x80 >> (k % 8)); }
+  for (int z = 0; z < FRAMES_PER_PACKET; z++) for (int k = 0; k < FRAME_BITS; k++) if (!isProt(k)) { const int bit = q[pos]; pos++; if (bit) u.frame[z][k / 8] |= (uint8_t)(0x80 >> (k % 8)); }
   u.avgDist = sum / 8.0f; u.totalFixed = sum;
   return true;
 }
