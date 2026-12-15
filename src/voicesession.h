@@ -7,6 +7,8 @@
 #pragma once
 #include <esp_task_wdt.h>
 #include "voicelink.h"
+#include "voicefec.h"
+#include "voicefill.h"
 #include "pstable.h"
 
 struct VsHw {
@@ -103,6 +105,9 @@ static bool vsRxSlow = false; static vl::SlowRx vsSlowRx; static int vsThirdDrop
 static bool vsHaveRx = false; static float vsRxRssiLast = 0, vsRxSnrLast = 0;                                // how WE heard the other side's last transmission (goes into our slow data)
 static uint8_t vsLastFrame[8]; static bool vsHaveLast = false; static int vsLostRun = 0; static volatile int vsConcealed = 0;
 static volatile int vsDamaged = 0, vsHeaderBad = 0; static float vsDmgSnrSum = 0, vsDmgRssiSum = 0;      // packets that arrived with a bad CRC (right length: damaged; any other length: header errors); not played, only counted. Step 1 of the loss-protection plan
+// 2400 EC (voicefec.h): the frames of the transmission by number (frame f is block f/6, number f%6 in it), kept in PSRAM, and whether each one is there:
+// 0 missing, 1 heard in a packet whose CRC was good, 2 repaired from a damaged packet. Playback reads frames, not packets.
+static vfill::EcRx vsEc;
 static int vsPlayIdx = 0, vsRxMode = vl::MODE_2400; static bool vsRxBackup = false, vsBackup = false;
 static CODEC2 *vsDec7 = nullptr;                    // 700C decoder for filling a lost packet from the next one's backup copy
 static volatile uint32_t vsLastPkt = 0; static uint32_t vsFirstPkt = 0;
@@ -112,11 +117,41 @@ static int16_t (*vsRingP)[8192] = nullptr;
 static int vsRingN = 0, vsRingPos = 0;
 
 static void vsRxReset() {
+  vsEc.reset();
   vsDamaged = 0; vsHeaderBad = 0; vsDmgSnrSum = vsDmgRssiSum = 0;
   memset(vsSlots, 0, sizeof(VsSlot) * vl::MAX_PACKETS); vsMax = -1; vsTotal = -1; vsPlayIdx = 0; vsEnd = false; vsPlayDone = false; vsRingN = vsRingPos = 0; vsRepaired = 0; vsConcealed = 0; vsHaveLast = false; vsLostRun = 0; vsSlowRx.reset(); vsThirdDropped = 0; vsUi.peerCallOk = false; vsUi.listenOk = false; vsUi.havePos = false; vsUi.haveSig = false; vsUi.sigKnown = false; vsUi.thirdAt = 0; vsUi.slowOn = false; vsUi.dataVer++;
   memset(vsUpHist, 0, sizeof vsUpHist); vsUi.rxGot = vsUi.rxTotal = 0; vsUi.traceN = 0; vsUi.traceMic = false;
 }
+// The slow data bytes (call sign, position, report) of a good packet; false = they say the packet is from another station: ignore it.
+static bool vsSlowIn(uint16_t seq, const uint8_t *two, uint32_t now) {
+      const int got = vsSlowRx.put(seq, two);
+      if (vsSlowRx.talkerOk && vsPeer[0] && !vl::sameCall(vsSlowRx.talker, vsPeer)) { vsThirdDropped++; strncpy(vsUi.thirdCall, vsSlowRx.talker, 11); vsUi.thirdCall[11] = 0; vsUi.thirdAt = now ? now : 1; vsUi.dataVer++; if (vsThirdDropped == 1) Serial.printf("voice: packet %d says it is from %s, not %s: another station on the channel, ignored\n", (int)seq, vsSlowRx.talker, vsPeer); return false; }
+      if (got & vl::SlowRx::GOT_TALKER) { strncpy(vsUi.peerCall, vsSlowRx.talker, 11); vsUi.peerCall[11] = 0; vsUi.peerCallOk = true; Serial.printf("voice: slow data: talker is %s (packet %d, %.1f s)\n", vsSlowRx.talker, (int)seq, (seq + 1) * vl::packetMs(vsRxMode) / 1000.0f); }
+      if ((got & vl::SlowRx::GOT_LISTENER) && vsSlowRx.listenerOk) { strncpy(vsUi.listenCall, vsSlowRx.listener, 11); vsUi.listenCall[11] = 0; vsUi.listenOk = true; } if ((got & vl::SlowRx::GOT_LISTENER) && vsSlowRx.listenerOk) Serial.printf("voice: slow data: addressed to %s (packet %d)\n", vsSlowRx.listener, (int)seq);
+      if (got & vl::SlowRx::GOT_POS) { vsUi.havePos = vsSlowRx.posFix; vsUi.peerLat = vsSlowRx.lat; vsUi.peerLon = vsSlowRx.lon; vsUi.posAt = now; if (vsSlowRx.posUpdates == 1) { if (vsSlowRx.posFix) Serial.printf("voice: slow data: talker's position %.5f, %.5f (packet %d, %.1f s)\n", vsSlowRx.lat, vsSlowRx.lon, (int)seq, (seq + 1) * vl::packetMs(vsRxMode) / 1000.0f); else Serial.printf("voice: slow data: talker has no position fix (packet %d)\n", (int)seq); } }
+      if (got) vsUi.dataVer++;
+      if (got & vl::SlowRx::GOT_REPORT) { vsUi.sigKnown = true; vsUi.haveSig = vsSlowRx.repHeard; vsUi.sigRssi = vsSlowRx.rssi; vsUi.sigSnr = vsSlowRx.snr; if (vsSlowRx.repHeard) Serial.printf("voice: slow data: the talker heard our last transmission at RSSI %d dBm, SNR %.1f dB\n", vsSlowRx.rssi, vsSlowRx.snr); else Serial.println("voice: slow data: the talker has not heard us yet"); }
+  return true;
+}
+// 2400 EC: a voice packet, with a good CRC or a damaged one (then only if the Golay words say its header is believable).
+static void vsHandleEc(const uint8_t *p, int len, float rssi, float snr, bool crcGood) {
+  vf::Unpacked u; if (!vsEc.fr || !vf::unpackPacket(p, len, u) || !u.hdrOk) return;
+  if ((u.hdrByte >> 4) != vl::K_VOICE || (u.hdrByte & 15) != vl::MODE_2400EC || u.seq >= vl::MAX_PACKETS) return;
+  const int seq = u.seq; const uint32_t now = millis();
+  if (!crcGood && (u.avgDist > 2.0f || seq > (vsMax < 0 ? 20 : vsMax + 20))) return;                   // too damaged to believe, or a sequence number that cannot be right
+  if (crcGood && vsDropEvery > 0 && seq % vsDropEvery == vsDropEvery - 1) { if (seq > vsMax) vsMax = seq; vsEc.maxSeq = vsMax; vsLastPkt = now; vs.heard(); return; }       // test: pretend this one was lost
+  if (crcGood && vsRxSlow && !vsSlowIn(seq, u.slow, now)) return;                                       // slow data of a damaged packet is never used
+  const int stored = vsEc.store(u, crcGood);
+  if (crcGood) {
+    for (int k = 0; k < vf::FRAMES_PER_PACKET; k++) memcpy(vsSlots[seq].d + k * 6, u.frame[k], 6);        // the frames in packet order (for the 'cap' dump)
+    if (vl::isLastPacket(p, len, vl::MODE_2400EC, false, true) && !vsEnd) { vsTotal = seq + 1; vsEnd = true; vsEc.total = vsTotal; vsEc.ended = true; vsUi.rxTotal = vsTotal; Serial.printf("voice: the last packet (number %d) said so: end of the transmission\n", seq); }
+    __sync_synchronize(); vsSlots[seq].got = true; vsRssi[seq] = rssi; vsSnr[seq] = snr;
+    vsUi.rssi = rssi; vsUi.snr = snr; vsTrace((int)lroundf(rssi)); vsUi.rxGot++;
+  } else if (stored > 0) { if (vsDump) Serial.printf("voice: damaged packet %d repaired: %d bits corrected in its words, %d frame(s) taken\n", seq, u.totalFixed, stored); }
+  if (seq > vsMax) vsMax = seq; vsEc.maxSeq = vsMax; vsLastPkt = now; vsUi.rxTotal = vsMax + 1; vs.heard();
+}
 static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
+  if (vsReceiving && vl::isEC(vsRxMode) && len >= vf::PACKET_BYTES) { vsHandleEc(p, len, rssi, snr, true); return; }       // 2400 EC voice packets have no plain header: anything this long during such a transmission is one
   vl::Kind k; int mode; uint16_t seq; if (!vl::getHeader(p, len, k, mode, seq)) return;
   const uint32_t now = millis();
   if (k == vl::K_HELLO) { char who[12]; if (vl::unpackHello(p, len, who) && !strcasecmp(who, vsPeer)) vs.heard(); return; }
@@ -130,22 +165,14 @@ static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
     if (vsDropEvery > 0 && seq % vsDropEvery == vsDropEvery - 1) { if ((int)seq > vsMax) vsMax = seq; vsLastPkt = now; vs.heard(); return; }       // test: pretend this one was lost (it still counts as the sequence moving on)
     const int bkOff = 3 + vl::payloadBytes(mode), slOff = bkOff + (vsRxBackup ? vl::BACKUP_BYTES : 0);
     const bool hasSlow = vsRxSlow && len >= slOff + vl::SLOW_BYTES;
-    if (hasSlow) {
-      const int got = vsSlowRx.put(seq, p + slOff);
-      if (vsSlowRx.talkerOk && vsPeer[0] && !vl::sameCall(vsSlowRx.talker, vsPeer)) { vsThirdDropped++; strncpy(vsUi.thirdCall, vsSlowRx.talker, 11); vsUi.thirdCall[11] = 0; vsUi.thirdAt = now ? now : 1; vsUi.dataVer++; if (vsThirdDropped == 1) Serial.printf("voice: packet %d says it is from %s, not %s: another station on the channel, ignored\n", (int)seq, vsSlowRx.talker, vsPeer); return; }
-      if (got & vl::SlowRx::GOT_TALKER) { strncpy(vsUi.peerCall, vsSlowRx.talker, 11); vsUi.peerCall[11] = 0; vsUi.peerCallOk = true; Serial.printf("voice: slow data: talker is %s (packet %d, %.1f s)\n", vsSlowRx.talker, (int)seq, (seq + 1) * 0.16f); }
-      if ((got & vl::SlowRx::GOT_LISTENER) && vsSlowRx.listenerOk) { strncpy(vsUi.listenCall, vsSlowRx.listener, 11); vsUi.listenCall[11] = 0; vsUi.listenOk = true; } if ((got & vl::SlowRx::GOT_LISTENER) && vsSlowRx.listenerOk) Serial.printf("voice: slow data: addressed to %s (packet %d)\n", vsSlowRx.listener, (int)seq);
-      if (got & vl::SlowRx::GOT_POS) { vsUi.havePos = vsSlowRx.posFix; vsUi.peerLat = vsSlowRx.lat; vsUi.peerLon = vsSlowRx.lon; vsUi.posAt = now; if (vsSlowRx.posUpdates == 1) { if (vsSlowRx.posFix) Serial.printf("voice: slow data: talker's position %.5f, %.5f (packet %d, %.1f s)\n", vsSlowRx.lat, vsSlowRx.lon, (int)seq, (seq + 1) * 0.16f); else Serial.printf("voice: slow data: talker has no position fix (packet %d)\n", (int)seq); } }
-      if (got) vsUi.dataVer++;
-      if (got & vl::SlowRx::GOT_REPORT) { vsUi.sigKnown = true; vsUi.haveSig = vsSlowRx.repHeard; vsUi.sigRssi = vsSlowRx.rssi; vsUi.sigSnr = vsSlowRx.snr; if (vsSlowRx.repHeard) Serial.printf("voice: slow data: the talker heard our last transmission at RSSI %d dBm, SNR %.1f dB\n", vsSlowRx.rssi, vsSlowRx.snr); else Serial.println("voice: slow data: the talker has not heard us yet"); }
-    }
+    if (hasSlow && !vsSlowIn(seq, p + slOff, now)) return;
     memcpy(vsSlots[seq].d, p + 3, vl::payloadBytes(mode));
     if (vsRxBackup && len >= 3 + vl::payloadBytes(mode) + vl::BACKUP_BYTES) { memcpy(vsSlots[seq].bk, p + bkOff, vl::BACKUP_BYTES); vsSlots[seq].gotBk = true; }
     if (hasSlow && vl::isLastPacket(p, len, mode, vsRxBackup, true) && !vsEnd) { vsTotal = seq + 1; vsEnd = true; vsUi.rxTotal = vsTotal; Serial.printf("voice: the last packet (number %d) said so: end of the transmission\n", (int)seq); }       // no need to wait for the END packet or the silence timeout
     __sync_synchronize(); vsSlots[seq].got = true; vsRssi[seq] = rssi; vsSnr[seq] = snr; if ((int)seq > vsMax) vsMax = seq; vsLastPkt = now;
     vsUi.rssi = rssi; vsUi.snr = snr; vsTrace((int)lroundf(rssi)); vsUi.rxGot++; vsUi.rxTotal = vsMax + 1; vs.heard();
   } else if (k == vl::K_END && len >= 5 && vsReceiving) {
-    vsTotal = p[3] | (p[4] << 8); vsEnd = true; vsLastPkt = now; vsUi.rxTotal = vsTotal; vs.heard();
+    vsTotal = p[3] | (p[4] << 8); vsEnd = true; vsEc.total = vsTotal; vsEc.ended = true; vsLastPkt = now; vsUi.rxTotal = vsTotal; vs.heard();
   }
 }
 static void vsPoll() {
@@ -156,13 +183,29 @@ static void vsPoll() {
   else if (st == RADIOLIB_ERR_CRC_MISMATCH && vsReceiving) {                  // arrived, but damaged: counted, never played (the mode comes from the session, not from the damaged bytes)
     if (vl::isDamagedVoiceLen(len, vsRxMode, vsRxBackup, vsRxSlow)) {
       vsDamaged++; vsDmgSnrSum += snr; vsDmgRssiSum += rssi;
+      if (vl::isEC(vsRxMode)) vsHandleEc(b, len, rssi, snr, false);            // 2400 EC: try to repair it
       if (vsDump) { Serial.printf("voice: damaged packet %d: %d bytes, RSSI %.0f SNR %.1f:", (int)vsDamaged, len, rssi, snr); for (int i = 0; i < len; i++) Serial.printf(" %02x", b[i]); Serial.println(); }
     } else { vsHeaderBad++; if (vsDump) Serial.printf("voice: bad CRC, %d bytes (not a voice packet length): header error %d, RSSI %.0f SNR %.1f\n", len, (int)vsHeaderBad, rssi, snr); }
   }
   vsR->startReceive();
 }
 static int16_t vsPcm[vl::FRAMES * 160]; static int vsDecFrames = 0;      // the packet being decoded, one frame (7 ms) at a time so the radio is never left waiting long
+// 2400 EC playback: blocks of 6 frames (120 ms). Block b is played once packet b+1 has been passed (it carries b's odd frames); a frame that never arrived is guessed
+// from its neighbours (voicefill.h): one lost frame is filled from both sides, two get a quiet repeat, three or more are silence.
+static bool vsFeedEc() {
+  if (vsRingN - vsRingPos >= 4096) return true;
+  if (vsRingPos > 0 && vsRingN + 2560 > (int)(sizeof vsRing / 2)) { memmove(vsRing, vsRing + vsRingPos, (vsRingN - vsRingPos) * 2); vsRingN -= vsRingPos; vsRingPos = 0; }
+  if (vsEnd && vsPlayIdx >= vsTotal - 1) { vsPlayDone = true; return false; }
+  if (vsPlayIdx + 1 <= vsMax || vsEnd) {
+    int16_t *o = vsPcm + vsDecFrames * 160; vsEc.play(vsPlayIdx * 6 + vsDecFrames, o, [&](const uint8_t *fr) { codec2_decode(vsDec, o, (unsigned char *)fr); });
+    if (++vsDecFrames < 6) return true;
+    vsDecFrames = 0; vsUpsample(vsPcm, 6 * 160, vsRing + vsRingN); vsRingN += 1920; vsPlayIdx++; return true;
+  }
+  if (millis() - vsLastPkt > 1500) { vsPlayDone = true; return false; }
+  return false;
+}
 static bool vsFeed() {                                                // decodes packet vsPlayIdx (or silence for a lost one) into the ring, 16 kHz
+  if (vl::isEC(vsRxMode)) return vsFeedEc();
   if (vsRingN - vsRingPos >= 4096) return true;                       // decode ahead: a packet takes eight steps, and the speaker takes 256 samples a step
   if (vsRingPos > 0 && vsRingN + 2560 > (int)(sizeof vsRing / 2)) { memmove(vsRing, vsRing + vsRingPos, (vsRingN - vsRingPos) * 2); vsRingN -= vsRingPos; vsRingPos = 0; }
   if (vsEnd && vsPlayIdx >= vsTotal) { vsPlayDone = true; return false; }
@@ -265,6 +308,8 @@ static void vsReceiveSession() {
   }
   const bool report = !vsMonitor && n > 0 && vs.sessionOn() && !vs.endRequested();
   Serial.printf("voice: heard a transmission: got %d of %d packets, damaged %d, missing %d, header errors %d, total %s; RSSI avg %.0f worst %.0f; played for %lu ms; backup copy %s, %d lost packet(s) filled in from it; %d lost packet(s) concealed by repeating the last sound (%s)%s; slow data %s%s%s, %d position update(s), %d packet(s) ignored as another station's; %s\n", got, n, (int)vsDamaged, vl::missingPackets(n, got, vsDamaged), (int)vsHeaderBad, vsEnd ? "known" : "NOT known (the end was lost: more may be missing)", got ? rs / got : 0, rmin, (unsigned long)(millis() - p0), vsRxBackup ? "sent" : "not sent", (int)vsRepaired, (int)vsConcealed, vsConceal ? "on" : "off", vsDropEvery ? " [test: dropping packets on purpose]" : "", vsRxSlow ? "announced" : "not announced", vsSlowRx.talkerOk ? ", talker " : "", vsSlowRx.talkerOk ? vsSlowRx.talker : "", vsSlowRx.posUpdates, vsThirdDropped, report ? "sending the report" : "no report");
+  if (vl::isEC(vsRxMode)) { int c1 = 0, c2 = 0; for (int f = 0; f < 6 * (n > 0 ? n - 1 : 0) && f < vl::MAX_PACKETS * 6; f++) { if (vsEc.ok[f] == 1) c1++; else if (vsEc.ok[f] == 2) c2++; }
+    Serial.printf("voice: 2400 EC: %d of %d damaged packet(s) repaired (%d frames taken from them); frames: %d heard clean, %d repaired, %d guessed, %d silent\n", vsEc.fixedPk, (int)vsDamaged, vsEc.fixedFr, c1, c2, vsEc.guessed, vsEc.silent); }
   if (report) vsSendReport(got, n, rs, rmin, ss);
   vsR->startReceive();
 }
@@ -333,8 +378,8 @@ static void vsTransmit() {
   vsR->standby();
   if (vsR->scanChannel() == RADIOLIB_LORA_DETECTED) { vsNote("Channel busy"); vsR->startReceive(); return; }
   vsFlag = false;
-  const int mode = vsMode, bpf = vl::frameBytes(mode), fpp = vl::framesPer(mode), fsm = vl::frameSamples(mode), MAXPK = 187;           // 187 packets of 160 ms: 30 s at most
-  CODEC2 *c700 = vsBackup ? codec2_create(CODEC2_MODE_700C) : nullptr; const bool bk = c700 != nullptr;     // the backup copy (700C encoder) if it is on and could be made
+  const int mode = vsMode, bpf = vl::frameBytes(mode), fpp = vl::framesPer(mode), fsm = vl::frameSamples(mode), MAXPK = vl::isEC(mode) ? 251 : 187;           // 187 packets of 160 ms: 30 s at most
+  CODEC2 *c700 = (vsBackup && !vl::isEC(mode)) ? codec2_create(CODEC2_MODE_700C) : nullptr; const bool bk = c700 != nullptr;     // the backup copy (700C encoder) if it is on and could be made
   uint8_t cfg[20]; int n = vl::putHeader(cfg, vl::K_CFG, mode, 0); cfg[n++] = (uint8_t)vsSf; cfg[n++] = (uint8_t)((bk ? vl::CFG_BACKUP : 0) | vl::CFG_SLOW); cfg[n++] = (uint8_t)mode;
   const int cl = min<int>(strlen(vsMe), 9); memcpy(cfg + n, vsMe, cl); n += cl;
   if (!vs.sendBlocking(cfg, n)) { vsNote("Not sent"); if (c700) codec2_destroy(c700); vsR->startReceive(); return; }
@@ -344,6 +389,7 @@ static void vsTransmit() {
   vsMode_(1); vsUi.traceN = 0; vsUi.traceMic = true; vsUi.haveReport = false;
   memset(vsDecHist, 0, sizeof vsDecHist); vsDecPhase = 0;
   static int16_t acc[1024], acc2[2048]; int accN = 0, acc2N = 0; static uint8_t pk[96]; int frames = 0, seq = 0; bool busy = false;
+  uint8_t ecCur[6][6] = {{0}}, ecPrev[6][6] = {{0}};                       // 2400 EC: the frames of this block and of the one before (the odd ones of that go out in this packet)
   uint8_t cur700[16] = {0}, prev700[16] = {0}; int f700 = 0;                 // the 700C frames of this packet's speech, and of the previous packet's
   int16_t blk[256], dec8[256]; const uint32_t t0 = millis(); long peak = 0, blockPeak = 0; int blocks = 0;
   uint32_t wMax = 0, e3Max = 0, e7Max = 0, fMax = 0; int over = 0, late = 0; long lateMax = 0, firstOff = -1000000;        // timing: the work per 16 ms microphone block, one encode, preparing one packet, packets prepared late
@@ -351,9 +397,18 @@ static void vsTransmit() {
   auto mkBlock = [&]() { double la = 0, lo = 0; const bool fix = vs.myPos && vs.myPos(&la, &lo); vl::slowBlock(slowBlk, vsMe, vsPeer, fix, la, lo, vsHaveRx, vsRxRssiLast, vsRxSnrLast); };
   mkBlock();
   auto flush = [&](bool last = false) {
-    const uint32_t f0 = micros(); const long off = (long)(millis() - t0) - (long)(seq + 1) * 160;     // how far past the moment this packet's speech was complete
+    const uint32_t f0 = micros(); const long off = (long)(millis() - t0) - (long)(seq + 1) * vl::packetMs(mode);     // how far past the moment this packet's speech was complete
     if (firstOff == -1000000) firstOff = off; const long lt = off - firstOff; if (lt > 40) late++; if (lt > lateMax) lateMax = lt;
     if (busy && !vsWaitTx(400)) busy = false;
+    if (vl::isEC(mode)) {
+      uint8_t fr6[6][6], two[2]; for (int k = 0; k < 6; k++) memcpy(fr6[k], (k % 2 == 0) ? ecCur[k] : ecPrev[k], 6);
+      if (seq % vl::SLOW_CYCLE == 0) mkBlock();
+      vl::slowBytes(slowBlk, seq, two); vf::packPacket(pk, (uint8_t)((vl::K_VOICE << 4) | mode), (uint16_t)seq, two, fr6); int el = vf::PACKET_BYTES;
+      if (last) pk[el++] = vl::EOT_BYTE;
+      if (vs.sendStart(pk, el)) busy = true;
+      memcpy(ecPrev, ecCur, sizeof ecPrev); memset(ecCur, 0, sizeof ecCur);
+      seq++; frames = 0; const uint32_t fd2 = micros() - f0; if (fd2 > fMax) fMax = fd2; return;
+    }
     vl::putHeader(pk, vl::K_VOICE, mode, (uint16_t)seq);
     int plen = 3 + fpp * bpf;
     if (bk) {
@@ -378,7 +433,7 @@ static void vsTransmit() {
     if (bk) { memcpy(acc2 + acc2N, dec8, d * 2); acc2N += d;
       while (acc2N >= 320 && f700 < 4) { const uint32_t e = micros(); codec2_encode(c700, cur700 + f700 * 4, acc2); const uint32_t ed = micros() - e; if (ed > e7Max) e7Max = ed; acc2N -= 320; memmove(acc2, acc2 + 320, acc2N * 2); f700++; } }       // the same speech again, 40 ms frames
     while (accN >= fsm) {
-      const uint32_t e = micros(); codec2_encode(c, pk + 3 + frames * bpf, acc); const uint32_t ed = micros() - e; if (ed > e3Max) e3Max = ed; accN -= fsm; memmove(acc, acc + fsm, accN * 2); frames++;
+      const uint32_t e = micros(); codec2_encode(c, vl::isEC(mode) ? ecCur[frames] : pk + 3 + frames * bpf, acc); const uint32_t ed = micros() - e; if (ed > e3Max) e3Max = ed; accN -= fsm; memmove(acc, acc + fsm, accN * 2); frames++;
       if (frames == fpp) flush();
     }
     if (busy && vsFlag) { vsFlag = false; vsR->finishTransmit(); busy = false; }
@@ -386,12 +441,15 @@ static void vsTransmit() {
     const uint32_t wd = micros() - tb; if (wd > wMax) wMax = wd; if (wd > 16000) over++;
   }
   const uint32_t loopMs = millis() - t0;                                                                  // how long the microphone loop ran (the packet wait and the end packet come after)
-  if (frames > 0 || seq > 0) { int16_t z[320] = {0}; while (frames < fpp) { codec2_encode(c, pk + 3 + frames * bpf, z); frames++; } flush(true); }       // the last packet (speech padded with silence) carries the end byte
+  if (vl::isEC(mode)) {                                                                                    // 2400 EC: the unfinished block (padded with silence), then one more packet with the odd frames of the last block and the end byte
+    if (frames > 0) { int16_t z[320] = {0}; while (frames < fpp) { codec2_encode(c, ecCur[frames], z); frames++; } flush(false); }
+    if (seq > 0) flush(true);
+  } else if (frames > 0 || seq > 0) { int16_t z[320] = {0}; while (frames < fpp) { codec2_encode(c, pk + 3 + frames * bpf, z); frames++; } flush(true); }       // the last packet (speech padded with silence) carries the end byte
   if (busy) vsWaitTx(400);
   codec2_destroy(c); if (c700) codec2_destroy(c700); vs.micStop();
   uint8_t end[20]; int m = vl::putHeader(end, vl::K_END, mode, 0); end[m++] = (uint8_t)seq; end[m++] = (uint8_t)(seq >> 8); memcpy(end + m, vsMe, cl); m += cl;
   vs.sendBlocking(end, m);
-  Serial.printf("voice: sent %d packets (%.1f s) in %lu ms; microphone peak %ld; backup copy %s\n", seq, seq * 0.16f, (unsigned long)(millis() - t0), peak, vsBackup ? "on" : "off");
+  Serial.printf("voice: sent %d packets (%.1f s) in %lu ms; microphone peak %ld; backup copy %s\n", seq, seq * vl::packetMs(mode) / 1000.0f, (unsigned long)(millis() - t0), peak, vsBackup ? "on" : "off");
   Serial.printf("voice: timing (cpu %d MHz): work per 16 ms microphone block, worst %lu us, over 16 ms %d times; one speech encode worst %lu us, one 700C encode worst %lu us; preparing a packet worst %lu us; packets more than 40 ms late %d (worst %ld ms); microphone blocks %d in %lu ms of microphone time (%lu ms of sound read; a shortfall would be sound lost)\n",
                 (int)getCpuFrequencyMhz(), (unsigned long)wMax, over, (unsigned long)e3Max, (unsigned long)e7Max, (unsigned long)fMax, late, lateMax, blocks, (unsigned long)loopMs, (unsigned long)blocks * 16);
   vsMode_(0); vsFlag = false; vsR->startReceive();
@@ -411,7 +469,7 @@ static void vsTransmit() {
 // The session: until the call is over. `peer` and our call sign come from the call, mode/sf/dbm from its settings.
 static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *peer, int mode, int sf, int dbm, float gain, bool backup = false, bool monitor = false) {
   vsMonitor = monitor; vsBackup = backup; vs = hw; vsR = radio; strncpy(vsMe, me, 11); vsMe[11] = 0; strncpy(vsPeer, peer, 11); vsPeer[11] = 0; vsMode = mode; vsSf = sf; vsDbm = dbm; vsTxGain = gain;
-  if (!vsSlots) { vsSlots = (VsSlot *)ps_calloc(vl::MAX_PACKETS, sizeof(VsSlot)); vsRssi = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsSnr = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsFirInit(); }
+  if (!vsSlots) { vsEc.maxFrames = vl::MAX_PACKETS * 6; vsEc.fr = (uint8_t (*)[6])ps_calloc((size_t)vsEc.maxFrames, 6); vsEc.ok = (uint8_t *)ps_calloc((size_t)vsEc.maxFrames, 1); vsSlots = (VsSlot *)ps_calloc(vl::MAX_PACKETS, sizeof(VsSlot)); vsRssi = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsSnr = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsFirInit(); }
 #ifdef VS_SPLIT_AUDIO
   if (!spkI2cLock) spkI2cLock = xSemaphoreCreateMutex();
   if (!vsTask) { vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; const BaseType_t ok = xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0);
