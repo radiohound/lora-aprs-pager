@@ -15,7 +15,7 @@ int main() {
     expect(ok, "1 to 3 wrong bits (parity bit included) are corrected and counted");
     for (int t = 0; t < 20000; t++) { uint32_t d = rnd() & 0xFFF; int dist; golayDec(flipRand(golayEnc(d), 4), dist); ok2 = ok2 && dist >= 4; }
     expect(ok2, "4 wrong bits are always flagged (distance 4 or more)"); }
-  { bool ok = true; for (int t = 0; t < 300; t++) { uint32_t w = rnd() & 0xFFFFFF, e = rnd() & 3 ? rnd() & 0xFFFFFF : w; int d1, d2; uint32_t a = golayDec(w, d1), b = refDec(w, d2); if (d2 <= 3) ok = ok && a == b && d1 == d2; else ok = ok && d1 >= 4; (void)e; } expect(ok, "agrees with a brute-force nearest-codeword search on random words"); }
+  { bool ok = true; for (int t = 0; t < 3000; t++) { uint32_t w = rnd() & 0xFFFFFF; int d1, d2; uint32_t a = golayDec(w, d1), b = refDec(w, d2); if (d2 <= 3) ok = ok && a == b && d1 == d2; else ok = ok && d1 >= 4; } expect(ok, "agrees with a brute-force nearest-codeword search on random words"); }
   // packets
   uint8_t fr[6][6], slow[2], pk[53]; for (int i = 0; i < 6; i++) for (int j = 0; j < 6; j++) fr[i][j] = rnd(); slow[0] = rnd(); slow[1] = rnd();
   packPacket(pk, 0x21, 0xABCD, slow, fr);
@@ -44,8 +44,10 @@ int main() {
   { const int B = 40; int seen[6 * B + 6]; memset(seen, 0, sizeof seen); bool ok = true;
     for (int p = 0; p <= B; p++) for (int k = 0; k < 6; k++) { int f = frameIndex(p, k); if (f < 0) { ok = ok && p == 0 && k % 2 == 1; continue; } if (f >= 6 * B) { ok = ok && p == B && k % 2 == 0; continue; } seen[f]++; }
     for (int f = 0; f < 6 * B; f++) ok = ok && seen[f] == 1; expect(ok, "every frame is carried by exactly one packet; the first has no odd frames, the extra last one no even ones"); }
-  { bool ok = true; for (int p = 1; p < 50; p++) for (int k = 0; k < 5; k++) ok = ok && frameIndex(p, k) != frameIndex(p, k + 1) - 1 + 0 * k; /* neighbours in one packet are 2 apart */
-    for (int p = 1; p < 50; p++) for (int k = 0; k < 6; k++) for (int j = k + 1; j < 6; j++) { int a = frameIndex(p, k), b = frameIndex(p, j); ok = ok && (a > b ? a - b : b - a) >= 1 && a != b; }
-    expect(ok, "a packet never carries two neighbouring frames of the same block"); }
+  { bool ok = true, two = false; for (int p = 1; p < 60; p++) {          // lose packet p whole: which frames go, and how long are the runs
+      bool lost[6 * 62 + 6] = {0}; for (int k = 0; k < 6; k++) { int f = frameIndex(p, k); if (f >= 0) lost[f] = true; }
+      int run = 0, best = 0; for (int f = 0; f < 6 * 62; f++) { run = lost[f] ? run + 1 : 0; if (run > best) best = run; if (run == 2) two = true; }
+      ok = ok && best <= 2; }
+    expect(ok && two, "losing a whole packet leaves holes of one frame, or two where the blocks meet, never more"); }
   if (!fails) printf("all voicefec tests passed\n"); return fails ? 1 : 0;
 }

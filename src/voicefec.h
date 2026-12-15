@@ -36,6 +36,7 @@ inline void golayInit() {
 inline uint32_t golayEnc(uint32_t d12) { d12 &= 0xFFF; const uint32_t c = (d12 << 11) | golayRem(d12 << 11); return (c << 1) | (uint32_t)(pop32(c) & 1); }
 // Decodes a 24-bit word. dist = how many bits had to change (0..3 corrected for sure; 4 means "damaged beyond repair", the data is then not to be trusted).
 inline uint32_t golayDec(uint32_t w24, int &dist) {
+  golayInit();
   const uint32_t r = (w24 >> 1) & 0x7FFFFF, e = golayTab[golayRem(r)], c = r ^ e;
   dist = pop32(e) + (((pop32(c) & 1) != (w24 & 1)) ? 1 : 0);
   return c >> 11;
@@ -95,8 +96,8 @@ inline bool unpackPacket(const uint8_t *in, int len, Unpacked &u) {
 }
 
 // ---- how the frames are spread over packets (sliding interleave): there are 6 frames in a 120 ms block. Packet p carries frames 0, 2, 4 of block p and
-// frames 1, 3, 5 of block p-1 (position k in the packet: even k = this block, odd k = the previous one). So a lost packet costs every other frame of two blocks,
-// never two frames in a row; the receiver plays block b when packet b+1 has arrived. One more packet at the end carries the odd frames of the last block.
+// frames 1, 3, 5 of block p-1 (position k in the packet: even k = this block, odd k = the previous one). So a lost packet costs every other frame of two blocks:
+// holes of one frame, except where the two blocks meet (frames 6p-1 and 6p), a hole of two; the receiver plays block b when packet b+1 has arrived. One more packet at the end carries the odd frames of the last block.
 inline int frameBlock(int p, int k) { return (k % 2 == 0) ? p : p - 1; }      // block number of position k in packet p (-1 = none: before the first block)
 inline int frameIndex(int p, int k) { const int b = frameBlock(p, k); return b < 0 ? -1 : b * FRAMES_PER_PACKET + k; }     // frame number counted over the whole transmission, -1 = none
 
