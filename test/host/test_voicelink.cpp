@@ -23,6 +23,15 @@ int main() {
     expect(isDamagedVoiceLen(packetBytes(MODE_3200, true, false), MODE_3200, true, false) && !isDamagedVoiceLen(packetBytes(MODE_3200, true, false), MODE_3200, false, false), "the length follows the session's mode, backup and slow flags, not the bytes");
     expect(missingPackets(45, 30, 12) == 3 && missingPackets(45, 45, 0) == 0 && missingPackets(10, 8, 5) == 0, "got + damaged + missing = total; never below 0");
     expect(30 + 12 + missingPackets(45, 30, 12) == 45, "the three counts add up to the total"); }
+  // 2400 EC: 53-byte packets of 120 ms, SF7 only, no backup copy
+  { expect(modeFromRate(RATE_2400EC) == MODE_2400EC && modeRate(MODE_2400EC) == RATE_2400EC && isEC(MODE_2400EC) && !isEC(MODE_2400) && packetMs(MODE_2400EC) == 120 && packetMs(MODE_2400) == 160 && framesPer(MODE_2400EC) == 6, "2400 EC: its own mode, 6 frames of 20 ms in 120 ms");
+    expect(packetBytes(MODE_2400EC, false, true) == 53 && packetBytes(MODE_2400EC, true, false) == 53, "2400 EC packets are 53 bytes whatever the flags");
+    expect(fitsRealTime(7, RATE_2400EC) && !fitsRealTime(8, RATE_2400EC) && !fitsRealTime(7, RATE_2400EC, true), "2400 EC fits at SF7 only, and has no backup copy");
+    int sf = 8, r = RATE_2400EC; fixVoiceParams(sf, r); int sf7 = 7, r7 = RATE_2400EC; bool b7 = true; fixVoiceParams(sf7, r7, b7);
+    expect(sf == 8 && r == 1600 && sf7 == 7 && r7 == RATE_2400EC && !b7, "SF8 + 2400 EC falls back to 1600; SF7 keeps it and drops the backup copy");
+    bool heard[MAX_PACKETS]; for (int i = 0; i < MAX_PACKETS; i++) heard[i] = true; uint8_t b[96]; Result rr;
+    int n = packResult(b, MODE_2400EC, 251, 251, -80, -90, 5, heard, "K6ATV-12345");
+    expect(n <= 64 && unpackResult(b, n, rr) && rr.total == 251 && rr.got == 251, "a 30 s 2400 EC report (251 packets) fits in 64 bytes"); }
   expect(payloadBytes(MODE_2400) == 48 && payloadBytes(MODE_3200) == 64 && 3 + payloadBytes(MODE_3200) <= 72, "voice payload: 8 frames of 6 or 8 bytes");
   expect(snrLimit(7) == -7.5f && snrLimit(5) == -2.5f && snrLimit(12) == -20.0f, "SNR limits by spreading factor");
   expect(sensitivity(7) == -118.0f && sensitivity(9) == -123.0f, "sensitivity by spreading factor");
@@ -46,7 +55,7 @@ int main() {
   expect(!unpackResult(b, 8, r), "too short");
   expect(!unpackResult(b, 9 + 2, r), "a loss map that does not fit in the packet is refused");
   b[0] = (uint8_t)((K_VOICE << 4) | MODE_2400); expect(!unpackResult(b, n, r), "a voice packet is not a report");
-  b[0] = (uint8_t)((K_RESULT << 4) | MODE_2400); b[4] = 250; expect(!unpackResult(b, n, r), "a total beyond the limit is refused");
+  b[0] = (uint8_t)((K_RESULT << 4) | MODE_2400); b[4] = 255; b[8] = 32; expect(!unpackResult(b, n, r), "a loss map longer than the packet is refused (the largest total is 255)");
   // the goodbye
   { uint8_t g[20]; char who[12]; int n = packBye(g, "K6ATV-12345"); expect(n == 3 + 9 && unpackBye(g, n, who) && strcmp(who, "K6ATV-123") == 0, "bye carries the call sign, cut at 9");
     n = packBye(g, "K6ATV-4"); expect(unpackBye(g, n, who) && strcmp(who, "K6ATV-4") == 0, "bye round trip");

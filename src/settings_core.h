@@ -272,7 +272,7 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
     if (get("vkhz", v) && !toInt(v, 420000, 450000, n.voiceKHz)) { err = "Voice channel: 420000 to 450000 kHz"; return false; }
     if (get("vsf", v) && !toInt(v, LORA_SF_MIN, LORA_SF_MAX, n.voiceSf)) { err = "Voice spreading factor: 5 to 12"; return false; }
     if (get("vdbm", v) && !toInt(v, 2, 22, n.voiceDbm)) { err = "Voice power: 2 to 22 dBm"; return false; }
-    if (get("vrate", v)) { if (!toInt(v, 1200, 3200, n.voiceRate) || (n.voiceRate != 1200 && n.voiceRate != 1600 && n.voiceRate != 2400 && n.voiceRate != 3200)) { err = "Voice speech rate: 1600, 2400 or 3200"; return false; } }
+    if (get("vrate", v)) { if (!toInt(v, 1200, 3200, n.voiceRate) || (n.voiceRate != 1200 && n.voiceRate != 1600 && n.voiceRate != 2400 && n.voiceRate != vl::RATE_2400EC && n.voiceRate != 3200)) { err = "Voice speech rate: 1600, 2400, 2401 (2400 EC) or 3200"; return false; } }
     if (get("vgain", v) && !toInt(v, 12, 30, n.voiceGain)) { err = "Voice microphone gain: 12 to 30 dB"; return false; }
     if (get("vring", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice ring: 0 or 1"; return false; } n.voiceRing = vb; }
     if (get("vauto", v)) { if (!toInt(v, 0, 1, vb)) { err = "Answer by itself: 0 or 1"; return false; } n.voiceAuto = vb; }

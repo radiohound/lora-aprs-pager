@@ -46,6 +46,8 @@ struct Net {
 };
 
 int main() {
+  { vc::Msg m; bool ok = vc::parseMessage("VOICE? 433.200 SF7 2401", m); if (!(ok && m.hasParams && m.p.rate == vl::RATE_2400EC)) { printf("FAIL: a request for 2400 EC parses\n"); return 1; }
+    ok = vc::parseMessage("VOICE? 433.200 SF8 2401", m); if (!(ok && !m.hasParams)) { printf("FAIL: 2400 EC at SF8 is refused as bad parameters\n"); return 1; } }
   Params p; // 433.200 SF7 2400
   // ---- the messages
   Msg m;

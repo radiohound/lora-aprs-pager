@@ -11,17 +11,20 @@ namespace vl {
 static const float FREQ_MHZ = 433.2f;            // control and voice
 static const int CONTROL_SF = 7;                 // control setting: SF7, 125 kHz, coding rate 4/5
 static const int FRAMES = 8;                     // Codec2 frames in a voice packet: 160 ms of speech (20 ms frames at 3200 and 2400 bit/s)
-static const int MAX_PACKETS = 200;              // 32 s
+static const int MAX_PACKETS = 255;              // the report carries the count in one byte: 255 is the most. 41 s at 160 ms a packet; 30 s of 2400 EC (120 ms, plus the extra last packet) is 251
 enum Kind : uint8_t { K_CFG = 1, K_VOICE = 2, K_END = 3, K_RESULT = 4, K_BYE = 5, K_HELLO = 6 };
-enum Mode : uint8_t { MODE_3200 = 0, MODE_2400 = 1, MODE_1200 = 2, MODE_1600 = 3 };   // 1200 is still decoded (alpha.12 sent it) but no longer offered
+enum Mode : uint8_t { MODE_3200 = 0, MODE_2400 = 1, MODE_1200 = 2, MODE_1600 = 3, MODE_2400EC = 4 };   // 1200 is still decoded (alpha.12 sent it) but no longer offered. 2400EC: 2400 bit/s speech, 120 ms packets, interleaved and error-corrected (voicefec.h); an older build refuses a call that asks for it
+static const int RATE_2400EC = 2401;             // the speech-rate setting that selects MODE_2400EC (shown as "2400 EC")
+inline bool isEC(int mode) { return mode == MODE_2400EC; }
 
 // 3200 and 2400: 20 ms frames (160 samples at 8 kHz), 8 per packet; 1600 and 1200: 40 ms frames (320 samples), 4 per packet. Always 160 ms of speech per packet.
 inline int frameBytes(int mode) { return (mode == MODE_3200 || mode == MODE_1600) ? 8 : 6; }
 inline int frameSamples(int mode) { return (mode == MODE_1200 || mode == MODE_1600) ? 320 : 160; }
-inline int framesPer(int mode) { return (mode == MODE_1200 || mode == MODE_1600) ? 4 : FRAMES; }
+inline int framesPer(int mode) { return (mode == MODE_1200 || mode == MODE_1600) ? 4 : mode == MODE_2400EC ? 6 : FRAMES; }      // 2400EC: 6 frames in a 120 ms block
+inline int packetMs(int mode) { return mode == MODE_2400EC ? 120 : 160; }                                                   // the speech in one packet
 inline int payloadBytes(int mode) { return framesPer(mode) * frameBytes(mode); }
 // Does a packet (160 ms of speech) go out faster than real time at 125 kHz? Needed: under 150 ms on the air (SF7 up to 3200, SF8 only 1600, SF9 and above nothing).
-inline int modeFromRate(int rate) { return rate == 3200 ? MODE_3200 : rate == 1600 ? MODE_1600 : rate == 1200 ? MODE_1200 : MODE_2400; }
+inline int modeFromRate(int rate) { return rate == RATE_2400EC ? MODE_2400EC : rate == 3200 ? MODE_3200 : rate == 1600 ? MODE_1600 : rate == 1200 ? MODE_1200 : MODE_2400; }
 // Optional backup copy: each voice packet also carries the PREVIOUS packet's speech again, as four Codec2 700C frames (28 bits each, packed into 14 bytes), so a lost
 // packet can be filled in from the next one (heard at lower quality, and 160 ms later). The sender announces it in the CFG packet (CFG_BACKUP in the bandwidth byte);
 // an older receiver ignores that byte and the extra bytes at the end of the packet.
@@ -33,9 +36,9 @@ static const uint8_t CFG_BACKUP = 0x80;
 static const int SLOW_BYTES = 2, SLOW_CYCLE = 10, SLOW_BLOCK = 20;
 static const uint8_t CFG_SLOW = 0x40;
 static const uint8_t EOT_BYTE = 0x04;
-inline int packetBytes(int mode, bool backup, bool slow = false) { return 3 + payloadBytes(mode) + (backup ? BACKUP_BYTES : 0) + (slow ? SLOW_BYTES : 0); }
+inline int packetBytes(int mode, bool backup, bool slow = false) { return mode == MODE_2400EC ? 53 : 3 + payloadBytes(mode) + (backup ? BACKUP_BYTES : 0) + (slow ? SLOW_BYTES : 0); }      // 2400EC: always 53 bytes, header and slow data inside (voicefec.h), no backup copy
 // The longest packet of a transmission (with slow data and the end byte) must still go out faster than real time.
-inline bool fitsRealTime(int sf, int rate, bool backup = false) { return loraAirtimeMs(sf, 125.0, packetBytes(modeFromRate(rate), backup, true) + 1) < 150.0; }
+inline bool fitsRealTime(int sf, int rate, bool backup = false) { const int m = modeFromRate(rate); if (m == MODE_2400EC && backup) return false; return loraAirtimeMs(sf, 125.0, packetBytes(m, backup, true) + 1) < (m == MODE_2400EC ? 120.0 : 150.0); }
 // Brings a combination that cannot keep up to one that can: first a lower speech rate, then a lower spreading factor. True when it changed something.
 inline bool fixVoiceParams(int &sf, int &rate) {
   bool ch = false;
@@ -57,7 +60,7 @@ inline void unpack700c(const uint8_t *in14, uint8_t *frames16) {
   memset(frames16, 0, 16); int bit = 0;
   for (int f = 0; f < 4; f++) for (int b = 0; b < 28; b++, bit++) if ((in14[bit / 8] >> (7 - bit % 8)) & 1) frames16[f * 4 + b / 8] |= (uint8_t)(0x80 >> (b % 8));
 }
-inline int modeRate(int mode) { return mode == MODE_3200 ? 3200 : mode == MODE_1600 ? 1600 : mode == MODE_1200 ? 1200 : 2400; }
+inline int modeRate(int mode) { return mode == MODE_2400EC ? RATE_2400EC : mode == MODE_3200 ? 3200 : mode == MODE_1600 ? 1600 : mode == MODE_1200 ? 1200 : 2400; }
 // The weakest signal-to-noise ratio the radio can still decode, at 125 kHz, by spreading factor (SX126x data sheet): SF7 -7.5 dB, each step 2.5 dB.
 inline float snrLimit(int sf) { return -2.5f * (sf - 4); }
 // Receiver sensitivity at 125 kHz, a little on the cautious side because of local noise: SF7 -118 dBm, each step 2.5 dB.

@@ -102,5 +102,5 @@ inline int frameBlock(int p, int k) { return (k % 2 == 0) ? p : p - 1; }      //
 inline int frameIndex(int p, int k) { const int b = frameBlock(p, k); return b < 0 ? -1 : b * FRAMES_PER_PACKET + k; }     // frame number counted over the whole transmission, -1 = none
 
 // The most the sender can put out at once: 30 s of sound is 250 blocks, so 251 packets (the last one carries the odd frames of the final block).
-static const int MAX_PACKETS = 256;
+static const int MAX_PACKETS = 255;                // the report's counts are one byte (voicelink.h)
 }  // namespace vf
