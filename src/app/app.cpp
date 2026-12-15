@@ -1869,7 +1869,7 @@ static void drawVoiceLight() {
   vcTags(tft);
   const float level = constrain((vsUi.rssi + 125.0f) / 85.0f, 0.0f, 1.0f), seg = (W - 8 - vlBx0) / (float)n;
   for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = v <= level; const uint16_t c = on ? (v < 0.3f ? OR : (v < 0.75f ? WHITE : GN)) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
-  char t[48]; if (vmMonOn) snprintf(t, sizeof t, "%d packets  %.1f s", vsUi.rxGot, vsUi.rxGot * 0.16f); else snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot);
+  char t[48]; if (vmMonOn) snprintf(t, sizeof t, "%d packets  %.1f s", vsUi.rxGot, vsUi.rxGot * (vl::isEC(vsRxMode) ? 0.12f : 0.16f)); else snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot);
   tft.fillRect(0, vlIy, W, 18, BG); tft.setTextDatum(lgfx::top_left); tft.setTextColor(GN, BG); tft.drawString(t, 8, vlIy);
   if (vlDp) { vcTopRight(tft, W, true); if (vsUi.dataVer != vlPanelVer || millis() - vlPanelAt >= 1500) { vlPanelVer = vsUi.dataVer; vlPanelAt = millis(); vcDataPanel(tft, vlPx, vlPy, vlPw, vlPh, vlWide); } }
   tft.setFont(&lgfx::fonts::Font0); tft.setTextSize(1); tft.setTextDatum(lgfx::top_left);     // the rest of the app draws in the plain font and expects it back
@@ -1984,7 +1984,7 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
   const bool dp = mon || (mode == 2 && vsUi.slowOn);                                  // hearing a sender that sends slow data: layout B (smaller frequency, a data box, no scope)
   text(56, 4, S.call, WHITE, lgfx::top_left); vlTagX = 56 + (int)D.textWidth(S.call) + 10; vcTags(D); if (dp) vcTopRight(D, W, true); else text(W - 4, 4, vcCall.peer().c_str(), CY, lgfx::top_right);
   char t[48]; int x = 6; const int cy = 26;                                     // chips: LoRa, SFn, rate
-  const char *chips[3] = {"LoRa", nullptr, nullptr}; char c2[8], c3[8]; snprintf(c2, sizeof c2, "SF%d", mon ? S.voiceSf : p.sf); snprintf(c3, sizeof c3, "%d", mon ? (mode == 2 ? vl::modeRate(vsRxMode) : S.voiceRate) : p.rate); chips[1] = c2; chips[2] = c3;
+  const char *chips[3] = {"LoRa", nullptr, nullptr}; char c2[8], c3[8]; snprintf(c2, sizeof c2, "SF%d", mon ? S.voiceSf : p.sf); { const int rr = mon ? (mode == 2 ? vl::modeRate(vsRxMode) : S.voiceRate) : p.rate; if (rr == vl::RATE_2400EC) strcpy(c3, "2400EC"); else snprintf(c3, sizeof c3, "%d", rr); } chips[1] = c2; chips[2] = c3;
   for (int i = 0; i < 3; i++) { const int w = (int)D.textWidth(chips[i]) + 14; D.drawRoundRect(x, cy, w, 18, 4, i == 0 ? BLUE : LB); if (i == 0) D.fillRoundRect(x, cy, w, 18, 4, BLUE); D.setTextDatum(lgfx::middle_center); D.setTextColor(WHITE, i == 0 ? BLUE : BG); D.drawString(chips[i], x + w / 2, cy + 9); x += w + 5; }
   text(W - 4, cy + 3, "LoRa Voice (experimental)", GREY, lgfx::top_right);
   const int fy = cy + 24; snprintf(t, sizeof t, "%.3f", mon ? S.voiceKHz / 1000.0f : p.mhz);
@@ -2015,7 +2015,7 @@ static void drawVoiceScreen(lgfx::LovyanGFX &D) {
   // what is happening, and the report
   const int iy = dp ? my + 20 : sy1 + 4;
   vlIy = iy;
-  if (mon) { if (mode == 2) { snprintf(t, sizeof t, "%d packets  %.1f s", vsUi.rxGot, vsUi.rxGot * 0.16f); text(8, iy, t, GN, lgfx::top_left); } else text(8, iy, "Nothing on the channel", GREY, lgfx::top_left); }
+  if (mon) { if (mode == 2) { snprintf(t, sizeof t, "%d packets  %.1f s", vsUi.rxGot, vsUi.rxGot * (vl::isEC(vsRxMode) ? 0.12f : 0.16f)); text(8, iy, t, GN, lgfx::top_left); } else text(8, iy, "Nothing on the channel", GREY, lgfx::top_left); }
   else if (vsUi.noteUntil && (int32_t)(millis() - vsUi.noteUntil) < 0) text(8, iy, vsUi.note, OR, lgfx::top_left);
   else if (mode == 1) { snprintf(t, sizeof t, "TALKING  %d:%02d / 0:30", (int)(vsUi.talkedMs / 60000), (int)(vsUi.talkedMs / 1000) % 60); text(8, iy, t, WHITE, lgfx::top_left); }
   else if (mode == 2) { snprintf(t, sizeof t, "%s is talking: %d packets", vcCall.peer().c_str(), vsUi.rxGot); text(8, iy, t, GN, lgfx::top_left); }
@@ -2057,7 +2057,7 @@ static void drawVoiceBox(lgfx::LovyanGFX &D) {
   if (st == vc::IDLE && !toast) return;
   char title[40] = "", l1[48] = "", l2[48] = "", l3[48] = ""; uint16_t edge = TFT_BLUE, bar = D.color565(20, 60, 140);
   const std::string peer = st == vc::IDLE ? vcLastPeer : vcCall.peer(); const vc::Params &p = vcCall.params();
-  char chan[40]; snprintf(chan, sizeof chan, "%.3f MHz  SF%d  %d bit/s", p.mhz, p.sf, p.rate);
+  char chan[40]; if (p.rate == vl::RATE_2400EC) snprintf(chan, sizeof chan, "%.3f MHz  SF%d  2400 EC", p.mhz, p.sf); else snprintf(chan, sizeof chan, "%.3f MHz  SF%d  %d bit/s", p.mhz, p.sf, p.rate);
   switch (st) {
     case vc::CALLING: strcpy(title, "Calling"); snprintf(l1, sizeof l1, "%s", peer.c_str()); snprintf(l2, sizeof l2, "Waiting to be accepted: %d s", vcCall.secondsLeft(millis())); strcpy(l3, "Backspace: cancel"); break;
     case vc::RINGING: strcpy(title, "Voice call"); edge = D.color565(230, 150, 30); bar = D.color565(150, 90, 10); snprintf(l1, sizeof l1, "%s calls by voice", peer.c_str()); snprintf(l2, sizeof l2, "%s  (%d s)", chan, vcCall.secondsLeft(millis())); strcpy(l3, "Enter: accept     Backspace: decline"); break;

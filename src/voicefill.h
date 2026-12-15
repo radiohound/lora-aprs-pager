@@ -63,6 +63,7 @@ struct EcRx {
   }
   // Gives the decoder frame f, or a guess for it, or silence. decode(frame6) must put 160 samples (8 kHz) in o; returns nothing. o gets silence for a gap of three or more.
   template <class Dec> void play(int f, int16_t *o, Dec decode) {
+    if (f < 0 || f >= maxFrames) { memset(o, 0, 160 * 2); silent++; return; }
     if (ok[f]) { decode(fr[f]); track.step(fr[f]); memcpy(last, fr[f], 6); haveLast = true; return; }
     int s = f; while (s > 0 && !ok[s - 1] && s > f - 3) s--;                          // where this run of lost frames began (looking back 3 is enough to tell 'three or more')
     int e = f + 1; while (e < f + 3 && known(e) && !ok[e]) e++;                        // where it ends: the first heard frame, an unknown one, or far enough
