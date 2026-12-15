@@ -102,6 +102,7 @@ static void vsHeardAdd(const char *from, const char *to, bool toMe) {
 static bool vsRxSlow = false; static vl::SlowRx vsSlowRx; static int vsThirdDropped = 0;                  // slow data announced in the CFG packet; the bytes collected; packets ignored as another station's
 static bool vsHaveRx = false; static float vsRxRssiLast = 0, vsRxSnrLast = 0;                                // how WE heard the other side's last transmission (goes into our slow data)
 static uint8_t vsLastFrame[8]; static bool vsHaveLast = false; static int vsLostRun = 0; static volatile int vsConcealed = 0;
+static volatile int vsDamaged = 0, vsHeaderBad = 0; static float vsDmgSnrSum = 0, vsDmgRssiSum = 0;      // packets that arrived with a bad CRC (right length: damaged; any other length: header errors); not played, only counted. Step 1 of the loss-protection plan
 static int vsPlayIdx = 0, vsRxMode = vl::MODE_2400; static bool vsRxBackup = false, vsBackup = false;
 static CODEC2 *vsDec7 = nullptr;                    // 700C decoder for filling a lost packet from the next one's backup copy
 static volatile uint32_t vsLastPkt = 0; static uint32_t vsFirstPkt = 0;
@@ -111,6 +112,7 @@ static int16_t (*vsRingP)[8192] = nullptr;
 static int vsRingN = 0, vsRingPos = 0;
 
 static void vsRxReset() {
+  vsDamaged = 0; vsHeaderBad = 0; vsDmgSnrSum = vsDmgRssiSum = 0;
   memset(vsSlots, 0, sizeof(VsSlot) * vl::MAX_PACKETS); vsMax = -1; vsTotal = -1; vsPlayIdx = 0; vsEnd = false; vsPlayDone = false; vsRingN = vsRingPos = 0; vsRepaired = 0; vsConcealed = 0; vsHaveLast = false; vsLostRun = 0; vsSlowRx.reset(); vsThirdDropped = 0; vsUi.peerCallOk = false; vsUi.listenOk = false; vsUi.havePos = false; vsUi.haveSig = false; vsUi.sigKnown = false; vsUi.thirdAt = 0; vsUi.slowOn = false; vsUi.dataVer++;
   memset(vsUpHist, 0, sizeof vsUpHist); vsUi.rxGot = vsUi.rxTotal = 0; vsUi.traceN = 0; vsUi.traceMic = false;
 }
@@ -151,6 +153,12 @@ static void vsPoll() {
   uint8_t b[256]; int len = vsR->getPacketLength(); if (len > 255) len = 255;
   int st = vsR->readData(b, len); float rssi = vsR->getRSSI(), snr = vsR->getSNR();
   if (st == RADIOLIB_ERR_NONE) vsHandle(b, len, rssi, snr);
+  else if (st == RADIOLIB_ERR_CRC_MISMATCH && vsReceiving) {                  // arrived, but damaged: counted, never played (the mode comes from the session, not from the damaged bytes)
+    if (vl::isDamagedVoiceLen(len, vsRxMode, vsRxBackup, vsRxSlow)) {
+      vsDamaged++; vsDmgSnrSum += snr; vsDmgRssiSum += rssi;
+      if (vsDump) { Serial.printf("voice: damaged packet %d: %d bytes, RSSI %.0f SNR %.1f:", (int)vsDamaged, len, rssi, snr); for (int i = 0; i < len; i++) Serial.printf(" %02x", b[i]); Serial.println(); }
+    } else { vsHeaderBad++; if (vsDump) Serial.printf("voice: bad CRC, %d bytes (not a voice packet length): header error %d, RSSI %.0f SNR %.1f\n", len, (int)vsHeaderBad, rssi, snr); }
+  }
   vsR->startReceive();
 }
 static int16_t vsPcm[vl::FRAMES * 160]; static int vsDecFrames = 0;      // the packet being decoded, one frame (7 ms) at a time so the radio is never left waiting long
@@ -256,7 +264,7 @@ static void vsReceiveSession() {
     Serial.println("voice: cap end");
   }
   const bool report = !vsMonitor && n > 0 && vs.sessionOn() && !vs.endRequested();
-  Serial.printf("voice: heard a transmission: got %d of %d packets, RSSI avg %.0f worst %.0f; played for %lu ms; backup copy %s, %d lost packet(s) filled in from it; %d lost packet(s) concealed by repeating the last sound (%s)%s; slow data %s%s%s, %d position update(s), %d packet(s) ignored as another station's; %s\n", got, n, got ? rs / got : 0, rmin, (unsigned long)(millis() - p0), vsRxBackup ? "sent" : "not sent", (int)vsRepaired, (int)vsConcealed, vsConceal ? "on" : "off", vsDropEvery ? " [test: dropping packets on purpose]" : "", vsRxSlow ? "announced" : "not announced", vsSlowRx.talkerOk ? ", talker " : "", vsSlowRx.talkerOk ? vsSlowRx.talker : "", vsSlowRx.posUpdates, vsThirdDropped, report ? "sending the report" : "no report");
+  Serial.printf("voice: heard a transmission: got %d of %d packets, damaged %d, missing %d, header errors %d, total %s; RSSI avg %.0f worst %.0f; played for %lu ms; backup copy %s, %d lost packet(s) filled in from it; %d lost packet(s) concealed by repeating the last sound (%s)%s; slow data %s%s%s, %d position update(s), %d packet(s) ignored as another station's; %s\n", got, n, (int)vsDamaged, vl::missingPackets(n, got, vsDamaged), (int)vsHeaderBad, vsEnd ? "known" : "NOT known (the end was lost: more may be missing)", got ? rs / got : 0, rmin, (unsigned long)(millis() - p0), vsRxBackup ? "sent" : "not sent", (int)vsRepaired, (int)vsConcealed, vsConceal ? "on" : "off", vsDropEvery ? " [test: dropping packets on purpose]" : "", vsRxSlow ? "announced" : "not announced", vsSlowRx.talkerOk ? ", talker " : "", vsSlowRx.talkerOk ? vsSlowRx.talker : "", vsSlowRx.posUpdates, vsThirdDropped, report ? "sending the report" : "no report");
   if (report) vsSendReport(got, n, rs, rmin, ss);
   vsR->startReceive();
 }

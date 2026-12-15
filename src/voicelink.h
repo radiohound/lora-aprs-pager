@@ -168,4 +168,9 @@ struct SlowRx {
 };
 // A packet is the last of a transmission when it is one byte longer than a normal one and that byte is EOT_BYTE.
 inline bool isLastPacket(const uint8_t *p, int len, int mode, bool backup, bool slow) { return len == packetBytes(mode, backup, slow) + 1 && p[len - 1] == EOT_BYTE; }
+// Damaged packets: a voice packet that arrived but failed its CRC. Its length is a normal packet's, or one more for the last packet (the end byte).
+// Anything else with a bad CRC is not a voice packet we can recognise (a damaged LoRa header, another kind of packet): counted apart as "header errors".
+inline bool isDamagedVoiceLen(int len, int mode, bool backup, bool slow) { const int pb = packetBytes(mode, backup, slow); return len == pb || len == pb + 1; }
+// What a transmission lost, split three ways: n packets expected, got heard whole, damaged arrived with a bad CRC; the rest never arrived (not below 0).
+inline int missingPackets(int n, int got, int damaged) { const int m = n - got - damaged; return m < 0 ? 0 : m; }
 }  // namespace vl

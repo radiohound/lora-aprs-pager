@@ -16,6 +16,13 @@ int main() {
   { bool ok = true; for (int sf = 5; sf <= 12; sf++) for (int r : {1600, 2400, 3200}) { int s2 = sf, r2 = r; fixVoiceParams(s2, r2); ok = ok && fitsRealTime(s2, r2) && (fitsRealTime(sf, r) == (s2 == sf && r2 == r)); }
     int s = 8, r = 3200; fixVoiceParams(s, r); int s9 = 9, r9 = 2400; fixVoiceParams(s9, r9); int s7 = 7, r7 = 3200; bool c7 = fixVoiceParams(s7, r7);
     expect(ok && s == 8 && r == 1600 && s9 == 8 && r9 == 1600 && !c7 && s7 == 7 && r7 == 3200, "every combination ends up at one that keeps up; SF8 3200 -> 1600, SF9 -> SF8, SF7 3200 stays"); }
+  // damaged packets (Step 1 of the loss protection): right length or one more = damaged voice packet; anything else = header error
+  { const int pb = packetBytes(MODE_2400, false, true);
+    expect(isDamagedVoiceLen(pb, MODE_2400, false, true) && isDamagedVoiceLen(pb + 1, MODE_2400, false, true), "a damaged packet has the normal length, or one more for the last one");
+    expect(!isDamagedVoiceLen(pb - 1, MODE_2400, false, true) && !isDamagedVoiceLen(pb + 2, MODE_2400, false, true) && !isDamagedVoiceLen(0, MODE_2400, false, true) && !isDamagedVoiceLen(255, MODE_2400, false, true), "other lengths are header errors");
+    expect(isDamagedVoiceLen(packetBytes(MODE_3200, true, false), MODE_3200, true, false) && !isDamagedVoiceLen(packetBytes(MODE_3200, true, false), MODE_3200, false, false), "the length follows the session's mode, backup and slow flags, not the bytes");
+    expect(missingPackets(45, 30, 12) == 3 && missingPackets(45, 45, 0) == 0 && missingPackets(10, 8, 5) == 0, "got + damaged + missing = total; never below 0");
+    expect(30 + 12 + missingPackets(45, 30, 12) == 45, "the three counts add up to the total"); }
   expect(payloadBytes(MODE_2400) == 48 && payloadBytes(MODE_3200) == 64 && 3 + payloadBytes(MODE_3200) <= 72, "voice payload: 8 frames of 6 or 8 bytes");
   expect(snrLimit(7) == -7.5f && snrLimit(5) == -2.5f && snrLimit(12) == -20.0f, "SNR limits by spreading factor");
   expect(sensitivity(7) == -118.0f && sensitivity(9) == -123.0f, "sensitivity by spreading factor");
