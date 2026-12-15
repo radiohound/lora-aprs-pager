@@ -1962,7 +1962,7 @@ static void voiceSession() {
   const int cpuWas = (int)getCpuFrequencyMhz(); cpuSet(240);                                    // Codec2 needs full speed: screenTick, which lowers it after 5 s, does not run during the session
   Serial.printf("voice: session with %s starts (processor was %d MHz, now %d)\n", peer.c_str(), cpuWas, (int)getCpuFrequencyMhz());
   const bool bkp = S.voiceBackup && vl::fitsRealTime(p.sf, p.rate, true);                       // the backup copy only when it keeps up with real time at this SF and rate
-  if (S.voiceBackup && !bkp) vsNote("Backup copy off: too slow here");
+  if (S.voiceBackup && !bkp && !vl::isEC(vl::modeFromRate(p.rate))) vsNote("Backup copy off: too slow here");    // 2400 EC has no backup copy: it repairs instead
   vsRun(radio, hw, S.call, peer.c_str(), vl::modeFromRate(p.rate), p.sf, S.voiceDbm, 1.2f, bkp);
 #ifdef BOARD_TDECK
   vsTouchStop();

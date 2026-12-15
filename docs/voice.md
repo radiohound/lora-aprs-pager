@@ -39,7 +39,7 @@ only one side talks at a time.
 | **Voice channel** | 433.200 MHz | The frequency both devices move to during a call: 433.200, 433.300, 433.400 or 433.600. The caller's choice is used. |
 | **Spreading factor** | SF7 | 5 to 8. A higher number reaches further but each packet takes longer on the air, and the voice has to be sent in step with real time, so only some combinations with the speech rate work: see the table below. |
 | **Voice power** | 10 dBm | Transmit power for voice: 2, 5, 10, 14, 17, 20 or 22 dBm. Replies (the signal report) always go out at 10 dBm. |
-| **Speech** | 3200 bit/s | The Codec2 speech rate: 1600, 2400 or 3200. A higher rate sounds better; 1600 is the only one that fits at SF8, which reaches further (for long-distance trials), and it keeps up with real time only just. A saved 1200 from alpha.12 becomes 1600. |
+| **Speech** | 3200 bit/s | The Codec2 speech rate: 1600, 2400, **2400 EC** or 3200. A higher rate sounds better; **2400 EC** is the 2400 sound with error correction (see [2400 EC](#2400-ec-error-correction)); at SF7 only; 1600 is the only one that fits at SF8, which reaches further (for long-distance trials), and it keeps up with real time only just. A saved 1200 from alpha.12 becomes 1600. |
 | **Microphone gain** | 18 dB | 12, 18, 24 or 30 dB. Lower it if the meter pins at the top while you talk. |
 | **Ring on a call** | on | A sound and a buzz when a call comes in. |
 | **Answer by itself** | off | See [Answering by itself](#answering-by-itself). |
@@ -61,6 +61,29 @@ The program allows a packet at most 150 ms. Time on the air per packet (125 kHz,
 
 A combination that cannot keep up is **corrected automatically**: first to a lower speech rate (SF8 with 2400 or 3200 becomes 1600), and if that is not enough,
 to a lower spreading factor. A call request with such a combination from another device is refused. The default is **SF7 with 3200 bit/s**, the best sound. **SF8 with 1600 bit/s** reaches further, with only about 16 ms to spare in each 160 ms packet: use it for long-distance trials.
+
+### 2400 EC (error correction)
+
+**2400 EC** sends the same 2400 bit/s Codec2 speech, but arranged so that a packet damaged on the way can often be repaired, and a packet lost altogether
+leaves a gap that is hard to hear. It is meant for weak signals, where a few packets arrive damaged or not at all.
+
+* **Repair of damaged packets.** The radio checks every packet and normally throws away one with a wrong bit. In 2400 EC the most important bits are protected with a
+  **Golay (24,12) code**, which corrects up to 3 wrong bits in each 12-bit group: the packet header and, for each 20 ms of speech, the 12 bits that matter most (is it a voiced sound,
+  the pitch and loudness, and the top of the first two spectrum values). A damaged packet whose protected bits can be repaired is used instead of being lost. The other 36
+  bits of each 20 ms are **not** protected, so a repaired packet can still carry a small error in a less important detail. The bits are also spread over the packet, so one
+  bad radio symbol does not wreck one group.
+* **Concealment of lost packets.** Every packet carries every other 20 ms of two neighbouring 120 ms blocks, so a lost packet takes away alternate pieces of sound, not a whole
+  stretch. The receiver fills a single missing 20 ms piece from the pieces before and after it (keeping the pitch and loudness), repeats the last sound quietly over two, and plays
+  silence over three or more. This is a guess, not a correction.
+* **What it costs.** Packets are 53 bytes, 120 ms of speech each, about 103 ms on the air at SF7, so it works at **SF7 only**; at SF8 and up a call that asks for it is
+  corrected to 1600 bit/s as described above. There is no backup copy in this mode (error correction takes its place). The speech is delayed by one extra block (120 ms).
+* **Both devices need a version with 2400 EC** and both must choose it. A device without it refuses the call with "VOICE NO params"; nothing is sent that it could mistake for speech.
+* **Measured** (December 2026, pager sending to a T-Deck Plus, indoors and around the house, SF7, 2 dBm built-in antennas): at an average signal of -62 to -99 dBm, 14
+  transmissions of 2.5 to 20 s: 1 to 6 percent of packets missing at the weakest points (-95 to -99 dBm), 8 damaged packets repaired, 127 frames guessed in all. Listening to the recordings: all
+  clearly readable, hardly any bad spots. **Not yet measured:** the point where it breaks down (about 20 percent of packets lost), a side by side with plain 2400 on the same path, and calls longer than 20 s.
+  The simulator (computer, real speech) shows the repair and the guessing are worth the extra bytes, but the radio path was only tested over these short distances.
+* **Recordings for checking:** the T-Deck and the pager print a record of every received 2400 EC transmission on the USB serial port (lines starting `voice: ecrec`).
+  `test/voice_e2e/ecrec/ecreport.py` turns a saved serial log into a sound file, a CSV and a report page with the signal of each packet (see the README there).
 
 ### Backup copy
 
@@ -182,7 +205,7 @@ page field for it yet.
 * **Then both radios move to the voice channel** (433.200 MHz, 125 kHz bandwidth, SF7 and 3200 bit/s by default) and the voice is sent there. The devices say
   hello to each other until each has heard the other.
 * **Voice packets** carry 160 ms of speech each (**Codec2** at 2400 bit/s: 51 bytes, about 103 ms on the air at SF7; at 1600 bit/s: 35 bytes, about 144 ms at SF8), plus the
-  [2 slow-data bytes](#slow-data-who-where-and-how-well). The receiver keeps a small buffer and plays what it has; a lost packet is a short gap of silence.
+  [2 slow-data bytes](#slow-data-who-where-and-how-well). The receiver keeps a small buffer and plays what it has; a lost packet is a short gap of silence (in 2400 EC the receiver repairs or fills it, see [2400 EC](#2400-ec-error-correction)).
 * **When the call ends**, a goodbye is sent (three times, in case one is missed) and both radios go back to the APRS channel and their normal
   settings.
 * Every transmission begins and ends with your call sign.
