@@ -57,6 +57,7 @@ static void rxApply();
 #include "haptic.h"
 #include <RadioLib.h>
 #include "aprs.h"
+#include "../lacfrx.h"
 #include "nmea.h"
 #include "gsv.h"
 #include "credits.h"
@@ -4432,7 +4433,15 @@ void loop() {
   if (rxFlag && radioOk && vcOnVoice) rxFlag = false;                   // on the voice channel the session reads the packets, nothing is APRS
   else if (rxFlag && radioOk) {
     rxFlag = false;
-    String f; int st = radio->readData(f);
+    // read as bytes: a LACF frame holds zero bytes, which would end a text read early
+    static uint8_t raw[256]; size_t rawN = radio->getPacketLength(); if (rawN > 255) rawN = 255;
+    String f; int st = radio->readData(raw, rawN); raw[rawN] = 0;
+    bool lacfIn = false;                                                  // LACF (receive only): handled below as the text it decodes to
+    if (st == RADIOLIB_ERR_NONE && lacfrx::isLacf(raw, rawN)) {
+      static char text[600]; hb3_info_t in; const int n = lacfrx::toText(raw, rawN, text, sizeof text, &in);
+      if (n > 0) { lacfIn = true; f = text; Serial.printf("lacf: %u bytes as received, %d as text, %d RXT tuple(s)\n", (unsigned)rawN, n, in.has_rxt ? in.rxt.n : 0); }
+      else { Serial.printf("lacf: frame dropped: %s\n", hb3_reason(n)); st = RADIOLIB_ERR_UNKNOWN; }
+    } else if (st == RADIOLIB_ERR_NONE) f = (const char *)raw;
     if (st == RADIOLIB_ERR_NONE) {
       rxIconUntil = millis() + RX_ICON_MS; if (!rxIconUntil) rxIconUntil = 1; dirty = true;     // any packet read, our own digipeated beacon too
       rxCount++;
@@ -4454,6 +4463,8 @@ void loop() {
       bleForwardFrame((const unsigned char *)f.c_str(), f.length());                  // Bluetooth LE TNC: to the phone, if one is listening
       if (S.digiMode != dg::OFF && !demoMode) {             // the digipeater: a repeat of a packet we hold cancels ours; a new one is queued (3.5 s later)
         digi.heard((const uint8_t *)f.c_str(), f.length());
+      }
+      if (S.digiMode != dg::OFF && !demoMode && !lacfIn) {   // a LACF frame is not repeated yet: it would go out as plain text
         AprsPos dp; const bool hasPos = aprsParse((const unsigned char *)f.c_str(), f.length(), dp);
         char me[10]; for (size_t i = 0; i < sizeof me; i++) me[i] = S.call[i] >= 'a' && S.call[i] <= 'z' ? S.call[i] - 32 : S.call[i];
         const dg::Why w = digi.consider((const uint8_t *)f.c_str(), f.length(), me, (dg::Mode)S.digiMode, S.digiMoving, S.moveMetres, hasPos, hasPos ? dp.lat : 0, hasPos ? dp.lon : 0, millis(), esp_random() & 0xFFFF);
