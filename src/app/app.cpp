@@ -1877,13 +1877,23 @@ static void drawVoiceLight() {
 // While talking the microphone must be read every 16 ms: a full redraw takes 65 ms on the T-Deck and made it drop a quarter of the speech (measured: 328 of 451 blocks).
 // So only the meter and the time line are redrawn often (a few ms, straight to the panel); the whole screen only about once a second.
 static void drawVoiceLightTx() {
+  // Talking: the loop that reads the microphone has 16 ms per block and must never be held up, so only what changed is drawn (the whole thing took 17 to 23 ms)
+  static uint32_t lastCall = 0, lastMask = 0; static int lastSec = -1;
+  const uint32_t now = millis(); const bool full = now - lastCall > 1000; lastCall = now;           // the first call of a transmission draws everything
   const int W = SCREEN_W, n = 32; const uint16_t BG = TFT_BLACK, WHITE = TFT_WHITE, DG = tft.color565(50, 54, 62), GN = tft.color565(50, 190, 90), RD = tft.color565(215, 40, 40);
-  tft.fillRoundRect(4, 3, 46, 18, 4, RD); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, RD); tft.drawString("TX", 27, 12);        // the tag and the meter's label are drawn here too: no full redraw follows
-  tft.setTextDatum(lgfx::top_left); tft.setTextColor(WHITE, BG); tft.fillRect(8, vlMy, 34, 14, BG); tft.drawString("MIC", 8, vlMy);
+  if (full) {
+    tft.fillRoundRect(4, 3, 46, 18, 4, RD); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center); tft.setTextColor(WHITE, RD); tft.drawString("TX", 27, 12);        // the tag and the meter's label are drawn here to
+    tft.setTextDatum(lgfx::top_left); tft.setTextColor(WHITE, BG); tft.fillRect(8, vlMy, 34, 14, BG); tft.drawString("MIC", 8, vlMy);
+    lastMask = 0; lastSec = -1;
+  }
   const float level = vsUi.micPct / 100.0f, seg = (W - 8 - vlBx0) / (float)n;
-  for (int i = 0; i < n; i++) { const float v = (i + 1) / (float)n; const bool on = v <= level; const uint16_t c = on ? (v > 0.9f ? RD : GN) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
-  char t[48]; snprintf(t, sizeof t, "TALKING  %d:%02d / 0:30", (int)(vsUi.talkedMs / 60000), (int)(vsUi.talkedMs / 1000) % 60);
-  tft.fillRect(0, vlIy, W, 18, BG); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::top_left); tft.setTextColor(WHITE, BG); tft.drawString(t, 8, vlIy);
+  uint32_t mask = 0; for (int i = 0; i < n; i++) if ((i + 1) / (float)n <= level) mask |= 1u << i;
+  const uint32_t diff = full ? 0xFFFFFFFFu : (mask ^ lastMask);
+  for (int i = 0; i < n; i++) if ((diff >> i) & 1) { const float v = (i + 1) / (float)n; const bool on = (mask >> i) & 1; const uint16_t c = on ? (v > 0.9f ? RD : GN) : DG; tft.fillRect(vlBx0 + (int)(i * seg), vlMy + 3, (int)seg - 2, 8, c); }
+  lastMask = mask;
+  const int sec = (int)(vsUi.talkedMs / 1000);
+  if (full || sec != lastSec) { lastSec = sec; char t[48]; snprintf(t, sizeof t, "TALKING  %d:%02d / 0:30", sec / 60, sec % 60);
+    tft.fillRect(0, vlIy, W, 18, BG); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::top_left); tft.setTextColor(WHITE, BG); tft.drawString(t, 8, vlIy); }
   tft.setFont(&lgfx::fonts::Font0); tft.setTextSize(1); tft.setTextDatum(lgfx::top_left);
 }
 static void sendScreenshot();                                  // (below) the 'S' byte from the Mac works during a call too: for the pictures in the docs
