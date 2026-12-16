@@ -1911,6 +1911,7 @@ static void vsHwService() {
     if (now - vsDiagAt >= 5000) { vsDiagAt = now; Serial.printf("voice: diag mode %d for %lu s, keys answered %lu ms ago, space %d back %d, endReq %d, peerHeard %d, rx %d/%d, call state %d, playFinished %d\n", vsUi.mode, (unsigned long)((now - vsUi.since) / 1000), (unsigned long)(vmKeysOkAt ? now - vmKeysOkAt : 0), (int)vsKeys.space, (int)vsKeys.back, (int)vsEndReq, (int)vcCall.peerHeard(), vsUi.rxGot, vsUi.rxTotal, (int)vcCall.state(), (int)vsPlayFinished); }
 #endif
   }
+  { static bool wasTalking = false; if (vsUi.mode == 1) wasTalking = true; else if (wasTalking) { wasTalking = false; vcCall.talked(millis()); } }          // a long first transmission must not use up the 30 s for hearing the other side: its report comes after it
   if (vsUi.mode != 1) vcTick();                                  // the call's own clock; not while talking, a goodbye would collide with our packets
 }
 static bool vcInCall() { return vcOnVoice && vcCall.state() == vc::IN_CALL; }

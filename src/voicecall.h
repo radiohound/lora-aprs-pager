@@ -126,6 +126,8 @@ public:
   void incomingAckSent(uint32_t now) { if (st == CONNECTING) enter(now); }                           // our acknowledgement of their "VOICE OK" has gone out: go
   void voiceActivity(uint32_t now) { if (st == IN_CALL) lastActive = now; }                          // we sent a voice packet
   bool peerHeard() const { return heardPeer; }                                                         // the other station has been heard on the voice channel
+  // We have just finished talking (the call's clock stood still meanwhile). The other side's report is still to come: the 30 s to hear anybody start from here, not from the start of the call.
+  void talked(uint32_t now) { if (st != IN_CALL) return; lastActive = now; if (!heardPeer) since = now; }
   void voiceHeard(uint32_t now) { if (st == IN_CALL) { lastActive = now; heardPeer = true; } }          // a voice packet from the other station, a report included
   void bye(const std::string &from, uint32_t now) { (void)now; if (st == IN_CALL && from == peerCall) leave(R_PEER_ENDED, false); }
   void tick(uint32_t now) {

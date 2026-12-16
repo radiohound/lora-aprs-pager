@@ -176,6 +176,14 @@ int main() {
     expect(b.call.state() == IDLE && b.call.reason() == R_PEER_ENDED, "the other side is told by the bye");
   }
   { Station a("K6ATV-4"), b("K6ATV-6"); Net n; n.add(a); n.add(b); a.call.userCall("K6ATV-6", p, 0); n.pump(0); b.call.userAccept(100); n.pump(100);
+    a.call.talked(34500); a.call.tick(34600); expect(a.call.state() == IN_CALL, "a 30 s first transmission: the call is not failed before the report can come");
+    a.call.tick(34500 + 30000 - 1); expect(a.call.state() == IN_CALL, "still waiting for the report");
+    a.call.tick(34500 + 30000); n.pump(64500); expect(a.call.state() == IDLE && a.call.reason() == R_FAILED, "but no report within 30 s of the end of the transmission: failed");
+  }
+  { Station a("K6ATV-4"), b("K6ATV-6"); Net n; n.add(a); n.add(b); a.call.userCall("K6ATV-6", p, 0); n.pump(0); b.call.userAccept(100); n.pump(100);
+    a.call.talked(34500); a.call.voiceHeard(36000); a.call.talked(50000); a.call.tick(70000); expect(a.call.state() == IN_CALL, "once heard, talking again does not move the 30 s rule back");
+  }
+  { Station a("K6ATV-4"), b("K6ATV-6"); Net n; n.add(a); n.add(b); a.call.userCall("K6ATV-6", p, 0); n.pump(0); b.call.userAccept(100); n.pump(100);
     a.call.voiceHeard(10000); a.call.tick(40000); expect(a.call.state() == IN_CALL, "once the other side has been heard, the 30 s rule is over");
     a.call.tick(70000); expect(a.call.state() == IDLE && a.call.reason() == R_INACTIVE, "and only 60 s of quiet ends it");
     a.call.voiceHeard(80000); expect(a.call.state() == IDLE, "a late voice packet does nothing outside a call");
