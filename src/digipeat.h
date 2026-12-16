@@ -100,8 +100,8 @@ inline bool wideOk(const Hops &p) {
   return true;
 }
 
-// How many digipeaters have already used this path (entries marked *)
-inline int usedHops(const char *path, size_t pn) { Hops p; if (!splitPath(path, pn, p)) return 99; int u = 0; for (int i = 0; i < p.n; i++) if (hasStar(p.h[i])) u++; return u; }
+// How many digipeaters have already used this path: everything up to the last entry marked *. Some mark every used entry, some only the last one.
+inline int usedHops(const char *path, size_t pn) { Hops p; if (!splitPath(path, pn, p)) return 99; int u = 0; for (int i = 0; i < p.n; i++) if (hasStar(p.h[i])) u = i + 1; return u; }
 
 // The path to repeat with: OK and out filled, or the reason.
 inline Why newPath(const char *path, size_t pn, const char *mycall, Mode mode, char *out, size_t cap) {
