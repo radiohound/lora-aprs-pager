@@ -181,6 +181,7 @@ static void vsPoll() {
   if (!vsFlag) return; vsFlag = false;
   uint8_t b[256]; int len = vsR->getPacketLength(); if (len > 255) len = 255;
   int st = vsR->readData(b, len); float rssi = vsR->getRSSI(), snr = vsR->getSNR();
+  // The radio is not restarted here: it stays in continuous receive after a packet (readData clears the interrupt). A restart took 6.5 ms, a gap in which the next packet (10 to 25 ms behind) was often lost.
   if (st == RADIOLIB_ERR_NONE) vsHandle(b, len, rssi, snr);
   else if (st == RADIOLIB_ERR_CRC_MISMATCH && vsReceiving) {                  // arrived, but damaged: counted, never played (the mode comes from the session, not from the damaged bytes)
     if (vl::isDamagedVoiceLen(len, vsRxMode, vsRxBackup, vsRxSlow)) {
@@ -189,7 +190,6 @@ static void vsPoll() {
       if (vsDump) { Serial.printf("voice: damaged packet %d: %d bytes, RSSI %.0f SNR %.1f:", (int)vsDamaged, len, rssi, snr); for (int i = 0; i < len; i++) Serial.printf(" %02x", b[i]); Serial.println(); }
     } else { vsHeaderBad++; if (vsDump) Serial.printf("voice: bad CRC, %d bytes (not a voice packet length): header error %d, RSSI %.0f SNR %.1f\n", len, (int)vsHeaderBad, rssi, snr); }
   }
-  vsR->startReceive();
 }
 static int16_t vsPcm[vl::FRAMES * 160]; static int vsDecFrames = 0;      // the packet being decoded, one frame (7 ms) at a time so the radio is never left waiting long
 // 2400 EC playback: blocks of 6 frames (120 ms). Block b is played once packet b+1 has been passed (it carries b's odd frames); a frame that never arrived is guessed

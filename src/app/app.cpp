@@ -1894,7 +1894,7 @@ static void vsHwService() {
     else { gpsRead(); double ka, ko; vsOwnPos(ka, ko); } }               // the GPS is read during a call too (the main loop that does it waits for the call); not while sending: the radio spoils it
   while (Serial.available()) { if (Serial.read() == 'S') { render(); sendScreenshot(); } }      // (a full frame first: while hearing only a light one is drawn)
   static uint32_t drawAt = 0, drawMax = 0, drawSum = 0, drawN = 0;                               // the screen is redrawn slowly while hearing: the radio holds one packet, and a long redraw makes it miss some
-  if (vsUi.mode == 2) { if (millis() - drawAt >= 300) { drawAt = millis(); drawVoiceLight(); } }
+  if (vsUi.mode == 2) { const uint32_t sd = millis() - drawAt; if (sd >= 300 && (millis() - vsLastPkt < 40 || sd >= 1500)) { drawAt = millis(); drawVoiceLight(); } }          // only just after a packet came in: a redraw (about 25 ms) must not be going on when the next one ends
   else if (vsUi.mode == 1) { if (millis() - drawAt >= 250) { drawAt = millis(); drawVoiceLightTx(); } }       // talking: only the light redraw, never a full one (65 ms, and the microphone is lost for that long)
   else if (millis() - drawAt >= 250) { drawAt = millis(); const uint32_t d0 = millis(); render(); const uint32_t d = millis() - d0; drawSum += d; drawN++; if (d > drawMax) drawMax = d;
     if (drawN >= 20) { Serial.printf("voice: screen redraw avg %lu ms, longest %lu ms (last %u)\n", (unsigned long)(drawSum / drawN), (unsigned long)drawMax, (unsigned)drawN); drawN = drawSum = drawMax = 0; } }
