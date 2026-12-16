@@ -32,6 +32,7 @@ static const MenuOpt MENU_OPTS[] = {
   MO_L(MG_BEACON, "txdbm", "Transmit power", txDbm, POWER, nullptr, "dBm"),
   MO_L(MG_CONTENT, "bfmt", "Position format", beaconFormat, FORMAT, menuopt_lists::FORMAT_N, nullptr),
   MO_F(MG_CONTENT, "balt", "Send altitude", sendAltitude),
+  MO_F(MG_CONTENT, "txlacf", "Send LACF (test)", txLacf),
   MO_L(MG_CONTENT, "comev", "Comment, every Nth beacon", commentEvery, EVERY, nullptr, ""),
   MO_L(MG_CONTENT, "stmin", "Status at most every", statusMin, STATUS, nullptr, "min"),
   MO_S(MG_MAP, MO_HEADING, "Heading up"),

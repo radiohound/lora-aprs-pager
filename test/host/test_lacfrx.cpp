@@ -5,7 +5,18 @@
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
 static std::string bytes(const char *h) { std::string b; unsigned v; while (h[0] && sscanf(h, "%2x", &v) == 1) { b += (char)v; h += 2; } return b; }
-int main() {
+// argv[1]: the reference vectors (test/vectors_hb3_v2.txt in the proposal repository): "<frame hex> <packet hex>" lines
+int main(int argc, char **argv) {
+  if (argc > 1) {
+    FILE *v = fopen(argv[1], "r"); CHECK(v); static char line[2000]; int same = 0, total = 0;
+    while (v && fgets(line, sizeof line, v)) {
+      char a[900], b[900]; if (line[0] == '#' || sscanf(line, "%899s %899s", a, b) != 2) continue;
+      const std::string want = a[0] == '-' ? "" : bytes(a), text = std::string("\x3c\xff\x01") + bytes(b);
+      uint8_t out[256]; const size_t n = lacfrx::fromText((const uint8_t *)text.data(), text.size(), out, sizeof out);
+      total++; if (std::string((char *)out, n) == want) same++;
+    }
+    printf("lacfrx: %d of %d reference vectors sent byte for byte\n", same, total); CHECK(total > 0 && same == total);
+  }
   // the three transmissions of F4MLV's two-relay radio test of 15 December 2026 (his verify_air.py)
   const char *hex[3] = { "3cff0320822966f07000091100b45a3e4c41434633205445535420434841494e2041",
     "3cff0328822966f07000a02b8a85781100b45a3e4c41434633205445535420434841494e204138481a2481",
