@@ -564,7 +564,15 @@ static size_t relay_core(const uint8_t *fr, size_t n, const hb3_info_t *in, cons
     size_t i = 4, cs, end = n, w = 0, wr, pb = 0, from, fw = 4, base; int k, q, relay_idx = -1, own, np = t2->np; uint8_t hdr = fr[3]; char own_el[48]; hb3_rxt_t rx;
     uint8_t front[300];
     if (!relay_call[0] || strpbrk(relay_call, "*,:>")) return 0;
-    for (k = 0; k < t->np; k++) if (!valid_path_element(t->path[k])) return 0;
+    /* Check the received path even when the caller supplied a rewritten path. */
+    int used = 0;
+    for (k = 0; k < t->np; k++) {
+        if (!valid_path_element(t->path[k])) return 0;
+        if (strchr(t->path[k], '*')) used = k + 1;
+    }
+    for (k = 0; k < used; k++) {
+        if (same_hop(t->path[k], relay_call)) return 0;
+    }
     snprintf(own_el, sizeof own_el, "%s*", relay_call);
     for (k = 0; k < np; k++) {
         if (!valid_path_element(t2->path[k])) return 0;
