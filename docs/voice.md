@@ -223,6 +223,34 @@ page field for it yet.
 * **Known limitations:** calls are one to one (a monitor can listen to any call but only listens); only between these two device types; SF8 with 1600 bit/s is the longest reach that keeps up with real time, with very little margin; the T-Deck's
   keyboard and the processor run at full speed during a call, so a call costs battery (not measured).
 
+## Range test: 29.75 km (18.5 miles)
+
+This test used two Raspberry Pi stations running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi), **not pagers or T-Decks**. They use the same voice format.
+
+**19 December 2026.** Voice over LoRa between two Raspberry Pi 4s with MeshAdv HATs (E22-400M30S).
+The base, on a hill near Gilroy, California, ran in parrot mode: it recorded each transmission and
+sent it straight back. The car was parked 29.75 km away, with its position from GPS. 433.2 MHz,
+SF7, 125 kHz, Codec2 2400 with error correction.
+
+**Path:** line of sight. The car was on a peak with a clear path to the hill where the base was,
+about the best case for this distance. Don't expect it from ordinary ground.
+
+**Antennas:** base, a Comet GP-3 fiberglass vertical, 25 feet (7.6 m) above the ground; car, a
+TX400-BLG-55 fiberglass antenna (6 dBi) on the roof, 4.5 feet (1.4 m) above the ground. The powers
+below are what went to the antenna, before antenna gain and not counting any cable loss.
+
+| Car power | Base power | Transmissions | Packets the base heard | Packets the car got back |
+|---|---|---|---|---|
+| 1 W | 1 W | 4 | 93% | 96% |
+| 0.32 W | 1 W | 2 | 93% | 96% |
+| 0.16 W | 1 W | 3 | 85% | 99% (2 transmissions; the third didn't come back) |
+
+"Got back" is the share of the packets the base sent back. Both ends kept their own records and
+audio. Signal at the base was about -92 to -95 dBm, with average SNR between -1 and -5 dB. Lost
+speech was partly filled in by the receiver: at the base, 1.8% of speech was silent overall, and
+3.9% at 0.16 W. Repair of damaged packets on this radio was added to the Pi software after the
+test, so it played no part in these figures.
+
 ## If something does not work
 
 * **The other device never rings:** is **Voice calls** on, on both? Do they hear each other's beacons on the normal channel? (The request is
