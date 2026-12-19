@@ -213,12 +213,12 @@ page field for it yet.
 ## What we measured, and what we have not
 
 * **December 2026 test (pager and T-Deck, built-in antennas, house):** 85 of 85, 37 of 37 and 38 of 38 packets, none lost; sending kept real time (the slowest packet
-  15 ms late against a 40 ms limit). The pager heard the other side's **position (37.00262, -121.58264)** from the first cycle, and a third device without an antenna
+  15 ms late against a 40 ms limit). The pager heard the other side's **position** from the first cycle, and a third device without an antenna
   decoded it too while monitoring at -124 dBm (36 of 62 packets). A call screen with the talker, distance, bearing and signal worked on both devices.
 * **Bench and house:** both devices in the same house, 0 lost packets over long transmissions in both directions. Voice delay is about the same as
   commercial digital voice radios; speech is clear but **robotic**, as with any 2400 bit/s codec.
 * **Outdoors, short range:** about **116 metres** to a device indoors behind a window, with the built-in antennas at 2 dBm, no loss.
-* **Not tested yet:** **range** with proper antennas or at the default 10 dBm, long calls, battery life during a call, other T-Deck or pager units,
+* **Not tested yet:** **range between pagers and T-Decks** with proper antennas or at the default 10 dBm (the [range test below](#range-test-2975-km-185-miles) used Raspberry Pi stations), long calls, battery life during a call, other T-Deck or pager units,
   anything near other users of the same frequency.
 * **Known limitations:** calls are one to one (a monitor can listen to any call but only listens); only between these two device types; SF8 with 1600 bit/s is the longest reach that keeps up with real time, with very little margin; the T-Deck's
   keyboard and the processor run at full speed during a call, so a call costs battery (not measured).
