@@ -37,6 +37,9 @@ or offered for download.*
 >
 > **It transmits.** You need an amateur radio licence and your own call sign. Neither device transmits until a call sign is saved.
 
+**Base station:** [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi) is the Raspberry Pi version: a tracker, digipeater and iGate
+for LoRa HATs and SX1302 concentrators, with the same digipeater rules as this firmware.
+
 ## What it does
 
 - **Map.** Offline maps from your SD card: a free public vector map you make in the browser (United States or Europe, no shaded terrain), or
