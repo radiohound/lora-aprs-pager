@@ -1,4 +1,4 @@
-// T-Beam 1W: menu on two buttons, the GPS, saved settings, and LoRa APRS receive. Nothing is ever transmitted.
+// T-Beam 1W: menu on two buttons, the GPS, saved settings, LoRa APRS receive, and a beacon sent by hand (Beacon, Send now).
 #include <Arduino.h>
 #include <Wire.h>
 #include <Adafruit_SH110X.h>
@@ -43,6 +43,8 @@ static uint32_t toastAt = 0;
 static Station stations[STATIONS_N];
 static int radioState = -1;
 static uint32_t rxGood = 0, rxBad = 0;
+static const char *TOCALL = "APZPGR";                        // experimental tocall, as the pager's
+static bool overUsb = false;                                  // a button press injected over USB never transmits
 static const uint32_t HEARD_MS = 10000;                       // how long a packet's card stays up
 static uint32_t heardAt = 0;
 static bool heardInDark = false;                              // the packet woke the display: dark again after the card
@@ -152,6 +154,32 @@ static void updateView() {
 
 static void wake() { usedAt = millis(); heardInDark = false; if (screenOff) { screenOff = false; oled.oled_command(SH110X_DISPLAYON); } }
 static void redraw() { updateView(); drawScreen(newFrame, menu, view); push(newFrame); }
+// One position beacon, now, at the power chosen in Settings.
+static void sendBeacon() {
+  view.tx2[0] = 0;
+  auto say = [&](const char *a, const char *b) { snprintf(view.tx1, sizeof view.tx1, "%s", a); snprintf(view.tx2, sizeof view.tx2, "%s", b); };
+  if (overUsb) say("NOT SENT", "Not over USB");
+  else if (radioState != RADIOLIB_ERR_NONE) say("NOT SENT", "Radio not found");
+  else if (!strcmp(S.call, "N0CALL")) say("NOT SENT", "Set a call sign");
+  else if (!(everFix && millis() - fixAt < 5000)) say("NOT SENT", "No GPS fix");
+  else {
+    say("Sending...", ""); redraw();
+    uint8_t f[200]; size_t len;
+    const bool moving = gps.fix.speedKmh >= 3 && gps.fix.courseDeg >= 0;
+    if (S.beaconFormat == 1)
+      len = aprsBuildBeaconCompressed(f, sizeof f, S.call, TOCALL, S.path, lastLat, lastLon, S.table, S.sym, moving ? gps.fix.courseDeg : -1,
+                                      moving ? gps.fix.speedKmh : -1, S.sendAltitude && lastHaveAlt ? lastAlt : NAN, S.comment);
+    else len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, lastLat, lastLon, S.table, S.sym, S.comment);
+    const int level = menu.val[SET_POWER];
+    static const int OUT[3] = {10, 22, 30};
+    const int st = len ? radioSend(f, len, POWER_CHIP_DBM[level]) : -1;
+    if (st == 0) { char b[22]; snprintf(b, sizeof b, "at %d dBm", OUT[level]); say("SENT", b); }
+    else if (st == RADIO_BUSY) say("NOT SENT", "Channel busy");
+    else { char b[22]; snprintf(b, sizeof b, "Radio error %d", st); say("NOT SENT", b); }
+    Serial.printf("beacon: %u bytes, level %d, result %d\n", (unsigned)len, level, st);
+  }
+  toastAt = millis(); redraw();                              // the notice's time starts when it is all done
+}
 static void act(Input in, bool animate) {
   updateView();
   drawScreen(oldFrame, menu, view);
@@ -161,6 +189,7 @@ static void act(Input in, bool animate) {
   settingsFromMenu(S, before, menu, saveSetting);
   drawScreen(newFrame, menu, view);
   if (moved && animate) slide(); else push(newFrame);
+  if (in == IN_SELECT && before.sc == SC_BEACON && menu.sc == SC_TOAST) sendBeacon();
 }
 static void dumpScreen() {                  // for screenshots: 1024 bytes as hex
   Serial.print("SCREEN ");
@@ -189,13 +218,16 @@ void setup() {
 static void command(char *c) {               // USB commands, one per line
   if (!strcmp(c, "m")) { wake(); menu.popup(); redraw(); }
   else if (!strcmp(c, "n") || !strcmp(c, "e") || !strcmp(c, "b") || !strcmp(c, "h")) {   // next, select, back, home: for testing over USB
-    wake(); act(*c == 'n' ? IN_NEXT : *c == 'e' ? IN_SELECT : *c == 'b' ? IN_BACK : IN_HOME, false);
+    wake(); overUsb = true; act(*c == 'n' ? IN_NEXT : *c == 'e' ? IN_SELECT : *c == 'b' ? IN_BACK : IN_HOME, false); overUsb = false;
   }
   else if (!strcmp(c, "p")) { redraw(); dumpScreen(); }
   else if (!strcmp(c, "s")) { slideStep = slideStep >= 32 ? 4 : slideStep * 2; Serial.printf("slide step %d px\n", slideStep); }
   else if (!strcmp(c, "g")) Serial.printf("gps: %lu bytes, %lu lines, %lu bad, %lu satellite lists, fix %d, used %d of %d\n",
                                           (unsigned long)gpsBytes, gps.lines, gps.bad, sats.sentences, view.fix, view.used, view.inView);
   else if (!strncmp(c, "x ", 2)) packet((const uint8_t *)c + 2, strlen(c + 2), -101, 4);   // a made-up packet, for testing
+  else if (!strncmp(c, "power ", 6) && c[6] >= '0' && c[6] <= '2' && !c[7]) {       // 0 Low, 1 Medium, 2 High
+    menu.val[SET_POWER] = c[6] - '0'; saveSetting("tbpwr", c + 6); Serial.printf("power level %c saved\n", c[6]); redraw();
+  }
   else if (!strcmp(c, "l")) {
     Serial.printf("radio %d, %lu good, %lu damaged\n", radioState, (unsigned long)rxGood, (unsigned long)rxBad);
     for (const Station &t : stations) if (t.used) Serial.printf("  %-9s rssi %.0f snr %+.1f, %lu s ago, %u packets%s%s\n", t.call, t.rssi, t.snr,

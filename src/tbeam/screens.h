@@ -22,6 +22,7 @@ struct View {
   const Station *stations = nullptr;       // STATIONS_N entries
   uint32_t now = 0;                        // millis(), for how long ago a station was heard
   Heard heard;
+  char tx1[22] = "", tx2[22] = "";          // what became of the last beacon
   bool fix = false, everFix = false, haveAlt = false;
   double lat = 0, lon = 0, altM = 0, kmh = 0, courseDeg = -1;
   uint32_t fixAgeS = 0;
@@ -144,7 +145,8 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
         char heard[32] = "Listening", state[32]; int order[STATIONS_N]; const int n = stationOrder(v, order, false);
         if (!v.radioOk) snprintf(heard, sizeof heard, "Radio not found");
         else if (n) { char age[8]; ageText(age, sizeof age, (uint32_t)(v.now - v.stations[order[0]].heard) / 1000); snprintf(heard, sizeof heard, "%-10s %4s ago", v.stations[order[0]].call, age); }
-        snprintf(state, sizeof state, "RX only   %s", m.val[SET_BT] ? "BT on" : "BT off");
+        static const char *const OUT[] = {"10", "22", "30"};                       // dBm at the antenna (config.h)
+        snprintf(state, sizeof state, "TX %s dBm  %s", OUT[m.val[SET_POWER]], m.val[SET_BT] ? "BT on" : "BT off");
         rows(g, buf, buf2, heard, state);
       }
       break;
@@ -214,7 +216,8 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
     case SC_TOAST:
       header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : "POWER OFF");
       if (m.toast == T_POWEROFF) rows(g, "", "Not in this build.", "Use the switch.");
-      else rows(g, "", "NOT SENT", "", "Transmit is disabled");
+      else if (m.toast == T_BEACON) rows(g, "", v.tx1, "", v.tx2);
+      else rows(g, "", "NOT SENT", "", "No messaging yet");
       break;
   }
 }

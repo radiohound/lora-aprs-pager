@@ -1,4 +1,4 @@
-// The T-Beam 1W's radio, RECEIVE ONLY: SX1262 behind a 1 W amplifier. Nothing here transmits.
+// The T-Beam 1W's radio: SX1262 behind a 1 W amplifier. It listens; radioSend() is the only thing here that transmits.
 // Pins from LilyGo's utilities.h. GPIO40 powers the module; GPIO21 high switches the receive amplifier (LNA) on; the chip's
 // DIO2 switches the transmit amplifier. Oscillator 1.8 V and boosted gain as CA2RXU's firmware sets them.
 #pragma once
@@ -27,4 +27,24 @@ static int radioListen(const PagerSettings &s) {
   radio.setRxBoostedGainMode(true);
   radio.setPacketReceivedAction(onRx);
   return radio.startReceive();
+}
+
+static const int RADIO_BUSY = 1;                        // radioSend: the channel never came free
+static const int RADIO_CHIP_MOST = 17;                  // never drive the amplifier harder than "High" (about 30 dBm out)
+
+// Sends one packet, after listening for another LoRa signal first, then listens again. chipDbm: the radio chip's setting
+// (POWER_CHIP_DBM). Returns 0 = sent, RADIO_BUSY, or a RadioLib error. Takes a few seconds at SF12.
+static int radioSend(const uint8_t *d, size_t n, int chipDbm) {
+  int st = RADIO_BUSY;
+  for (int tries = 0; tries < 5 && st == RADIO_BUSY; tries++) {
+    if (tries) delay(500 + esp_random() % 1000);
+    if (radio.scanChannel() == RADIOLIB_CHANNEL_FREE) st = 0;
+  }
+  if (st == 0) st = radio.setOutputPower(chipDbm < RADIO_CHIP_MOST ? chipDbm : RADIO_CHIP_MOST);
+  if (st == 0) st = radio.setCurrentLimit(140);
+  if (st == 0) st = radio.setPaRampTime(RADIOLIB_SX126X_PA_RAMP_800U);          // LilyGo: give the amplifier over 800 us
+  if (st == 0) st = radio.transmit((uint8_t *)d, n);                            // switches the antenna and the LNA (GPIO21) itself
+  rxFlag = false;                                                               // the scan and the send raised the same line
+  radio.startReceive();
+  return st;
 }
