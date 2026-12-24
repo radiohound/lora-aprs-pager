@@ -4,6 +4,9 @@
 #include <vector>
 #include "../../src/tbeam/buttons.h"
 #include "../../src/tbeam/menu.h"
+#include "../../src/tbeam/config.h"
+#include <string>
+#include <map>
 
 static std::vector<BtnEvent> run(uint32_t pressMs) {
   Button b; std::vector<BtnEvent> out;
@@ -37,5 +40,17 @@ int main() {
   int was = s.val[SET_RATE]; s.input(IN_NEXT); s.input(IN_BACK); assert(s.val[SET_RATE] == was);   // back cancels
   s.input(IN_SELECT); s.input(IN_NEXT); s.input(IN_SELECT); assert(s.val[SET_RATE] == was + 1);
   s.input(IN_HOME); assert(s.sc == SC_HOME);
+  // menu choices and the shared settings
+  PagerSettings cfg; Menu a; menuFromSettings(a, cfg);
+  assert(a.val[SET_RATE] == 4 && a.val[SET_POWER] == 2 && a.val[SET_DISPLAY] == 3 && a.val[SET_SAVING] == 1 && a.val[SET_BT] == 0 && !a.autoBeacon);
+  std::map<std::string, std::string> saved; auto put = [&](const char *k, const char *v) { saved[k] = v; };
+  Menu b = a; settingsFromMenu(cfg, a, b, put); assert(saved.empty());                     // nothing changed, nothing written
+  b.val[SET_RATE] = 2; b.val[SET_DISPLAY] = 0; b.autoBeacon = true; settingsFromMenu(cfg, a, b, put);
+  assert(saved.size() == 4 && saved["smart"] == "0" && saved["moving"] == "300" && saved["off"] == "0" && saved["auto"] == "1");
+  PagerSettings back; std::string err;                                                     // what was saved loads again
+  assert(settingsLoad([&](const char *k, std::string &v) { if (!saved.count(k)) return false; v = saved[k]; return true; }, back, err));
+  Menu c; menuFromSettings(c, back); assert(c.val[SET_RATE] == 2 && c.val[SET_DISPLAY] == 0 && c.autoBeacon);
+  char loc[7]; locator(loc, 41.714775, -72.727260); assert(std::string(loc) == "FN31pr");    // the ARRL headquarters example
+
   puts("menu and button tests passed");
 }

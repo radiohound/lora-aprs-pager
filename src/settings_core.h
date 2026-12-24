@@ -16,6 +16,8 @@ struct PagerSettings {
   char table = '/', sym = '[';     // APRS symbol: person
 #ifdef BOARD_TDECK
   char comment[44] = "LilyGO T-Deck Plus";
+#elif defined(BOARD_TBEAM)
+  char comment[44] = "LilyGO T-Beam 1W";
 #else
   char comment[44] = "T-LoRa Pager";
 #endif
