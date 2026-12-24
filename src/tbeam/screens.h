@@ -1,6 +1,7 @@
 // Draws one screen into any Adafruit_GFX surface. Position, time, satellites, call sign and stations are real; messages are
 // made up (their headers say DEMO).
 #pragma once
+#include "battery.h"
 #include <Adafruit_GFX.h>
 #include <Fonts/TomThumb.h>
 #include <string.h>
@@ -17,6 +18,7 @@ struct Heard { char call[10] = "", via[10] = "", text[44] = ""; float rssi = 0, 
 
 // What the screens show that is not part of the menu.
 struct View {
+  int battPct = -1;                         // -1 = no battery (battery.h)
   const char *call = "N0CALL";
   bool radioOk = false;
   const Station *stations = nullptr;       // STATIONS_N entries
@@ -170,7 +172,17 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
   char buf[32], buf2[32];
   switch (m.sc) {
     case SC_HOME:
-      header(g, v.call, v.clock[0] ? v.clock : "NO FIX");
+      switch (battShow(v.battPct, v.now)) {
+        case SHOW_TIME: header(g, v.call, v.clock[0] ? v.clock : "NO FIX"); break;
+        case SHOW_NOTHING: header(g, v.call); break;
+        case SHOW_BATT: {                        // icon and figure, right-aligned in the black-on-white bar
+          snprintf(buf, sizeof buf, "%d%%", v.battPct); header(g, v.call, buf);
+          const int x = 127 - 6 * (int)strlen(buf) - 17, fill = (v.battPct * 8 + 50) / 100;
+          g.drawRect(x, 2, 12, 8, 0); g.fillRect(x + 12, 4, 2, 4, 0);
+          if (fill) g.fillRect(x + 2, 4, fill, 4, 0);
+          break;
+        }
+      }
       if (v.fix) {
         char loc[7]; locator(loc, v.lat, v.lon); snprintf(buf, sizeof buf, "%s  %d sat", loc, v.used);
         int n = snprintf(buf2, sizeof buf2, "%.0f km/h", v.kmh);

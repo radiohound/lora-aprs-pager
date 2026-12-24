@@ -21,7 +21,12 @@
 static Thermal thermal;
 
 static const int PIN_SDA = 8, PIN_SCL = 9, PIN_BOOT = 0, PIN_SEL = 17;
-static const int PIN_NTC = 14;
+static const int PIN_NTC = 14, PIN_BATT = 4;
+// The pack (7.4 V, two cells) through LilyGo's 300k / 150k divider, so a third of it reaches the pin. Averaged, in volts.
+static float battVolts() {
+  uint32_t mv = 0; for (int i = 0; i < 16; i++) mv += analogReadMilliVolts(PIN_BATT);
+  return mv / 16 * 3 / 1000.0f;
+}
 static const int PIN_FAN = 41, PIN_GPS_EN = 16, PIN_LED = 18;
 static const int PIN_GPS_RX = 5, PIN_GPS_TX = 6;                  // our side of the serial line to the L76K
 
@@ -166,7 +171,10 @@ static void updateView() {
   const uint32_t now = millis();
   view.sentAny = sentAny; view.sentAt = lastSentAt;
   view.radioOk = radioState == RADIOLIB_ERR_NONE; view.stations = stations; view.now = now;
-  view.everFix = everFix; view.fix = haveFix(now); view.fixAgeS = everFix ? (now - fixAt) / 1000 : 0;
+  view.everFix = everFix; view.fix = haveFix(now);
+  static float volts = -1; static uint32_t voltsAt = 0;                  // smoothed; transmitting pulls it down for a moment
+  if (volts < 0 || now - voltsAt >= 2000) { const float x = battVolts(); volts = volts < BATT_NONE_V || x < BATT_NONE_V ? x : volts + (x - volts) * 0.1f; voltsAt = now; }
+  view.battPct = battPercent(volts); view.fixAgeS = everFix ? (now - fixAt) / 1000 : 0;
   view.lat = lastLat; view.lon = lastLon; view.altM = lastAlt; view.haveAlt = lastHaveAlt;
   view.kmh = gps.fix.speedKmh; view.courseDeg = gps.fix.courseDeg;
   view.clock[0] = 0;
@@ -380,7 +388,7 @@ static void command(char *c) {               // USB commands, one per line
       menu.autoBeacon, sentAny, sentAny ? (unsigned long)((millis() - lastSentAt) / 1000) : 0, (unsigned long)turnBeacons, fixGate.beaconOk(),
       beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000), (unsigned long)(beacon.stationaryMs / 1000));
   else if (!strcmp(c, "t")) bleInfo();
-  else if (!strcmp(c, "v")) Serial.printf("temp %.1f C (%lu mV), fan %s%s\n", boardTemp(), (unsigned long)analogReadMilliVolts(PIN_NTC), thermal.fan ? "on" : "off", thermal.hot ? ", hot" : "");
+  else if (!strcmp(c, "v")) Serial.printf("temp %.1f C (%lu mV), fan %s%s, battery %.2f V\n", boardTemp(), (unsigned long)analogReadMilliVolts(PIN_NTC), thermal.fan ? "on" : "off", thermal.hot ? ", hot" : "", battVolts());
   else if (!strcmp(c, "c")) Serial.printf("settings: %s, symbol table '%c' code '%c', path %s, comment \"%s\"\n", S.call, S.table, S.sym, S.path, S.comment);
   else if (!strcmp(c, "z")) Serial.printf("power saving %d: screen %s, radio %s, gps %s, %lu sleeps, last refix %lu ms\n", menu.val[SET_SAVING], screenOff ? "off" : "on",
       rxNap && rxDutyPlan(S.sf, S.bwKHz, loraPreamble(S.sf), RXD_MIN_SYMBOLS, 5000).usable ? "napping" : "listening", gpsAsleep ? "off" : "on", (unsigned long)gpsSleeps, (unsigned long)gpsRefixMs);
