@@ -1,4 +1,4 @@
-// T-Beam 1W: menu on two buttons, the GPS, saved settings (also from a phone, over Wi-Fi), LoRa APRS receive, and beacons: by hand (Beacon, Send now) or automatic.
+// T-Beam 1W: menu on two buttons, the GPS, saved settings (also from a phone, over Wi-Fi), LoRa APRS receive, a Bluetooth TNC for phone apps, and beacons: by hand (Beacon, Send now) or automatic.
 // When to beacon is decided by the pager's own rules (beacon.h, turnbeacon.h, fixgate.h, txbackoff.h, beacontext.h).
 #include <Arduino.h>
 #include <Wire.h>
@@ -107,6 +107,7 @@ static void gpsSend(const char *body) {
 }
 // Position (GGA), satellites used (GSA), satellites in view (GSV) and time and speed (RMC); nothing else.
 static void gpsSetOutput() { gpsSend("PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0"); }
+#include "tnc.h"
 // A packet: into the station list if it carries a position, and shown on the display, which it wakes.
 static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   const size_t skip = n > 3 && d[0] == 0x3C ? 3 : 0;
@@ -115,6 +116,7 @@ static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   Serial.printf("rx rssi=%.0f snr=%.1f (%u bytes): %s\n", rssi, snr, (unsigned)n, shown);
   const char *gt = strchr(shown, '>'), *colon = strchr(shown, ':');
   if (!gt || !colon || gt > colon || gt == shown || gt - shown > 9) return;      // not a LoRa APRS text packet
+  bleForward(d, n);
   Heard h; memcpy(h.call, shown, gt - shown); h.call[gt - shown] = 0;
   char path[40]; aprsPathInfo(t, tn, path, sizeof path, h.via, sizeof h.via);
   h.rssi = rssi; h.snr = snr;
@@ -190,6 +192,16 @@ static void setupSaved(const PagerSettings &before, int power) {
   if (menu.autoBeacon && !wasAuto) beacon.start(millis());
   Serial.printf("phone setup: saved, call %s, %.4f MHz SF%d\n", S.call, S.freqMHz, S.sf);
 }
+// Bluetooth, and what it wants shown.
+static uint32_t pairAt = 0;
+static void bleFollow() {
+  const int tell = bleTick(setupOn);
+  if (tell == 1) { wake(); menu.pairing(); pairAt = millis(); redraw(); }
+  if (tell == 2 && !screenOff && menu.sc == SC_HOME) { snprintf(view.tx1, sizeof view.tx1, "Sent for the phone"); menu.notice(T_PHONE, SC_HOME); toastAt = millis(); redraw(); }
+  if (menu.sc == SC_PAIR && millis() - pairAt >= (view.pairState == 1 ? 30000UL : 4000UL)) { menu.sc = menu.from; redraw(); }
+  static bool was = false;
+  if (view.btPhone != was) { was = view.btPhone; if (!screenOff && menu.sc == SC_HOME) redraw(); }
+}
 // Open exactly while its screen is up. The radio neither listens nor transmits meanwhile.
 static void setupFollow() {
   if (menu.sc == SC_PHONE && !setupOn) {
@@ -234,6 +246,7 @@ static bool sendBeacon(bool automatic) {
     static const int OUT[3] = {10, 22, 30};
     const int st = len ? radioSend(f, len, POWER_CHIP_DBM[level], automatic ? 2 : 5) : -1;
     if (st == 0) {
+      bleForward(f, len);
       sent = true; sentAny = true; lastSentAt = millis(); txBack.sent();
       beacon.sent(millis(), sentLat, sentLon); turnSent(turnW);
       commentTurn.beaconSent(); statusPlan.beaconSent(millis(), S.status[0] != 0, (uint32_t)S.statusMin * 60000UL);
@@ -278,6 +291,9 @@ static void act(Input in, bool animate) {
   bool moved = menu.input(in);
   if (overUsb && !before.autoBeacon) menu.autoBeacon = false;
   if (menu.sc == SC_TOAST) toastAt = millis();
+  if (menu.val[SET_BT] && !before.val[SET_BT] && !strcmp(S.call, "N0CALL")) {          // nothing to send under: not switched on
+    menu.val[SET_BT] = 0; snprintf(view.tx1, sizeof view.tx1, "Set a call sign"); view.tx2[0] = 0; menu.notice(T_PHONE, SC_SETTINGS); toastAt = millis();
+  }
   settingsFromMenu(S, before, menu, saveSetting);
   if ((menu.sf != before.sf || menu.bwi != before.bwi || menu.freq != before.freq) && radioState == RADIOLIB_ERR_NONE) {
     const int st = radioRetune(S);
@@ -327,6 +343,7 @@ static void command(char *c) {               // USB commands, one per line
   else if (!strcmp(c, "a")) Serial.printf("auto %d, sent %d (%lu s ago), %lu for turns, gps steady %d, speed %.0f km/h, moving every %lu s, standing every %lu s\n",
       menu.autoBeacon, sentAny, sentAny ? (unsigned long)((millis() - lastSentAt) / 1000) : 0, (unsigned long)turnBeacons, fixGate.beaconOk(),
       beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000), (unsigned long)(beacon.stationaryMs / 1000));
+  else if (!strcmp(c, "t")) bleInfo();
   else if (!strncmp(c, "x ", 2)) packet((const uint8_t *)c + 2, strlen(c + 2), -101, 4);   // a made-up packet, for testing
   else if (!strncmp(c, "power ", 6) && c[6] >= '0' && c[6] <= '2' && !c[7]) {       // 0 Low, 1 Medium, 2 High
     menu.val[SET_POWER] = c[6] - '0'; saveSetting("tbpwr", c + 6); Serial.printf("power level %c saved\n", c[6]); redraw();
@@ -347,6 +364,7 @@ void loop() {
   uint32_t now = millis();
   readGps();
   setupFollow();
+  bleFollow();
   if (!setupOn) { readRadio(); beaconTick(); }
   static bool usbWas = true;                                                 // plugging into a computer wakes the display
   const bool usb = Serial.isPlugged();

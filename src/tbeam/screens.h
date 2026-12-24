@@ -27,6 +27,8 @@ struct View {
   char apName[16] = "", apPass[12] = "";    // phone setup: its network, the code to join it, and how far the phone has got
   int qrSize = 0; uint32_t qr[31] = {};
   bool apOk = true, joined = false, saved = false;
+  bool btPhone = false;                     // a phone is connected over Bluetooth
+  uint32_t passkey = 0; int pairState = 0;  // 1 = type the passkey, 2 = paired, 3 = failed
   bool fix = false, everFix = false, haveAlt = false;
   double lat = 0, lon = 0, altM = 0, kmh = 0, courseDeg = -1;
   uint32_t fixAgeS = 0;
@@ -66,7 +68,8 @@ static void card(Adafruit_GFX &g, const char *title, const char *text, int i, in
 static const char *valueText(int set, int v) {
   static const char *const RATE[] = {"1 min", "2 min", "5 min", "10 min", "Smart"}, *const PWR[] = {"Low\n10 dBm", "Medium\n22 dBm", "High\n30 dBm"},
                     *const DISP[] = {"Always on", "30 sec", "1 min", "5 min"}, *const SAVE[] = {"Off", "On"};
-  return set == SET_RATE ? RATE[v] : set == SET_POWER ? PWR[v] : set == SET_DISPLAY ? DISP[v] : SAVE[v];
+  static const char *const BT[] = {"Off", "On\nall heard", "On\nmy msgs"};
+  return set == SET_BT ? BT[v] : set == SET_RATE ? RATE[v] : set == SET_POWER ? PWR[v] : set == SET_DISPLAY ? DISP[v] : SAVE[v];
 }
 
 // One bar per satellite: height = signal strength, solid = used in the fix. Dotted lines at 30 and 40 dB-Hz.
@@ -184,7 +187,8 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
         static const char *const OUT[] = {"10", "22", "30"};                       // dBm at the antenna (config.h)
         char tx[10] = "";
         if (v.sentAny) { char age[8]; ageText(age, sizeof age, (uint32_t)(v.now - v.sentAt) / 1000); snprintf(tx, sizeof tx, " TX %s", age); }
-        snprintf(state, sizeof state, "%s %sdBm%s%s", m.autoBeacon ? "Auto" : "Off", OUT[m.val[SET_POWER]], tx, m.val[SET_BT] ? " BT" : "");
+        snprintf(state, sizeof state, "%s %sdBm%s", m.autoBeacon ? "Auto" : "Off", OUT[m.val[SET_POWER]], v.btPhone ? " BT phone" : tx);
+        if (m.val[SET_BT] && !v.btPhone) strncat(state, " BT", sizeof state - strlen(state) - 1);
         rows(g, buf, buf2, heard, state);
       }
       break;
@@ -246,10 +250,18 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       break;
     }
     case SC_VALUE: {
-      static const char *const T[SET_N] = {"", "BEACON RATE", "", "TX POWER", "DISPLAY", "POWER SAVING", "", ""};
+      static const char *const T[SET_N] = {"BLUETOOTH", "BEACON RATE", "", "TX POWER", "DISPLAY", "POWER SAVING", "", ""};
       card(g, T[m.set], valueText(m.set, m.pick), m.pick, VAL_N[m.set]);
       break;
     }
+    case SC_PAIR:
+      header(g, "PAIR PHONE");
+      if (v.pairState == 1) {                                       // six digits, as large as they fit
+        snprintf(buf, sizeof buf, "%03lu", (unsigned long)(v.passkey / 1000)); putAt(g, 6, 18, buf, 3);
+        snprintf(buf, sizeof buf, "%03lu", (unsigned long)(v.passkey % 1000)); putAt(g, 70, 18, buf, 3);
+        putAt(g, 2, 52, "Type it on the phone");
+      } else rows(g, "", v.pairState == 2 ? "  Phone paired" : "  Pairing failed", "", "");
+      break;
     case SC_RADIO: card(g, "RADIO", m.pick == 0 ? "SF12\nstandard" : m.pick == 1 ? "SF7\nstandard" : "Custom", m.pick, PRESET_CUSTOM + 1); break;
     case SC_CUSTOM: header(g, "CUSTOM"); customRows(g, m); break;
     case SC_FREQ: header(g, "FREQUENCY", "MHz"); freqEditor(g, m); break;
@@ -260,9 +272,9 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       break;
     case SC_POWEROFF: header(g, "POWER OFF?"); rows(g, "", "Turn the radio off?", "", "SEL yes    HOLD no"); break;
     case SC_TOAST:
-      header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : "POWER OFF");
+      header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : m.toast == T_PHONE ? "BLUETOOTH" : "POWER OFF");
       if (m.toast == T_POWEROFF) rows(g, "", "Not in this build.", "Use the switch.");
-      else if (m.toast == T_BEACON) rows(g, "", v.tx1, "", v.tx2);
+      else if (m.toast == T_BEACON || m.toast == T_PHONE) rows(g, "", v.tx1, "", v.tx2);
       else rows(g, "", "NOT SENT", "", "No messaging yet");
       break;
   }

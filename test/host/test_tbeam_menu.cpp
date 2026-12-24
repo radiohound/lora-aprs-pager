@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <vector>
 #include "../../src/tbeam/webform.h"
+#include "../../src/tbeam/btrules.h"
 #include "../../src/tbeam/buttons.h"
 #include "../../src/tbeam/menu.h"
 #include "../../src/tbeam/config.h"
@@ -36,7 +37,7 @@ int main() {
   Menu q; q.sc = SC_GPS; q.popup(); q.input(IN_NEXT); assert(q.sc == SC_GPS);     // BOOT closes a popup
 
   Menu s; s.sc = SC_SETTINGS;
-  s.input(IN_SELECT); assert(s.val[SET_BT] == 0);
+  s.input(IN_SELECT); assert(s.sc == SC_VALUE); s.input(IN_BACK); assert(s.sc == SC_SETTINGS && s.val[SET_BT] == 0);
   s.input(IN_NEXT); s.input(IN_SELECT); assert(s.sc == SC_VALUE);
   int was = s.val[SET_RATE]; s.input(IN_NEXT); s.input(IN_BACK); assert(s.val[SET_RATE] == was);   // back cancels
   s.input(IN_SELECT); s.input(IN_NEXT); s.input(IN_SELECT); assert(s.val[SET_RATE] == was + 1);
@@ -69,6 +70,14 @@ int main() {
     assert(!strcmp(s.comment, "a \"quote\"") && kept["comment"] == "a \"quote\"");
     kept.clear(); form["freq"] = "500"; assert(!webApply(get, s, power, err, keep) && kept.empty() && s.sf == 7);   // all or nothing
     form["freq"] = "433.775"; form["path"] = "WIDE-1"; assert(!webApply(get, s, power, err, keep));
+  }
+
+  {
+    const char *msg = "W1AW>APRS::K6ATV-7  :hello{1", *pos = "W1AW>APRS:!3700.00N/12100.00W>";
+    assert(btToPhone(BT_ALL, "K6ATV-14", pos, strlen(pos)) && !btToPhone(BT_OFF, "K6ATV-14", msg, strlen(msg)));
+    assert(btToPhone(BT_MINE, "K6ATV-14", msg, strlen(msg)) && !btToPhone(BT_MINE, "K6ATV-14", pos, strlen(pos)) && !btToPhone(BT_MINE, "N6XYZ", msg, strlen(msg)));
+    Menu b; b.sc = SC_SETTINGS; b.set = SET_BT; b.input(IN_SELECT); assert(b.sc == SC_VALUE); b.input(IN_NEXT); b.input(IN_NEXT); b.input(IN_SELECT); assert(b.val[SET_BT] == BT_MINE);
+    b.pairing(); assert(b.sc == SC_PAIR && !b.heard()); b.input(IN_NEXT); assert(b.sc == SC_SETTINGS);
   }
 
   // menu choices and the shared settings
