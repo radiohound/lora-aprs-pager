@@ -6,7 +6,7 @@
 #include "../settings_core.h"
 
 static const char *const WEB_KEYS[] = {"call", "comment", "comev", "status", "stmin", "path", "table", "sym", "sf", "bw", "freq",
-                                       "moving", "stationary", "movem", "bfmt", "balt", "smart", "auto", "off", "tz", "dst", "bletx"};
+                                       "moving", "stationary", "movem", "bfmt", "balt", "smart", "auto", "off", "tz", "dst", "bletx", "bright"};
 
 // `form` gives a submitted field. On success `s` and `power` (0 to 2) are updated and put(key, text) is called for each field to save.
 template <class Put> bool webApply(const SettingsGet &form, PagerSettings &s, int &power, std::string &err, Put put) {

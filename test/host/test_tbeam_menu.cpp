@@ -80,6 +80,13 @@ int main() {
     b.pairing(); assert(b.sc == SC_PAIR && !b.heard()); b.input(IN_NEXT); assert(b.sc == SC_SETTINGS);
   }
 
+  {
+    Menu d; d.sc = SC_SETTINGS; d.set = SET_DISPLAY; d.input(IN_SELECT); assert(d.sc == SC_DISPMENU && d.disp == 0);
+    d.input(IN_NEXT); d.input(IN_SELECT); assert(d.sc == SC_VALUE && d.set == SET_BRIGHT && d.pick == 1);
+    d.input(IN_NEXT); d.input(IN_SELECT); assert(d.sc == SC_DISPMENU && d.set == SET_DISPLAY && d.val[SET_BRIGHT] == 2);                 // High, Medium, Low in that order
+    d.input(IN_BACK); assert(d.sc == SC_SETTINGS && d.set == SET_DISPLAY);
+  }
+
   // menu choices and the shared settings
   PagerSettings cfg; Menu a; menuFromSettings(a, cfg);
   assert(a.val[SET_RATE] == 4 && a.val[SET_POWER] == 1 && a.val[SET_DISPLAY] == 3 && a.val[SET_SAVING] == 1 && a.val[SET_BT] == 0 && !a.autoBeacon);

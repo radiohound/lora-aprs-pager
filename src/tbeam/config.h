@@ -6,6 +6,7 @@
 
 static const int RATE_SEC[4] = {60, 120, 300, 600};       // then "Smart"
 static const int DISPLAY_SEC[4] = {0, 30, 60, 300};       // 0 = always on
+static const int BRIGHT_SET[3] = {255, 160, 10};          // High, Medium, Low, as the shared setting "bright" holds it
 // Low, Medium, High: about 10, 22 and 30 dBm at the antenna (22: the most a board without an amplifier sends), given here as what the radio chip is set to (the module's
 // amplifier adds the rest). From LilyGo's figures: -5 -> 10 dBm is measured; 9 -> 22 is read just beyond their 5 -> 18 and
 // 17 -> 30 estimated from their 433.92 MHz maximum (22 -> 33.3 dBm). Not measured on this board.
@@ -23,6 +24,7 @@ inline void menuFromSettings(Menu &m, const PagerSettings &s, int power = POWER_
   m.val[SET_RATE] = rate;
   m.val[SET_POWER] = power >= 0 && power < 3 ? power : POWER_DEFAULT;
   m.val[SET_DISPLAY] = disp;
+  m.val[SET_BRIGHT] = s.brightness <= 80 ? 2 : s.brightness <= 200 ? 1 : 0;
   m.val[SET_SAVING] = s.gpsSleep ? 1 : 0;
   m.autoBeacon = s.autoAtBoot;
 }
@@ -41,6 +43,7 @@ template <class Put> void settingsFromMenu(PagerSettings &s, const Menu &before,
   if (m.freq != before.freq) { s.freqMHz = m.freq / 10000.0; snprintf(b, sizeof b, "%.4f", s.freqMHz); put("freq", b); }
   if (m.val[SET_POWER] != before.val[SET_POWER]) num("tbpwr", m.val[SET_POWER]);
   if (m.val[SET_DISPLAY] != before.val[SET_DISPLAY]) { s.offSec = DISPLAY_SEC[m.val[SET_DISPLAY]]; num("off", s.offSec); }
+  if (m.val[SET_BRIGHT] != before.val[SET_BRIGHT]) { s.brightness = BRIGHT_SET[m.val[SET_BRIGHT]]; num("bright", s.brightness); }
   if (m.val[SET_SAVING] != before.val[SET_SAVING]) { s.gpsSleep = m.val[SET_SAVING] == 1; num("gpssl", s.gpsSleep); }
   if (m.autoBeacon != before.autoBeacon) { s.autoAtBoot = m.autoBeacon; num("auto", s.autoAtBoot); }
 }

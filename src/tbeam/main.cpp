@@ -180,6 +180,14 @@ static void updateView() {
   }
 }
 
+// Contrast only: also shortening the pixel charge and lowering the drive level turned this display completely black.
+static void setBrightness(int level) {
+  static int now = -1;
+  if (level == now) return;
+  now = level;
+  static const uint8_t CONTRAST[3] = {0xFF, 0x70, 0x01};        // High, Medium, Low
+  oled.oled_command(0x81); oled.oled_command(CONTRAST[level]);
+}
 static void wake() { usedAt = millis(); heardInDark = false; if (screenOff) { screenOff = false; oled.oled_command(SH110X_DISPLAYON); } }
 static void redraw() { updateView(); drawScreen(newFrame, menu, view); push(newFrame); }
 #include "setup.h"
@@ -364,6 +372,7 @@ void loop() {
   uint32_t now = millis();
   readGps();
   setupFollow();
+  setBrightness(menu.sc == SC_VALUE && menu.set == SET_BRIGHT ? menu.pick : menu.val[SET_BRIGHT]);
   bleFollow();
   if (!setupOn) { readRadio(); beaconTick(); }
   static bool usbWas = true;                                                 // plugging into a computer wakes the display

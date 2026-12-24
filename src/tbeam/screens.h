@@ -67,9 +67,9 @@ static void card(Adafruit_GFX &g, const char *title, const char *text, int i, in
 }
 static const char *valueText(int set, int v) {
   static const char *const RATE[] = {"1 min", "2 min", "5 min", "10 min", "Smart"}, *const PWR[] = {"Low\n10 dBm", "Medium\n22 dBm", "High\n30 dBm"},
-                    *const DISP[] = {"Always on", "30 sec", "1 min", "5 min"}, *const SAVE[] = {"Off", "On"};
+                    *const DISP[] = {"Always on", "30 sec", "1 min", "5 min"}, *const SAVE[] = {"Off", "On"}, *const BRIGHT[] = {"High", "Medium", "Low"};
   static const char *const BT[] = {"Off", "On\nall heard", "On\nmy msgs"};
-  return set == SET_BT ? BT[v] : set == SET_RATE ? RATE[v] : set == SET_POWER ? PWR[v] : set == SET_DISPLAY ? DISP[v] : SAVE[v];
+  return set == SET_BT ? BT[v] : set == SET_RATE ? RATE[v] : set == SET_POWER ? PWR[v] : set == SET_DISPLAY ? DISP[v] : set == SET_BRIGHT ? BRIGHT[v] : SAVE[v];
 }
 
 // One bar per satellite: height = signal strength, solid = used in the fix. Dotted lines at 30 and 40 dB-Hz.
@@ -250,7 +250,7 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       break;
     }
     case SC_VALUE: {
-      static const char *const T[SET_N] = {"BLUETOOTH", "BEACON RATE", "", "TX POWER", "DISPLAY", "POWER SAVING", "", ""};
+      static const char *const T[VAL_COUNT] = {"BLUETOOTH", "BEACON RATE", "", "TX POWER", "SCREEN OFF", "POWER SAVING", "", "", "BRIGHTNESS"};
       card(g, T[m.set], valueText(m.set, m.pick), m.pick, VAL_N[m.set]);
       break;
     }
@@ -265,6 +265,11 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
     case SC_RADIO: card(g, "RADIO", m.pick == 0 ? "SF12\nstandard" : m.pick == 1 ? "SF7\nstandard" : "Custom", m.pick, PRESET_CUSTOM + 1); break;
     case SC_CUSTOM: header(g, "CUSTOM"); customRows(g, m); break;
     case SC_FREQ: header(g, "FREQUENCY", "MHz"); freqEditor(g, m); break;
+    case SC_DISPMENU: {
+      char item[24]; const int k = m.disp ? SET_BRIGHT : SET_DISPLAY;
+      snprintf(item, sizeof item, "%s\n%s", m.disp ? "BRIGHTNESS" : "SCREEN OFF", valueText(k, m.val[k]));
+      card(g, "DISPLAY", item, m.disp, DISP_N); break;
+    }
     case SC_PHONE:
       if (v.saved) { header(g, "PHONE SETUP"); rows(g, "", "      Saved", "", "HOLD to close"); }
       else if (v.joined) { header(g, "PHONE SETUP"); rows(g, "Phone joined.", "Open in browser:", "192.168.4.1", "HOLD to close"); }
