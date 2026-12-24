@@ -4,13 +4,13 @@
 #include "../loraparams.h"
 
 enum Screen { SC_HOME, SC_MENU, SC_BEACON, SC_MSGS, SC_MSG, SC_REPLY, SC_CONFIRM, SC_POPUP, SC_STATIONS, SC_GPS,
-              SC_SETTINGS, SC_VALUE, SC_PHONE, SC_POWEROFF, SC_TOAST, SC_HEARD, SC_RADIO, SC_CUSTOM, SC_FREQ, SC_PAIR, SC_DISPMENU };
+              SC_SETTINGS, SC_VALUE, SC_PHONE, SC_TOAST, SC_HEARD, SC_RADIO, SC_CUSTOM, SC_FREQ, SC_PAIR, SC_DISPMENU };
 enum Input { IN_NEXT, IN_SELECT, IN_BACK, IN_HOME };
-enum Toast { T_BEACON, T_REPLY, T_POWEROFF, T_PHONE };
+enum Toast { T_BEACON, T_REPLY, T_PHONE };
 
-static const int TOP_N = 5, BEACON_N = 2, MSG_N = 2, REPLY_N = 3, SET_N = 8, VAL_COUNT = 9, DISP_N = 2;     // SET_N: what Settings lists; brightness sits under Display
-enum { SET_BT, SET_RATE, SET_RADIO, SET_POWER, SET_DISPLAY, SET_SAVING, SET_PHONE, SET_OFF, SET_BRIGHT };
-static const int VAL_N[VAL_COUNT] = {3, 5, 0, 3, 4, 2, 0, 0, 3};          // choices for the settings that open a value screen
+static const int TOP_N = 5, BEACON_N = 2, MSG_N = 2, REPLY_N = 3, SET_N = 7, VAL_COUNT = 8, DISP_N = 2;     // SET_N: what Settings lists; brightness sits under Display
+enum { SET_BT, SET_RATE, SET_RADIO, SET_POWER, SET_DISPLAY, SET_SAVING, SET_PHONE, SET_BRIGHT };
+static const int VAL_N[VAL_COUNT] = {3, 5, 0, 3, 4, 2, 0, 3};          // choices for the settings that open a value screen
 static const int PRESET_CUSTOM = LORA_PRESET_COUNT, CUSTOM_N = 4, FREQ_DIGITS = 5;      // Custom rows: SF, bandwidth, frequency, done
 
 // Frequencies are whole numbers of 100 Hz here (433.7750 MHz = 4337750). The editor changes one place at a time: tens of MHz, MHz,
@@ -29,7 +29,7 @@ inline long freqNextDigit(long f, int pos) {
 struct Menu {
   Screen sc = SC_HOME, from = SC_HOME;                        // from: where a popup or a notice returns to
   int top = 0, beacon = 0, msg = 0, reply = 0, set = 0, page = 0, pick = 0;
-  int val[VAL_COUNT] = {0, 2, 0, 2, 1, 1, 0, 0, 1};                     // val[SET_BT]: btrules.h, 0 = off
+  int val[VAL_COUNT] = {0, 2, 0, 2, 1, 1, 0, 1};                     // val[SET_BT]: btrules.h, 0 = off
   bool autoBeacon = true, replyFromPopup = false;
   Toast toast = T_BEACON;
   int sf = 12, bwi = 2;                                       // the channel: spreading factor, place in LORA_BW_LIST,
@@ -114,7 +114,6 @@ struct Menu {
             const int i = loraPresetIndex(sf, LORA_BW_LIST[bwi], freq / 10000.0);
             pick = i < 0 ? PRESET_CUSTOM : i; sc = SC_RADIO;
           }
-          else if (set == SET_OFF) sc = SC_POWEROFF;
           else { pick = val[set]; sc = SC_VALUE; }
         }
         break;
@@ -156,10 +155,6 @@ struct Menu {
         if (sel && ++digit >= FREQ_DIGITS) { freq = edit; digit = 0; sc = SC_CUSTOM; }
         break;
       case SC_PHONE: if (back) sc = SC_SETTINGS; break;             // held only: it closes the Wi-Fi network
-      case SC_POWEROFF:
-        if (sel) notice(T_POWEROFF, SC_SETTINGS);
-        if (back) sc = SC_SETTINGS;
-        break;
       default: break;
     }
     return false;

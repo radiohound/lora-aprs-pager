@@ -244,13 +244,13 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       }
       break;
     case SC_SETTINGS: {
-      static const char *const T[SET_N] = {"BLUETOOTH", "BEACON\nRATE", "RADIO", "TX POWER", "DISPLAY", "POWER\nSAVING", "PHONE\nSETUP", "POWER OFF"};
+      static const char *const T[SET_N] = {"BLUETOOTH", "BEACON\nRATE", "RADIO", "TX POWER", "DISPLAY", "POWER\nSAVING", "PHONE\nSETUP"};
       char radioCard[16]; snprintf(radioCard, sizeof radioCard, "RADIO\nSF%d", m.sf);
       card(g, "SETTINGS", m.set == SET_RADIO ? radioCard : m.set == SET_BT ? (m.val[SET_BT] ? "BLUETOOTH\nON" : "BLUETOOTH\nOFF") : T[m.set], m.set, SET_N);
       break;
     }
     case SC_VALUE: {
-      static const char *const T[VAL_COUNT] = {"BLUETOOTH", "BEACON RATE", "", "TX POWER", "SCREEN OFF", "POWER SAVING", "", "", "BRIGHTNESS"};
+      static const char *const T[VAL_COUNT] = {"BLUETOOTH", "BEACON RATE", "", "TX POWER", "SCREEN OFF", "POWER SAVING", "", "BRIGHTNESS"};
       card(g, T[m.set], valueText(m.set, m.pick), m.pick, VAL_N[m.set]);
       break;
     }
@@ -275,11 +275,9 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       else if (v.joined) { header(g, "PHONE SETUP"); rows(g, "Phone joined.", "Open in browser:", "192.168.4.1", "HOLD to close"); }
       else joinScreen(g, v);
       break;
-    case SC_POWEROFF: header(g, "POWER OFF?"); rows(g, "", "Turn the radio off?", "", "SEL yes    HOLD no"); break;
     case SC_TOAST:
-      header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : m.toast == T_PHONE ? "BLUETOOTH" : "POWER OFF");
-      if (m.toast == T_POWEROFF) rows(g, "", "Not in this build.", "Use the switch.");
-      else if (m.toast == T_BEACON || m.toast == T_PHONE) rows(g, "", v.tx1, "", v.tx2);
+      header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : m.toast == T_PHONE ? "BLUETOOTH" : "");
+      if (m.toast == T_BEACON || m.toast == T_PHONE) rows(g, "", v.tx1, "", v.tx2);
       else rows(g, "", "NOT SENT", "", "No messaging yet");
       break;
   }
