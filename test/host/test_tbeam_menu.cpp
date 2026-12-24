@@ -1,0 +1,41 @@
+// Build: c++ -std=c++17 -Wall -o /tmp/t test/host/test_tbeam_menu.cpp && /tmp/t
+#include <cassert>
+#include <cstdio>
+#include <vector>
+#include "../../src/tbeam/buttons.h"
+#include "../../src/tbeam/menu.h"
+
+static std::vector<BtnEvent> run(uint32_t pressMs) {
+  Button b; std::vector<BtnEvent> out;
+  for (uint32_t t = 0; t < pressMs + 200; t++) { BtnEvent e = b.update(t < pressMs, t); if (e != BTN_NONE) out.push_back(e); }
+  return out;
+}
+
+int main() {
+  assert(run(10).empty());                                   // bounce
+  assert((run(100) == std::vector<BtnEvent>{BTN_CLICK}));
+  auto h = run(700); assert(h[0] == BTN_HOLD); for (auto e : h) assert(e != BTN_CLICK);
+  int longs = 0; for (auto e : run(2500)) longs += e == BTN_LONG; assert(longs == 1);
+
+  Menu m;                                                    // IO17 three times from home sends a beacon
+  m.input(IN_SELECT); m.input(IN_SELECT); m.input(IN_SELECT); assert(m.sc == SC_TOAST && m.toast == T_BEACON);
+  m.input(IN_NEXT); assert(m.sc == SC_BEACON);
+  m.input(IN_BACK); assert(m.sc == SC_MENU); m.input(IN_BACK); assert(m.sc == SC_HOME);
+
+  m.input(IN_NEXT); for (int i = 0; i < TOP_N; i++) assert(m.input(IN_NEXT)); assert(m.top == 0);   // wraps
+
+  Menu p; p.input(IN_SELECT); p.popup(); assert(p.sc == SC_POPUP);                 // quick reply from a popup
+  p.input(IN_SELECT); p.input(IN_NEXT); assert(p.sc == SC_REPLY && p.reply == 1);
+  p.input(IN_SELECT); assert(p.sc == SC_CONFIRM); p.popup(); assert(p.sc == SC_CONFIRM);
+  p.input(IN_SELECT); assert(p.sc == SC_TOAST && p.toast == T_REPLY); p.input(IN_SELECT); assert(p.sc == SC_MENU);
+
+  Menu q; q.sc = SC_GPS; q.popup(); q.input(IN_NEXT); assert(q.sc == SC_GPS);     // BOOT closes a popup
+
+  Menu s; s.sc = SC_SETTINGS;
+  s.input(IN_SELECT); assert(s.val[SET_BT] == 0);
+  s.input(IN_NEXT); s.input(IN_SELECT); assert(s.sc == SC_VALUE);
+  int was = s.val[SET_RATE]; s.input(IN_NEXT); s.input(IN_BACK); assert(s.val[SET_RATE] == was);   // back cancels
+  s.input(IN_SELECT); s.input(IN_NEXT); s.input(IN_SELECT); assert(s.val[SET_RATE] == was + 1);
+  s.input(IN_HOME); assert(s.sc == SC_HOME);
+  puts("menu and button tests passed");
+}
