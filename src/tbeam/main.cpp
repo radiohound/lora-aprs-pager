@@ -144,15 +144,19 @@ static void readRadio() {
   uint8_t d[256]; const size_t n = radio.getPacketLength();
   const int st = n && n < sizeof d ? radio.readData(d, n) : RADIOLIB_ERR_PACKET_TOO_LONG;
   const float rssi = radio.getRSSI(), snr = radio.getSNR();
-  radio.startReceive();
+  radioRx();
+  if (!n) return;                                        // a nap ending, not a packet
   if (st == RADIOLIB_ERR_NONE) { rxGood++; d[n] = 0; packet(d, n, rssi, snr); }
   else rxBad++;
 }
+#include "gpssleep.h"
+// A position good enough to show and to send: fresh, or the last one while the GPS sleeps because nothing moved.
+static bool haveFix(uint32_t now) { return everFix && (gpsAsleep || now - fixAt < 5000); }
 static void updateView() {
   const uint32_t now = millis();
   view.sentAny = sentAny; view.sentAt = lastSentAt;
   view.radioOk = radioState == RADIOLIB_ERR_NONE; view.stations = stations; view.now = now;
-  view.everFix = everFix; view.fix = everFix && now - fixAt < 5000; view.fixAgeS = everFix ? (now - fixAt) / 1000 : 0;
+  view.everFix = everFix; view.fix = haveFix(now); view.fixAgeS = everFix ? (now - fixAt) / 1000 : 0;
   view.lat = lastLat; view.lon = lastLon; view.altM = lastAlt; view.haveAlt = lastHaveAlt;
   view.kmh = gps.fix.speedKmh; view.courseDeg = gps.fix.courseDeg;
   view.clock[0] = 0;
@@ -234,8 +238,8 @@ static bool sendBeacon(bool automatic) {
   if (overUsb) say("NOT SENT", "Not over USB");
   else if (radioState != RADIOLIB_ERR_NONE) say("NOT SENT", "Radio not found");
   else if (!strcmp(S.call, "N0CALL")) say("NOT SENT", "Set a call sign");
-  else if (!(everFix && millis() - fixAt < 5000)) say("NOT SENT", "No GPS fix");
-  else if (!fixGate.beaconOk()) say("NOT SENT", "GPS not steady yet");
+  else if (!haveFix(millis())) say("NOT SENT", "No GPS fix");
+  else if (!gpsAsleep && !fixGate.beaconOk()) say("NOT SENT", "GPS not steady yet");
   else {
     if (!automatic) { say("Sending...", ""); redraw(); }
     uint8_t f[200]; size_t len;
@@ -275,7 +279,7 @@ static void beaconTick() {
   beacon.speedKmh = (smartKmh >= 0 && now - smartKmhAt <= 30000) ? smartKmh : -1;
   if (!txBack.allowed(now)) return;
   if (menu.autoBeacon && (int32_t)(now - nextTry) >= 0) {
-    const bool fixOk = everFix && now - fixAt < 5000 && fixGate.beaconOk();
+    const bool fixOk = haveFix(now) && (gpsAsleep || fixGate.beaconOk());
     const bool timed = beacon.due(now, fixOk, lastLat, lastLon);
     const bool turn = !timed && fixOk && turnDue(turnW, now) && beacon.turnAllowed(now, lastLat, lastLon);
     if (timed || turn) {
@@ -352,6 +356,9 @@ static void command(char *c) {               // USB commands, one per line
       menu.autoBeacon, sentAny, sentAny ? (unsigned long)((millis() - lastSentAt) / 1000) : 0, (unsigned long)turnBeacons, fixGate.beaconOk(),
       beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000), (unsigned long)(beacon.stationaryMs / 1000));
   else if (!strcmp(c, "t")) bleInfo();
+  else if (!strcmp(c, "c")) Serial.printf("settings: %s, symbol table '%c' code '%c', path %s, comment \"%s\"\n", S.call, S.table, S.sym, S.path, S.comment);
+  else if (!strcmp(c, "z")) Serial.printf("power saving %d: screen %s, radio %s, gps %s, %lu sleeps, last refix %lu ms\n", menu.val[SET_SAVING], screenOff ? "off" : "on",
+      rxNap && rxDutyPlan(S.sf, S.bwKHz, loraPreamble(S.sf), RXD_MIN_SYMBOLS, 5000).usable ? "napping" : "listening", gpsAsleep ? "off" : "on", (unsigned long)gpsSleeps, (unsigned long)gpsRefixMs);
   else if (!strncmp(c, "x ", 2)) packet((const uint8_t *)c + 2, strlen(c + 2), -101, 4);   // a made-up packet, for testing
   else if (!strncmp(c, "power ", 6) && c[6] >= '0' && c[6] <= '2' && !c[7]) {       // 0 Low, 1 Medium, 2 High
     menu.val[SET_POWER] = c[6] - '0'; saveSetting("tbpwr", c + 6); Serial.printf("power level %c saved\n", c[6]); redraw();
@@ -375,6 +382,9 @@ void loop() {
   setBrightness(menu.sc == SC_VALUE && menu.set == SET_BRIGHT ? menu.pick : menu.val[SET_BRIGHT]);
   bleFollow();
   if (!setupOn) { readRadio(); beaconTick(); }
+  const bool saving = menu.val[SET_SAVING] == 1 && screenOff && !setupOn;
+  gpsSaveTick(saving);
+  if (saving != rxNap) { rxNap = saving; if (!setupOn && radioState == RADIOLIB_ERR_NONE) radioRx(); }
   static bool usbWas = true;                                                 // plugging into a computer wakes the display
   const bool usb = Serial.isPlugged();
   if (usb && !usbWas) { const bool dark = screenOff; wake(); if (dark) redraw(); }
@@ -399,7 +409,8 @@ void loop() {
   if (menu.sc == SC_TOAST && millis() - toastAt >= TOAST_MS) { menu.sc = menu.from; redraw(); }
 
   static uint32_t asked = 0; static int tries = 0;                           // the receiver misses a command sent while it is waking
-  if (!sats.sentences && tries < 6 && millis() - asked >= 5000) { asked = millis(); tries++; gpsSetOutput(); }
+  if (gpsAsleep) tries = 0;
+  if (!gpsAsleep && !sats.sentences && tries < 6 && millis() - asked >= 5000) { asked = millis(); tries++; gpsSetOutput(); }
 
   static uint32_t tick = 0;                                                  // the live screens follow the GPS
   if (!screenOff && millis() - tick >= 1000) { tick = millis(); if (menu.sc == SC_HOME || menu.sc == SC_GPS || menu.sc == SC_STATIONS) redraw(); }

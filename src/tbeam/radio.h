@@ -6,6 +6,7 @@
 #include <SPI.h>
 #include <RadioLib.h>
 #include "../loraparams.h"
+#include "../rxduty.h"
 #include "../settings_core.h"
 
 static const int PIN_RADIO_LDO = 40, PIN_RADIO_LNA = 21, PIN_RADIO_CS = 15, PIN_RADIO_RST = 3, PIN_RADIO_DIO1 = 1, PIN_RADIO_BUSY = 38;
@@ -15,6 +16,14 @@ static SX1262 radio = new Module(PIN_RADIO_CS, PIN_RADIO_DIO1, PIN_RADIO_RST, PI
 static volatile bool rxFlag = false;
 static void IRAM_ATTR onRx() { rxFlag = true; }
 
+// Listening. With rxNap (Power saving, screen off) the radio naps between checks when the preamble lasts long enough (rxduty.h): at
+// SF12 yes, at SF7 never, so it then listens all the time. The pager's figures: an 8-symbol preamble, 3 symbols needed to lock on.
+static bool rxNap = false;
+static int rxSf = 12; static float rxBw = 125;
+static int radioRx() {
+  const RxDutyPlan p = rxDutyPlan(rxSf, rxBw, loraPreamble(rxSf), RXD_MIN_SYMBOLS, 5000);
+  return rxNap && p.usable ? radio.startReceiveDutyCycle(p.wakeUs, p.sleepUs) : radio.startReceive();
+}
 // Returns RadioLib's error code, 0 = listening.
 static int radioListen(const PagerSettings &s) {
   pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH);                  // the card shares the bus
@@ -26,7 +35,8 @@ static int radioListen(const PagerSettings &s) {
   radio.setRfSwitchPins(PIN_RADIO_LNA, RADIOLIB_NC);
   radio.setRxBoostedGainMode(true);
   radio.setPacketReceivedAction(onRx);
-  return radio.startReceive();
+  rxSf = s.sf; rxBw = s.bwKHz;
+  return radioRx();
 }
 
 // A change of channel while running: the same settings radio.begin was given, then listen again. 0 = done.
@@ -36,8 +46,8 @@ static int radioRetune(const PagerSettings &s) {
   if (st == 0) st = radio.setBandwidth(s.bwKHz);
   if (st == 0) st = radio.setFrequency((float)s.freqMHz);
   if (st == 0) st = radio.setPreambleLength(loraPreamble(s.sf));
-  rxFlag = false;
-  return st == 0 ? radio.startReceive() : st;
+  rxFlag = false; rxSf = s.sf; rxBw = s.bwKHz;
+  return st == 0 ? radioRx() : st;
 }
 
 static const int RADIO_BUSY = 1;                        // radioSend: the channel never came free
@@ -56,6 +66,6 @@ static int radioSend(const uint8_t *d, size_t n, int chipDbm, int maxTries = 5) 
   if (st == 0) st = radio.setPaRampTime(RADIOLIB_SX126X_PA_RAMP_800U);          // LilyGo: give the amplifier over 800 us
   if (st == 0) st = radio.transmit((uint8_t *)d, n);                            // switches the antenna and the LNA (GPIO21) itself
   rxFlag = false;                                                               // the scan and the send raised the same line
-  radio.startReceive();
+  radioRx();
   return st;
 }

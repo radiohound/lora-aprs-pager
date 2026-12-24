@@ -13,9 +13,10 @@ input[type=text],input[type=number],select{width:100%;padding:10px;border-radius
 button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var(--ac);color:#fff;font-weight:700;width:100%}
 #msg{margin-top:10px;min-height:1.4em;font-weight:600}.ok{color:var(--ac)}.err{color:var(--bad)}
 .tabs{display:flex;gap:8px;margin-bottom:8px}.tabs button{background:var(--bg);color:var(--fg);border:1px solid var(--line);padding:8px;flex:1}
-.tabs button.on{border-color:var(--ac);border-width:2px}#grid{display:flex;flex-wrap:wrap;gap:4px}
-#grid i,#curi{width:36px;height:36px;display:inline-block;background-color:#fff;border-radius:6px;border:2px solid transparent}
-#grid i.sel{border-color:var(--ac);background-color:#cfeedd}#cur{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.tabs button.on{border-color:var(--ac);border-width:2px}#grid{display:flex;flex-wrap:wrap;gap:4px;padding:3px}
+/* the sheets are 384x144 pixels, 24 per symbol; shown at 1.5 times, so one symbol fills the 36px square (without this every button is wrong) */
+#grid i,#curi{width:36px;height:36px;display:inline-block;background-color:#fff;background-size:576px 216px;border-radius:4px;outline:2px solid transparent}
+#grid i.sel{outline-color:var(--ac);background-color:#cfeedd}#cur{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 </style></head><body><h1>T-Beam 1W setup</h1>
 <form onsubmit="return save(event)">
 <div class="card"><h2>Station</h2>
