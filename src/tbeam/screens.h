@@ -13,7 +13,7 @@
 static const int STATIONS_N = 48;
 
 // The packet last heard, for its card.
-struct Heard { char call[10] = "", via[10] = "", text[44] = ""; float rssi = 0, snr = 0; bool hasPos = false; double lat = 0, lon = 0; };
+struct Heard { char call[10] = "", via[10] = "", text[44] = ""; float rssi = 0, snr = 0; bool hasPos = false, repeat = false; double lat = 0, lon = 0; };   // repeat: call repeated my own packet
 
 // What the screens show that is not part of the menu.
 struct View {
@@ -23,6 +23,10 @@ struct View {
   uint32_t now = 0;                        // millis(), for how long ago a station was heard
   Heard heard;
   char tx1[22] = "", tx2[22] = "";          // what became of the last beacon
+  bool sentAny = false; uint32_t sentAt = 0;   // when the last beacon went out, on the clock of "now"
+  char apName[16] = "", apPass[12] = "";    // phone setup: its network, the code to join it, and how far the phone has got
+  int qrSize = 0; uint32_t qr[31] = {};
+  bool apOk = true, joined = false, saved = false;
   bool fix = false, everFix = false, haveAlt = false;
   double lat = 0, lon = 0, altM = 0, kmh = 0, courseDeg = -1;
   uint32_t fixAgeS = 0;
@@ -126,6 +130,38 @@ static void stationRows(Adafruit_GFX &g, const View &v, bool nearest) {
   }
 }
 
+// The custom channel: the chosen row in inverse.
+static void customRows(Adafruit_GFX &g, const Menu &m) {
+  char v[CUSTOM_N][12] = {};
+  snprintf(v[0], 12, "SF%d", m.sf); snprintf(v[1], 12, "%g kHz", (double)LORA_BW_LIST[m.bwi]); snprintf(v[2], 12, "%.4f", m.freq / 10000.0);
+  static const char *const NAME[CUSTOM_N] = {"Spreading", "Bandwidth", "Freq", "Done"};
+  for (int k = 0; k < CUSTOM_N; k++) {
+    const int y = 14 + k * 12; const uint16_t c = k == m.row ? 0 : 1;
+    if (k == m.row) g.fillRect(0, y, 128, 11, 1);
+    putAt(g, 2, y + 2, NAME[k], 1, c); putAt(g, 126 - 6 * (int)strlen(v[k]), y + 2, v[k], 1, c);
+  }
+}
+// The frequency in large digits, the place being changed underlined.
+static void freqEditor(Adafruit_GFX &g, const Menu &m) {
+  char s[12]; snprintf(s, sizeof s, "%.4f", m.edit / 10000.0);        // "433.7750"
+  const int x = (128 - 12 * (int)strlen(s)) / 2;
+  putAt(g, x, 18, s, 2);
+  static const int AT[FREQ_DIGITS] = {1, 2, 4, 5, 6};
+  g.fillRect(x + 12 * AT[m.digit], 36, m.digit == FREQ_DIGITS - 1 ? 22 : 10, 3, 1);
+  putAt(g, 2, 44, "BOOT: change digit"); putAt(g, 2, 54, "IO17: next, then save");
+}
+
+// Join code on a lit square at the left (phones read dark on light), name and password at the right.
+static void joinScreen(Adafruit_GFX &g, const View &v) {
+  if (!v.apOk) { header(g, "PHONE SETUP"); rows(g, "", "Wi-Fi FAILED", "", "HOLD to close"); return; }
+  g.fillRect(0, 0, 64, 64, 1);
+  const int o = (64 - v.qrSize * 2) / 2;
+  for (int y = 0; y < v.qrSize; y++) for (int x = 0; x < v.qrSize; x++) if ((v.qr[y] >> x) & 1) g.fillRect(o + x * 2, o + y * 2, 2, 2, 0);
+  putAt(g, 67, 1, "Scan, or"); putAt(g, 67, 11, "join:");
+  putAt(g, 67, 23, v.apName);                                       // "TBeam-1A2B": 10 characters fit
+  putAt(g, 67, 37, "Password"); putAt(g, 67, 47, v.apPass);
+}
+
 static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
   g.fillScreen(0); g.setTextWrap(false);
   char buf[32], buf2[32];
@@ -146,7 +182,9 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
         if (!v.radioOk) snprintf(heard, sizeof heard, "Radio not found");
         else if (n) { char age[8]; ageText(age, sizeof age, (uint32_t)(v.now - v.stations[order[0]].heard) / 1000); snprintf(heard, sizeof heard, "%-10s %4s ago", v.stations[order[0]].call, age); }
         static const char *const OUT[] = {"10", "22", "30"};                       // dBm at the antenna (config.h)
-        snprintf(state, sizeof state, "TX %s dBm  %s", OUT[m.val[SET_POWER]], m.val[SET_BT] ? "BT on" : "BT off");
+        char tx[10] = "";
+        if (v.sentAny) { char age[8]; ageText(age, sizeof age, (uint32_t)(v.now - v.sentAt) / 1000); snprintf(tx, sizeof tx, " TX %s", age); }
+        snprintf(state, sizeof state, "%s %sdBm%s%s", m.autoBeacon ? "Auto" : "Off", OUT[m.val[SET_POWER]], tx, m.val[SET_BT] ? " BT" : "");
         rows(g, buf, buf2, heard, state);
       }
       break;
@@ -170,11 +208,11 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       break;
     case SC_HEARD: {
       const Heard &h = v.heard;
-      header(g, h.call, "HEARD");
+      header(g, h.call, h.repeat ? "REPEATED" : "HEARD");
       char d[12] = ""; const char *dir = "";
       if (h.hasPos && v.everFix) { geoFmtDist(d, sizeof d, geoDistKm(v.lat, v.lon, h.lat, h.lon)); dir = geoCompass(geoBearing(v.lat, v.lon, h.lat, h.lon)); }
       if (d[0]) { snprintf(buf, sizeof buf, "%s %s", d, dir); putAt(g, 2, 15, buf, 2); }
-      else putAt(g, 2, 19, h.hasPos ? "distance needs a fix" : "no position");
+      else putAt(g, 2, 19, h.repeat ? "your beacon" : h.hasPos ? "distance needs a fix" : "no position");
       snprintf(buf, sizeof buf, "%.0f dBm  SNR %+.0f", h.rssi, h.snr); putAt(g, 2, 33, buf);
       putAt(g, 2, 44, h.text);
       if (h.via[0]) { snprintf(buf2, sizeof buf2, "via %s", h.via); putAt(g, 2, 55, buf2); }
@@ -202,16 +240,24 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       }
       break;
     case SC_SETTINGS: {
-      static const char *const T[SET_N] = {"BLUETOOTH", "BEACON\nRATE", "TX POWER", "DISPLAY", "POWER\nSAVING", "PHONE\nSETUP", "POWER OFF"};
-      card(g, "SETTINGS", m.set == SET_BT ? (m.val[SET_BT] ? "BLUETOOTH\nON" : "BLUETOOTH\nOFF") : T[m.set], m.set, SET_N);
+      static const char *const T[SET_N] = {"BLUETOOTH", "BEACON\nRATE", "RADIO", "TX POWER", "DISPLAY", "POWER\nSAVING", "PHONE\nSETUP", "POWER OFF"};
+      char radioCard[16]; snprintf(radioCard, sizeof radioCard, "RADIO\nSF%d", m.sf);
+      card(g, "SETTINGS", m.set == SET_RADIO ? radioCard : m.set == SET_BT ? (m.val[SET_BT] ? "BLUETOOTH\nON" : "BLUETOOTH\nOFF") : T[m.set], m.set, SET_N);
       break;
     }
     case SC_VALUE: {
-      static const char *const T[SET_N] = {"", "BEACON RATE", "TX POWER", "DISPLAY", "POWER SAVING", "", ""};
+      static const char *const T[SET_N] = {"", "BEACON RATE", "", "TX POWER", "DISPLAY", "POWER SAVING", "", ""};
       card(g, T[m.set], valueText(m.set, m.pick), m.pick, VAL_N[m.set]);
       break;
     }
-    case SC_PHONE: header(g, "PHONE SETUP"); rows(g, "Not in this build.", "A QR code to join", "the radio goes here.", "HOLD back"); break;
+    case SC_RADIO: card(g, "RADIO", m.pick == 0 ? "SF12\nstandard" : m.pick == 1 ? "SF7\nstandard" : "Custom", m.pick, PRESET_CUSTOM + 1); break;
+    case SC_CUSTOM: header(g, "CUSTOM"); customRows(g, m); break;
+    case SC_FREQ: header(g, "FREQUENCY", "MHz"); freqEditor(g, m); break;
+    case SC_PHONE:
+      if (v.saved) { header(g, "PHONE SETUP"); rows(g, "", "      Saved", "", "HOLD to close"); }
+      else if (v.joined) { header(g, "PHONE SETUP"); rows(g, "Phone joined.", "Open in browser:", "192.168.4.1", "HOLD to close"); }
+      else joinScreen(g, v);
+      break;
     case SC_POWEROFF: header(g, "POWER OFF?"); rows(g, "", "Turn the radio off?", "", "SEL yes    HOLD no"); break;
     case SC_TOAST:
       header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : "POWER OFF");

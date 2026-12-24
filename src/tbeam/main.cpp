@@ -1,4 +1,5 @@
-// T-Beam 1W: menu on two buttons, the GPS, saved settings, LoRa APRS receive, and a beacon sent by hand (Beacon, Send now).
+// T-Beam 1W: menu on two buttons, the GPS, saved settings (also from a phone, over Wi-Fi), LoRa APRS receive, and beacons: by hand (Beacon, Send now) or automatic.
+// When to beacon is decided by the pager's own rules (beacon.h, turnbeacon.h, fixgate.h, txbackoff.h, beacontext.h).
 #include <Arduino.h>
 #include <Wire.h>
 #include <Adafruit_SH110X.h>
@@ -7,6 +8,12 @@
 #include "../nmea.h"
 #include "../gsv.h"
 #include "../clock.h"
+#include "../beacon.h"
+#include "../turnbeacon.h"
+#include "../fixgate.h"
+#include "../txbackoff.h"
+#include "../beacontext.h"
+#include "../repeater.h"
 #include "buttons.h"
 #include "screens.h"
 #include "radio.h"
@@ -58,6 +65,11 @@ static View view;
 static double lastLat = 0, lastLon = 0, lastAlt = 0;
 static bool everFix = false, lastHaveAlt = false;
 static uint32_t fixAt = 0, gpsBytes = 0;
+static BeaconScheduler beacon;
+static CommentTurn commentTurn; static StatusSchedule statusPlan;       // which beacons carry the comment; when the status report goes
+static TurnWatch turnW; static TxBackoff txBack; static FixGate fixGate;
+static double smartKmh = -1, smartCourse = -1; static uint32_t smartKmhAt = 0;   // the latest speed from a trusted fix, and when it came
+static uint32_t lastSentAt = 0, nextTry = 0, turnBeacons = 0; static bool sentAny = false;
 
 // Settings: the same flash namespace and names as the pager, checked by the same rules (settings_core.h).
 static void loadSettings() {
@@ -74,7 +86,15 @@ static void readGps() {
   while (Serial1.available()) {
     const char c = (char)Serial1.read(); gpsBytes++;
     if (gps.feed(c)) {
-      if (gps.fix.valid) { lastLat = gps.fix.lat; lastLon = gps.fix.lon; lastAlt = gps.fix.altM; lastHaveAlt = gps.fix.haveAlt; everFix = true; fixAt = millis(); }
+      static uint32_t seenVel = 0;
+      // Only positions the pager would believe are used, for the screens and for beacons (fixgate.h).
+      const bool ok = fixGate.feed(gps.fix.valid, gps.fix.lat, gps.fix.lon, gps.fix.speedKmh, millis(), gps.fix.epoch, gps.fix.sats, gps.fix.hdop,
+                                   gsvStrongCount(sats, FG_STRONG_CNO, millis()), gps.fix.haveAlt, gps.fix.altM, gps.fix.courseDeg);
+      if (gps.fix.velSeq != seenVel) {
+        seenVel = gps.fix.velSeq;
+        if (ok && fixGate.beaconOk()) { smartKmh = gps.fix.speedKmh; smartCourse = gps.fix.courseDeg; smartKmhAt = millis(); turnFeed(turnW, smartKmh, smartCourse, millis()); }
+      }
+      if (ok) { lastLat = gps.fix.lat; lastLon = gps.fix.lon; lastAlt = gps.fix.altM; lastHaveAlt = gps.fix.haveAlt; everFix = true; fixAt = millis(); }
     }
     if (c == '\n') { line[n] = 0; n = 0; if (NmeaParser::checksumOk(line)) { gsvFeedLine(sats, line, millis()); gsaFeedLine(sats, line, millis()); } }
     else if (c != '\r' && n < sizeof line - 1) line[n++] = c;
@@ -96,11 +116,16 @@ static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   const char *gt = strchr(shown, '>'), *colon = strchr(shown, ':');
   if (!gt || !colon || gt > colon || gt == shown || gt - shown > 9) return;      // not a LoRa APRS text packet
   Heard h; memcpy(h.call, shown, gt - shown); h.call[gt - shown] = 0;
-  if (strcasecmp(h.call, S.call) == 0) return;
   char path[40]; aprsPathInfo(t, tn, path, sizeof path, h.via, sizeof h.via);
   h.rssi = rssi; h.snr = snr;
   AprsPos pos; const uint32_t utc = everFix && gps.fix.epoch ? gps.fix.epoch : 0;
-  if (aprsParse(d, n, pos) && strcasecmp(pos.call, S.call) != 0) {
+  if (strcasecmp(h.call, S.call) == 0) {                   // my own packet: worth showing only as "a digipeater repeated it"
+    char rep[10];
+    if (!aprsRepeater(path, rep, sizeof rep) || strcasecmp(rep, S.call) == 0) return;
+    stationRepeater(stations, STATIONS_N, rep, rssi, snr, t, tn, millis(), utc);
+    memcpy(h.call, rep, sizeof h.call); h.repeat = true; h.via[0] = 0; h.text[0] = 0;
+  }
+  else if (aprsParse(d, n, pos) && strcasecmp(pos.call, S.call) != 0) {
     stationHeard(stations, STATIONS_N, pos, rssi, snr, t, tn, millis(), utc);
     memcpy(h.call, pos.call, sizeof h.call); h.hasPos = true; h.lat = pos.lat; h.lon = pos.lon;
     snprintf(h.text, sizeof h.text, "%s", pos.comment);
@@ -123,6 +148,7 @@ static void readRadio() {
 }
 static void updateView() {
   const uint32_t now = millis();
+  view.sentAny = sentAny; view.sentAt = lastSentAt;
   view.radioOk = radioState == RADIOLIB_ERR_NONE; view.stations = stations; view.now = now;
   view.everFix = everFix; view.fix = everFix && now - fixAt < 5000; view.fixAgeS = everFix ? (now - fixAt) / 1000 : 0;
   view.lat = lastLat; view.lon = lastLon; view.altM = lastAlt; view.haveAlt = lastHaveAlt;
@@ -154,42 +180,114 @@ static void updateView() {
 
 static void wake() { usedAt = millis(); heardInDark = false; if (screenOff) { screenOff = false; oled.oled_command(SH110X_DISPLAYON); } }
 static void redraw() { updateView(); drawScreen(newFrame, menu, view); push(newFrame); }
-// One position beacon, now, at the power chosen in Settings.
-static void sendBeacon() {
+#include "setup.h"
+// What the phone page saved is used at once; the radio is set up again when setup closes.
+static void setupSaved(const PagerSettings &before, int power) {
+  const int bt = menu.val[SET_BT]; const bool wasAuto = menu.autoBeacon;
+  menuFromSettings(menu, S, power); menu.val[SET_BT] = bt; view.call = S.call;
+  if (strcmp(before.comment, S.comment) || before.commentEvery != S.commentEvery) commentTurn.restart();
+  if (strcmp(before.status, S.status) || strcmp(before.call, S.call)) statusPlan.restart();
+  if (menu.autoBeacon && !wasAuto) beacon.start(millis());
+  Serial.printf("phone setup: saved, call %s, %.4f MHz SF%d\n", S.call, S.freqMHz, S.sf);
+}
+// Open exactly while its screen is up. The radio neither listens nor transmits meanwhile.
+static void setupFollow() {
+  if (menu.sc == SC_PHONE && !setupOn) {
+    if (radioState == RADIOLIB_ERR_NONE) radio.standby();
+    rxFlag = false; startSetup(); redraw();
+  }
+  if (!setupOn) return;
+  if (menu.sc != SC_PHONE || millis() - setupUsedAt >= SETUP_IDLE_MS) {
+    if (menu.sc == SC_PHONE) menu.sc = SC_SETTINGS;
+    stopSetup();
+    if (radioState == RADIOLIB_ERR_NONE) radioState = radioRetune(S);
+    wake(); redraw(); return;
+  }
+  wake();                                                    // the screen stays on
+  if (setupTick()) redraw();
+}
+// One position beacon at the power chosen in Settings. By hand: a notice says what happened. Automatic: quiet. True = sent.
+static bool sendBeacon(bool automatic) {
   view.tx2[0] = 0;
   auto say = [&](const char *a, const char *b) { snprintf(view.tx1, sizeof view.tx1, "%s", a); snprintf(view.tx2, sizeof view.tx2, "%s", b); };
+  bool sent = false;
   if (overUsb) say("NOT SENT", "Not over USB");
   else if (radioState != RADIOLIB_ERR_NONE) say("NOT SENT", "Radio not found");
   else if (!strcmp(S.call, "N0CALL")) say("NOT SENT", "Set a call sign");
   else if (!(everFix && millis() - fixAt < 5000)) say("NOT SENT", "No GPS fix");
+  else if (!fixGate.beaconOk()) say("NOT SENT", "GPS not steady yet");
   else {
-    say("Sending...", ""); redraw();
+    if (!automatic) { say("Sending...", ""); redraw(); }
     uint8_t f[200]; size_t len;
-    const bool moving = gps.fix.speedKmh >= 3 && gps.fix.courseDeg >= 0;
+    const char *comment = commentTurn.withComment(S.commentEvery) ? S.comment : "";
+    const double sentLat = lastLat, sentLon = lastLon;           // newer positions may be read after it has gone
+    const bool moving = beacon.speedKmh >= 3 && smartCourse >= 0;
+    const double alt = S.sendAltitude && lastHaveAlt ? lastAlt : NAN;
     if (S.beaconFormat == 1)
-      len = aprsBuildBeaconCompressed(f, sizeof f, S.call, TOCALL, S.path, lastLat, lastLon, S.table, S.sym, moving ? gps.fix.courseDeg : -1,
-                                      moving ? gps.fix.speedKmh : -1, S.sendAltitude && lastHaveAlt ? lastAlt : NAN, S.comment);
-    else len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, lastLat, lastLon, S.table, S.sym, S.comment);
+      len = aprsBuildBeaconCompressed(f, sizeof f, S.call, TOCALL, S.path, sentLat, sentLon, S.table, S.sym, moving ? smartCourse : -1,
+                                      moving ? beacon.speedKmh : -1, alt, comment);
+    else {
+      char withAlt[64] = ""; if (alt == alt) { char al[12]; aprsAltitudeField(al, alt); snprintf(withAlt, sizeof withAlt, "%s%s", al, comment); comment = withAlt; }
+      len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, sentLat, sentLon, S.table, S.sym, comment);
+    }
     const int level = menu.val[SET_POWER];
     static const int OUT[3] = {10, 22, 30};
-    const int st = len ? radioSend(f, len, POWER_CHIP_DBM[level]) : -1;
-    if (st == 0) { char b[22]; snprintf(b, sizeof b, "at %d dBm", OUT[level]); say("SENT", b); }
+    const int st = len ? radioSend(f, len, POWER_CHIP_DBM[level], automatic ? 2 : 5) : -1;
+    if (st == 0) {
+      sent = true; sentAny = true; lastSentAt = millis(); txBack.sent();
+      beacon.sent(millis(), sentLat, sentLon); turnSent(turnW);
+      commentTurn.beaconSent(); statusPlan.beaconSent(millis(), S.status[0] != 0, (uint32_t)S.statusMin * 60000UL);
+      char b[22]; snprintf(b, sizeof b, "at %d dBm", OUT[level]); say("SENT", b);
+    }
     else if (st == RADIO_BUSY) say("NOT SENT", "Channel busy");
-    else { char b[22]; snprintf(b, sizeof b, "Radio error %d", st); say("NOT SENT", b); }
-    Serial.printf("beacon: %u bytes, level %d, result %d\n", (unsigned)len, level, st);
+    else { txBack.failed(millis()); char b[22]; snprintf(b, sizeof b, "Radio error %d", st); say("NOT SENT", b); }
+    Serial.printf("beacon%s: %u bytes, level %d, result %d\n", automatic ? " (auto)" : "", (unsigned)len, level, st);
   }
-  toastAt = millis(); redraw();                              // the notice's time starts when it is all done
+  if (!automatic) { toastAt = millis(); redraw(); }                  // the notice's time starts when it is all done
+  return sent;
+}
+// Automatic beacons, and the status report that follows one now and then: the pager's rules.
+static void beaconTick() {
+  beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL;
+  beacon.moveM = S.moveMetres; beacon.smart = S.smartBeacon;
+  const uint32_t now = millis();
+  beacon.speedKmh = (smartKmh >= 0 && now - smartKmhAt <= 30000) ? smartKmh : -1;
+  if (!txBack.allowed(now)) return;
+  if (menu.autoBeacon && (int32_t)(now - nextTry) >= 0) {
+    const bool fixOk = everFix && now - fixAt < 5000 && fixGate.beaconOk();
+    const bool timed = beacon.due(now, fixOk, lastLat, lastLon);
+    const bool turn = !timed && fixOk && turnDue(turnW, now) && beacon.turnAllowed(now, lastLat, lastLon);
+    if (timed || turn) {
+      if (!sendBeacon(true)) nextTry = millis() + 10000;
+      else if (turn) turnBeacons++;
+    }
+  }
+  if (statusPlan.ready(millis(), S.status[0] != 0)) {
+    uint8_t f[200];
+    const size_t len = aprsBuildStatus(f, sizeof f, S.call, TOCALL, S.path, S.status);
+    if (!len || !strcmp(S.call, "N0CALL") || radioState != RADIOLIB_ERR_NONE) { statusPlan.cancel(); return; }
+    const int st = radioSend(f, len, POWER_CHIP_DBM[menu.val[SET_POWER]], 2);
+    if (st == 0) statusPlan.sent(millis()); else statusPlan.notSent(millis());
+    Serial.printf("status: %u bytes, result %d\n", (unsigned)len, st);
+  }
 }
 static void act(Input in, bool animate) {
   updateView();
   drawScreen(oldFrame, menu, view);
   const Menu before = menu;
   bool moved = menu.input(in);
+  if (overUsb && !before.autoBeacon) menu.autoBeacon = false;
   if (menu.sc == SC_TOAST) toastAt = millis();
   settingsFromMenu(S, before, menu, saveSetting);
+  if ((menu.sf != before.sf || menu.bwi != before.bwi || menu.freq != before.freq) && radioState == RADIOLIB_ERR_NONE) {
+    const int st = radioRetune(S);
+    Serial.printf("radio: %.4f MHz SF%d BW%g (%d)\n", S.freqMHz, S.sf, (double)S.bwKHz, st);
+    if (st != RADIOLIB_ERR_NONE) radioState = st;
+  }
   drawScreen(newFrame, menu, view);
   if (moved && animate) slide(); else push(newFrame);
-  if (in == IN_SELECT && before.sc == SC_BEACON && menu.sc == SC_TOAST) sendBeacon();
+  if (menu.autoBeacon && !before.autoBeacon) beacon.start(millis());
+  if (in == IN_SELECT && before.sc == SC_BEACON && menu.sc == SC_TOAST) sendBeacon(false);
 }
 static void dumpScreen() {                  // for screenshots: 1024 bytes as hex
   Serial.print("SCREEN ");
@@ -212,6 +310,8 @@ void setup() {
   loadSettings();
   radioState = radioListen(S);
   Serial.printf("radio: %s (%d), %.4f MHz SF%d BW%g\n", radioState == 0 ? "listening" : "FAILED", radioState, S.freqMHz, S.sf, (double)S.bwKHz);
+  if (menu.autoBeacon) beacon.start(millis());                                // it was on when last used: on again
+  if (!strcmp(S.call, "N0CALL")) menu.sc = SC_PHONE;                          // a new unit: setup opens by itself
   redraw();
 }
 
@@ -224,6 +324,9 @@ static void command(char *c) {               // USB commands, one per line
   else if (!strcmp(c, "s")) { slideStep = slideStep >= 32 ? 4 : slideStep * 2; Serial.printf("slide step %d px\n", slideStep); }
   else if (!strcmp(c, "g")) Serial.printf("gps: %lu bytes, %lu lines, %lu bad, %lu satellite lists, fix %d, used %d of %d\n",
                                           (unsigned long)gpsBytes, gps.lines, gps.bad, sats.sentences, view.fix, view.used, view.inView);
+  else if (!strcmp(c, "a")) Serial.printf("auto %d, sent %d (%lu s ago), %lu for turns, gps steady %d, speed %.0f km/h, moving every %lu s, standing every %lu s\n",
+      menu.autoBeacon, sentAny, sentAny ? (unsigned long)((millis() - lastSentAt) / 1000) : 0, (unsigned long)turnBeacons, fixGate.beaconOk(),
+      beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000), (unsigned long)(beacon.stationaryMs / 1000));
   else if (!strncmp(c, "x ", 2)) packet((const uint8_t *)c + 2, strlen(c + 2), -101, 4);   // a made-up packet, for testing
   else if (!strncmp(c, "power ", 6) && c[6] >= '0' && c[6] <= '2' && !c[7]) {       // 0 Low, 1 Medium, 2 High
     menu.val[SET_POWER] = c[6] - '0'; saveSetting("tbpwr", c + 6); Serial.printf("power level %c saved\n", c[6]); redraw();
@@ -243,7 +346,8 @@ static void command(char *c) {               // USB commands, one per line
 void loop() {
   uint32_t now = millis();
   readGps();
-  readRadio();
+  setupFollow();
+  if (!setupOn) { readRadio(); beaconTick(); }
   static bool usbWas = true;                                                 // plugging into a computer wakes the display
   const bool usb = Serial.isPlugged();
   if (usb && !usbWas) { const bool dark = screenOff; wake(); if (dark) redraw(); }

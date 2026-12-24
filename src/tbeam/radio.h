@@ -29,14 +29,25 @@ static int radioListen(const PagerSettings &s) {
   return radio.startReceive();
 }
 
+// A change of channel while running: the same settings radio.begin was given, then listen again. 0 = done.
+static int radioRetune(const PagerSettings &s) {
+  int st = radio.standby();
+  if (st == 0) st = radio.setSpreadingFactor(s.sf);
+  if (st == 0) st = radio.setBandwidth(s.bwKHz);
+  if (st == 0) st = radio.setFrequency((float)s.freqMHz);
+  if (st == 0) st = radio.setPreambleLength(loraPreamble(s.sf));
+  rxFlag = false;
+  return st == 0 ? radio.startReceive() : st;
+}
+
 static const int RADIO_BUSY = 1;                        // radioSend: the channel never came free
 static const int RADIO_CHIP_MOST = 17;                  // never drive the amplifier harder than "High" (about 30 dBm out)
 
 // Sends one packet, after listening for another LoRa signal first, then listens again. chipDbm: the radio chip's setting
 // (POWER_CHIP_DBM). Returns 0 = sent, RADIO_BUSY, or a RadioLib error. Takes a few seconds at SF12.
-static int radioSend(const uint8_t *d, size_t n, int chipDbm) {
+static int radioSend(const uint8_t *d, size_t n, int chipDbm, int maxTries = 5) {
   int st = RADIO_BUSY;
-  for (int tries = 0; tries < 5 && st == RADIO_BUSY; tries++) {
+  for (int tries = 0; tries < maxTries && st == RADIO_BUSY; tries++) {
     if (tries) delay(500 + esp_random() % 1000);
     if (radio.scanChannel() == RADIOLIB_CHANNEL_FREE) st = 0;
   }

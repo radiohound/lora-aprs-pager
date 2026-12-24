@@ -303,15 +303,17 @@ inline std::string settingsToJson(const PagerSettings &s) {
   return b;
 }
 
-// The text of field `k` of settings left at their defaults, as the page sends and the pager saves it (read out of settingsToJson).
-inline bool settingsDefaultText(const char *k, std::string &v) {
-  const std::string j = settingsToJson(PagerSettings()), find = std::string("\"") + k + "\":";
+// The text of field `k` of `s`, as the page sends and the pager saves it (read out of settingsToJson).
+inline bool settingsText(const PagerSettings &s, const char *k, std::string &v) {
+  const std::string j = settingsToJson(s), find = std::string("\"") + k + "\":";
   size_t i = j.find(find); if (i == std::string::npos) return false;
   i += find.size(); v.clear();
   if (j[i] == '"') { for (i++; i < j.size() && j[i] != '"'; i++) { if (j[i] == '\\' && i + 1 < j.size()) i++; v += j[i]; } return true; }
   while (i < j.size() && j[i] != ',' && j[i] != '}') v += j[i++];
   return true;
 }
+// The same for settings left at their defaults.
+inline bool settingsDefaultText(const char *k, std::string &v) { return settingsText(PagerSettings(), k, v); }
 // Loading what the pager has saved. `saved(k, v)` gives a saved field. The pager's own menus save only what was changed, so ANY field may be
 // missing: one added since the settings were saved has its "later default", every other the ordinary default. (Before this, a pager that had
 // never had its settings saved as a whole, from the phone page, lost everything set on its menus at the next start, the call sign too.)

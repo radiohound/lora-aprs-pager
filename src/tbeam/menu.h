@@ -1,33 +1,51 @@
 // Where we are in the menu and what each input does. Plain C++, tested in test/host.
 #pragma once
 #include <stdint.h>
+#include "../loraparams.h"
 
 enum Screen { SC_HOME, SC_MENU, SC_BEACON, SC_MSGS, SC_MSG, SC_REPLY, SC_CONFIRM, SC_POPUP, SC_STATIONS, SC_GPS,
-              SC_SETTINGS, SC_VALUE, SC_PHONE, SC_POWEROFF, SC_TOAST, SC_HEARD };
+              SC_SETTINGS, SC_VALUE, SC_PHONE, SC_POWEROFF, SC_TOAST, SC_HEARD, SC_RADIO, SC_CUSTOM, SC_FREQ };
 enum Input { IN_NEXT, IN_SELECT, IN_BACK, IN_HOME };
 enum Toast { T_BEACON, T_REPLY, T_POWEROFF };
 
-static const int TOP_N = 5, BEACON_N = 2, MSG_N = 2, REPLY_N = 3, SET_N = 7;
-enum { SET_BT, SET_RATE, SET_POWER, SET_DISPLAY, SET_SAVING, SET_PHONE, SET_OFF };
-static const int VAL_N[SET_N] = {0, 5, 3, 4, 2, 0, 0};          // choices for the settings that open a value screen
+static const int TOP_N = 5, BEACON_N = 2, MSG_N = 2, REPLY_N = 3, SET_N = 8;
+enum { SET_BT, SET_RATE, SET_RADIO, SET_POWER, SET_DISPLAY, SET_SAVING, SET_PHONE, SET_OFF };
+static const int VAL_N[SET_N] = {0, 5, 0, 3, 4, 2, 0, 0};          // choices for the settings that open a value screen
+static const int PRESET_CUSTOM = LORA_PRESET_COUNT, CUSTOM_N = 4, FREQ_DIGITS = 5;      // Custom rows: SF, bandwidth, frequency, done
+
+// Frequencies are whole numbers of 100 Hz here (433.7750 MHz = 4337750). The editor changes one place at a time: tens of MHz, MHz,
+// tenths, hundredths, and the last pair in the radio's 2.5 kHz steps (00 25 50 75). A digit that would leave the band is passed over.
+static const long FREQ_PLACE[FREQ_DIGITS] = {100000, 10000, 1000, 100, 25};
+inline long freqNextDigit(long f, int pos) {
+  const long place = FREQ_PLACE[pos], span = pos == FREQ_DIGITS - 1 ? 4 : 10;
+  const long d = (f / place) % span;
+  for (long k = 1; k < span; k++) {
+    const long g = f + ((d + k) % span - d) * place;
+    if (loraFreqOk(g / 10000.0)) return g;
+  }
+  return f;
+}
 
 struct Menu {
   Screen sc = SC_HOME, from = SC_HOME;                        // from: where a popup or a notice returns to
   int top = 0, beacon = 0, msg = 0, reply = 0, set = 0, page = 0, pick = 0;
-  int val[SET_N] = {1, 2, 2, 1, 1, 0, 0};                     // val[SET_BT]: 1 = on
+  int val[SET_N] = {1, 2, 0, 2, 1, 1, 0, 0};                     // val[SET_BT]: 1 = on
   bool autoBeacon = true, replyFromPopup = false;
   Toast toast = T_BEACON;
+  int sf = 12, bwi = 2;                                       // the channel: spreading factor, place in LORA_BW_LIST,
+  long freq = 4337750, edit = 4337750;                        // and frequency (100 Hz units); edit: what the editor shows
+  int row = 0, digit = 0;                                     // Custom: which row; Frequency: which place
 
   void show(Screen s) { sc = s; }
   void notice(Toast t, Screen back) { toast = t; from = back; sc = SC_TOAST; }
   void popup() {                                              // a message has arrived
-    if (sc == SC_POPUP || sc == SC_REPLY || sc == SC_CONFIRM) return;   // never pull the screen away from a reply
+    if (sc == SC_POPUP || sc == SC_REPLY || sc == SC_CONFIRM || sc == SC_FREQ) return;   // never pull the screen away from a reply
     from = sc == SC_TOAST || sc == SC_HEARD ? from : sc; msg = 0; sc = SC_POPUP;
   }
 
   // A packet has been heard: its card is shown over whatever is up, but never over a message or a reply. False = not shown.
   bool heard() {
-    if (sc == SC_POPUP || sc == SC_REPLY || sc == SC_CONFIRM) return false;
+    if (sc == SC_POPUP || sc == SC_REPLY || sc == SC_CONFIRM || sc == SC_FREQ) return false;
     if (sc != SC_HEARD && sc != SC_TOAST) from = sc;
     sc = SC_HEARD; return true;
   }
@@ -88,6 +106,10 @@ struct Menu {
         if (sel) {
           if (set == SET_BT) val[SET_BT] ^= 1;
           else if (set == SET_PHONE) sc = SC_PHONE;
+          else if (set == SET_RADIO) {
+            const int i = loraPresetIndex(sf, LORA_BW_LIST[bwi], freq / 10000.0);
+            pick = i < 0 ? PRESET_CUSTOM : i; sc = SC_RADIO;
+          }
           else if (set == SET_OFF) sc = SC_POWEROFF;
           else { pick = val[set]; sc = SC_VALUE; }
         }
@@ -97,7 +119,30 @@ struct Menu {
         if (sel) { val[set] = pick; sc = SC_SETTINGS; }
         if (back) sc = SC_SETTINGS;
         break;
-      case SC_PHONE: if (back || sel) sc = SC_SETTINGS; break;
+      case SC_RADIO:
+        if (next) { pick = (pick + 1) % (PRESET_CUSTOM + 1); return true; }
+        if (back) sc = SC_SETTINGS;
+        if (sel) {
+          if (pick == PRESET_CUSTOM) { row = 0; sc = SC_CUSTOM; }
+          else { const LoraPreset &q = LORA_PRESETS[pick]; sf = q.sf; bwi = loraBwIndex(q.bwKHz); freq = (long)(q.mhz * 10000 + 0.5); sc = SC_SETTINGS; }
+        }
+        break;
+      case SC_CUSTOM:
+        if (next) row = (row + 1) % CUSTOM_N;
+        if (back) sc = SC_RADIO;
+        if (sel) {
+          if (row == 0) sf = sf >= LORA_SF_MAX ? LORA_SF_MIN : sf + 1;
+          else if (row == 1) bwi = (bwi + 1) % LORA_BW_COUNT;
+          else if (row == 2) { edit = freq; digit = 0; sc = SC_FREQ; }
+          else sc = SC_SETTINGS;
+        }
+        break;
+      case SC_FREQ:
+        if (next) edit = freqNextDigit(edit, digit);
+        if (back) sc = SC_CUSTOM;                                  // the frequency stays as it was
+        if (sel && ++digit >= FREQ_DIGITS) { freq = edit; digit = 0; sc = SC_CUSTOM; }
+        break;
+      case SC_PHONE: if (back) sc = SC_SETTINGS; break;             // held only: it closes the Wi-Fi network
       case SC_POWEROFF:
         if (sel) notice(T_POWEROFF, SC_SETTINGS);
         if (back) sc = SC_SETTINGS;

@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdio>
 #include <vector>
+#include "../../src/tbeam/webform.h"
 #include "../../src/tbeam/buttons.h"
 #include "../../src/tbeam/menu.h"
 #include "../../src/tbeam/config.h"
@@ -43,6 +44,32 @@ int main() {
   Menu r; r.sc = SC_GPS; assert(r.heard() && r.sc == SC_HEARD); assert(r.heard()); r.input(IN_NEXT); assert(r.sc == SC_GPS);
   r.heard(); r.popup(); r.input(IN_BACK); assert(r.sc == SC_GPS);                       // a message over the card returns past it
   r.sc = SC_REPLY; assert(!r.heard() && r.sc == SC_REPLY);                               // never over a reply
+
+  {
+  Menu q; q.sc = SC_SETTINGS; q.set = SET_RADIO; q.input(IN_SELECT); assert(q.sc == SC_RADIO && q.pick == 0);
+  q.input(IN_NEXT); q.input(IN_SELECT); assert(q.sc == SC_SETTINGS && q.sf == 7 && q.freq == 4337750 && q.bwi == 2);   // SF7 standard
+  q.input(IN_SELECT); assert(q.pick == 1); q.input(IN_NEXT); q.input(IN_SELECT); assert(q.sc == SC_CUSTOM);
+  q.input(IN_SELECT); assert(q.sf == 8);
+  q.row = 2; q.input(IN_SELECT); assert(q.sc == SC_FREQ && !q.heard());
+  q.input(IN_NEXT); assert(q.edit == 4437750); q.input(IN_BACK); assert(q.sc == SC_CUSTOM && q.freq == 4337750);        // cancelled
+  q.input(IN_SELECT); for (int i = 0; i < 4; i++) q.input(IN_SELECT); q.input(IN_NEXT); q.input(IN_SELECT);
+  assert(q.sc == SC_CUSTOM && q.freq == 4337775);
+  assert(freqNextDigit(4337775, 4) == 4337700);                                     // 75 wraps to 00
+  assert(freqNextDigit(4490000, 0) == 4290000 && freqNextDigit(4500000, 1) == 4500000);   // never out of the band
+  }
+
+  {
+    PagerSettings s; s.gpsMoveSec = 120; int power = 1; std::string err; std::map<std::string, std::string> form, kept;
+    for (const char *k : WEB_KEYS) { std::string v; assert(settingsText(s, k, v)); form[k] = v; }
+    form["tbpwr"] = "2"; form["call"] = "w1aw-7"; form["sf"] = "7"; form["comment"] = "a \"quote\"";
+    auto get = [&](const char *k, std::string &v) { if (!form.count(k)) return false; v = form[k]; return true; };
+    auto keep = [&](const char *k, const char *v) { kept[k] = v; };
+    assert(webApply(get, s, power, err, keep));
+    assert(!strcmp(s.call, "W1AW-7") && s.sf == 7 && power == 2 && s.gpsMoveSec == 120 && kept["call"] == "W1AW-7" && kept["tbpwr"] == "2");
+    assert(!strcmp(s.comment, "a \"quote\"") && kept["comment"] == "a \"quote\"");
+    kept.clear(); form["freq"] = "500"; assert(!webApply(get, s, power, err, keep) && kept.empty() && s.sf == 7);   // all or nothing
+    form["freq"] = "433.775"; form["path"] = "WIDE-1"; assert(!webApply(get, s, power, err, keep));
+  }
 
   // menu choices and the shared settings
   PagerSettings cfg; Menu a; menuFromSettings(a, cfg);
