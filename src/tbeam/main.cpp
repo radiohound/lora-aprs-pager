@@ -62,7 +62,8 @@ static void loadSettings() {
   Preferences p; p.begin("pgr-aprs", true); std::string err; PagerSettings x;
   if (settingsLoad([&](const char *k, std::string &v) { if (!p.isKey(k)) return false; v = p.getString(k, "").c_str(); return true; }, x, err)) S = x;
   else Serial.printf("saved settings not used: %s\n", err.c_str());
-  p.end(); menuFromSettings(menu, S); view.call = S.call;
+  const int power = p.getString("tbpwr", "1").toInt();
+  p.end(); menuFromSettings(menu, S, power); view.call = S.call;
 }
 static void saveSetting(const char *k, const char *v) { Preferences p; p.begin("pgr-aprs", false); p.putString(k, v); p.end(); }
 
@@ -211,6 +212,10 @@ void loop() {
   uint32_t now = millis();
   readGps();
   readRadio();
+  static bool usbWas = true;                                                 // plugging into a computer wakes the display
+  const bool usb = Serial.isPlugged();
+  if (usb && !usbWas) { const bool dark = screenOff; wake(); if (dark) redraw(); }
+  usbWas = usb;
   const bool bootDown = digitalRead(PIN_BOOT) == LOW, selDown = digitalRead(PIN_SEL) == LOW;
   const BtnEvent b = boot.update(bootDown, now), s = sel.update(selDown, now);
   static bool swallow = false;                                               // the press that wakes the display does nothing else

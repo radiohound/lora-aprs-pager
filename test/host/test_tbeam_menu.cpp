@@ -46,7 +46,7 @@ int main() {
 
   // menu choices and the shared settings
   PagerSettings cfg; Menu a; menuFromSettings(a, cfg);
-  assert(a.val[SET_RATE] == 4 && a.val[SET_POWER] == 2 && a.val[SET_DISPLAY] == 3 && a.val[SET_SAVING] == 1 && a.val[SET_BT] == 0 && !a.autoBeacon);
+  assert(a.val[SET_RATE] == 4 && a.val[SET_POWER] == 1 && a.val[SET_DISPLAY] == 3 && a.val[SET_SAVING] == 1 && a.val[SET_BT] == 0 && !a.autoBeacon);
   std::map<std::string, std::string> saved; auto put = [&](const char *k, const char *v) { saved[k] = v; };
   Menu b = a; settingsFromMenu(cfg, a, b, put); assert(saved.empty());                     // nothing changed, nothing written
   b.val[SET_RATE] = 2; b.val[SET_DISPLAY] = 0; b.autoBeacon = true; settingsFromMenu(cfg, a, b, put);
@@ -54,6 +54,7 @@ int main() {
   PagerSettings back; std::string err;                                                     // what was saved loads again
   assert(settingsLoad([&](const char *k, std::string &v) { if (!saved.count(k)) return false; v = saved[k]; return true; }, back, err));
   Menu c; menuFromSettings(c, back); assert(c.val[SET_RATE] == 2 && c.val[SET_DISPLAY] == 0 && c.autoBeacon);
+  Menu d = a; d.val[SET_POWER] = 0; saved.clear(); settingsFromMenu(cfg, a, d, put); assert(saved.size() == 1 && saved["tbpwr"] == "0");
   char loc[7]; locator(loc, 41.714775, -72.727260); assert(std::string(loc) == "FN31pr");    // the ARRL headquarters example
 
   puts("menu and button tests passed");

@@ -59,7 +59,7 @@ static void card(Adafruit_GFX &g, const char *title, const char *text, int i, in
   putAt(g, 73, 56, "HOLD back");
 }
 static const char *valueText(int set, int v) {
-  static const char *const RATE[] = {"1 min", "2 min", "5 min", "10 min", "Smart"}, *const PWR[] = {"Low", "Medium", "High"},
+  static const char *const RATE[] = {"1 min", "2 min", "5 min", "10 min", "Smart"}, *const PWR[] = {"Low\n10 dBm", "Medium\n22 dBm", "High\n30 dBm"},
                     *const DISP[] = {"Always on", "30 sec", "1 min", "5 min"}, *const SAVE[] = {"Off", "On"};
   return set == SET_RATE ? RATE[v] : set == SET_POWER ? PWR[v] : set == SET_DISPLAY ? DISP[v] : SAVE[v];
 }
