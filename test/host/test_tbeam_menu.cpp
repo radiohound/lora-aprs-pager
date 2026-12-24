@@ -40,6 +40,10 @@ int main() {
   int was = s.val[SET_RATE]; s.input(IN_NEXT); s.input(IN_BACK); assert(s.val[SET_RATE] == was);   // back cancels
   s.input(IN_SELECT); s.input(IN_NEXT); s.input(IN_SELECT); assert(s.val[SET_RATE] == was + 1);
   s.input(IN_HOME); assert(s.sc == SC_HOME);
+  Menu r; r.sc = SC_GPS; assert(r.heard() && r.sc == SC_HEARD); assert(r.heard()); r.input(IN_NEXT); assert(r.sc == SC_GPS);
+  r.heard(); r.popup(); r.input(IN_BACK); assert(r.sc == SC_GPS);                       // a message over the card returns past it
+  r.sc = SC_REPLY; assert(!r.heard() && r.sc == SC_REPLY);                               // never over a reply
+
   // menu choices and the shared settings
   PagerSettings cfg; Menu a; menuFromSettings(a, cfg);
   assert(a.val[SET_RATE] == 4 && a.val[SET_POWER] == 2 && a.val[SET_DISPLAY] == 3 && a.val[SET_SAVING] == 1 && a.val[SET_BT] == 0 && !a.autoBeacon);

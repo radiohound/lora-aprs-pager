@@ -1,4 +1,4 @@
-// T-Beam 1W: menu on two buttons, the GPS, and saved settings. There is no radio code yet; the radio is held powered off.
+// T-Beam 1W: menu on two buttons, the GPS, saved settings, and LoRa APRS receive. Nothing is ever transmitted.
 #include <Arduino.h>
 #include <Wire.h>
 #include <Adafruit_SH110X.h>
@@ -9,9 +9,10 @@
 #include "../clock.h"
 #include "buttons.h"
 #include "screens.h"
+#include "radio.h"
 
 static const int PIN_SDA = 8, PIN_SCL = 9, PIN_BOOT = 0, PIN_SEL = 17;
-static const int PIN_RADIO_LDO = 40, PIN_RADIO_LNA = 21, PIN_FAN = 41, PIN_GPS_EN = 16, PIN_LED = 18;
+static const int PIN_FAN = 41, PIN_GPS_EN = 16, PIN_LED = 18;
 static const int PIN_GPS_RX = 5, PIN_GPS_TX = 6;                  // our side of the serial line to the L76K
 
 static Adafruit_SH1106G oled(128, 64, &Wire, -1, 400000, 400000);
@@ -39,6 +40,15 @@ static void slide() {
   Serial.printf("slide: step %d px, %d redraws, %lu ms\n", slideStep, frames + 1, (unsigned long)(millis() - t0));
 }
 static uint32_t toastAt = 0;
+static Station stations[STATIONS_N];
+static int radioState = -1;
+static uint32_t rxGood = 0, rxBad = 0;
+static const uint32_t HEARD_MS = 10000;                       // how long a packet's card stays up
+static uint32_t heardAt = 0;
+static bool heardInDark = false;                              // the packet woke the display: dark again after the card
+static bool screenOff = false;
+static uint32_t usedAt = 0;                                  // last button press or message, for switching the display off
+static void redraw();
 static PagerSettings S;
 static NmeaParser gps;
 static GsvTable sats;
@@ -74,8 +84,43 @@ static void gpsSend(const char *body) {
 }
 // Position (GGA), satellites used (GSA), satellites in view (GSV) and time and speed (RMC); nothing else.
 static void gpsSetOutput() { gpsSend("PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0"); }
+// A packet: into the station list if it carries a position, and shown on the display, which it wakes.
+static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
+  const size_t skip = n > 3 && d[0] == 0x3C ? 3 : 0;
+  const char *t = (const char *)d + skip; const size_t tn = n - skip;
+  char shown[200]; size_t k = 0; for (size_t i = 0; i < tn && k < sizeof shown - 1; i++) shown[k++] = t[i] >= 32 && t[i] < 127 ? t[i] : '.'; shown[k] = 0;
+  Serial.printf("rx rssi=%.0f snr=%.1f (%u bytes): %s\n", rssi, snr, (unsigned)n, shown);
+  const char *gt = strchr(shown, '>'), *colon = strchr(shown, ':');
+  if (!gt || !colon || gt > colon || gt == shown || gt - shown > 9) return;      // not a LoRa APRS text packet
+  Heard h; memcpy(h.call, shown, gt - shown); h.call[gt - shown] = 0;
+  if (strcasecmp(h.call, S.call) == 0) return;
+  char path[40]; aprsPathInfo(t, tn, path, sizeof path, h.via, sizeof h.via);
+  h.rssi = rssi; h.snr = snr;
+  AprsPos pos; const uint32_t utc = everFix && gps.fix.epoch ? gps.fix.epoch : 0;
+  if (aprsParse(d, n, pos) && strcasecmp(pos.call, S.call) != 0) {
+    stationHeard(stations, STATIONS_N, pos, rssi, snr, t, tn, millis(), utc);
+    memcpy(h.call, pos.call, sizeof h.call); h.hasPos = true; h.lat = pos.lat; h.lon = pos.lon;
+    snprintf(h.text, sizeof h.text, "%s", pos.comment);
+  } else snprintf(h.text, sizeof h.text, "%s", colon + 1);
+  h.text[21] = 0;                                                             // one line of the display
+  view.heard = h;
+  if (!menu.heard()) return;
+  if (screenOff) { heardInDark = true; screenOff = false; oled.oled_command(SH110X_DISPLAYON); }
+  heardAt = millis(); redraw();
+}
+static void readRadio() {
+  if (!rxFlag) return;
+  rxFlag = false;
+  uint8_t d[256]; const size_t n = radio.getPacketLength();
+  const int st = n && n < sizeof d ? radio.readData(d, n) : RADIOLIB_ERR_PACKET_TOO_LONG;
+  const float rssi = radio.getRSSI(), snr = radio.getSNR();
+  radio.startReceive();
+  if (st == RADIOLIB_ERR_NONE) { rxGood++; d[n] = 0; packet(d, n, rssi, snr); }
+  else rxBad++;
+}
 static void updateView() {
   const uint32_t now = millis();
+  view.radioOk = radioState == RADIOLIB_ERR_NONE; view.stations = stations; view.now = now;
   view.everFix = everFix; view.fix = everFix && now - fixAt < 5000; view.fixAgeS = everFix ? (now - fixAt) / 1000 : 0;
   view.lat = lastLat; view.lon = lastLon; view.altM = lastAlt; view.haveAlt = lastHaveAlt;
   view.kmh = gps.fix.speedKmh; view.courseDeg = gps.fix.courseDeg;
@@ -104,9 +149,7 @@ static void updateView() {
   }
 }
 
-static bool screenOff = false;
-static uint32_t usedAt = 0;                                  // last button press or message, for switching the display off
-static void wake() { usedAt = millis(); if (screenOff) { screenOff = false; oled.oled_command(SH110X_DISPLAYON); } }
+static void wake() { usedAt = millis(); heardInDark = false; if (screenOff) { screenOff = false; oled.oled_command(SH110X_DISPLAYON); } }
 static void redraw() { updateView(); drawScreen(newFrame, menu, view); push(newFrame); }
 static void act(Input in, bool animate) {
   updateView();
@@ -125,7 +168,7 @@ static void dumpScreen() {                  // for screenshots: 1024 bytes as he
 }
 
 void setup() {
-  const int low[] = {PIN_RADIO_LDO, PIN_RADIO_LNA, PIN_FAN, PIN_LED};        // radio off, fan off
+  const int low[] = {PIN_FAN, PIN_LED};                                      // fan off
   for (int p : low) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
   pinMode(PIN_GPS_EN, OUTPUT); digitalWrite(PIN_GPS_EN, HIGH);                // GPS on
   pinMode(PIN_BOOT, INPUT_PULLUP); pinMode(PIN_SEL, INPUT_PULLUP);
@@ -137,6 +180,8 @@ void setup() {
   gpsSetOutput();
   if (!oled.begin(0x3C, false)) Serial.println("display not found");
   loadSettings();
+  radioState = radioListen(S);
+  Serial.printf("radio: %s (%d), %.4f MHz SF%d BW%g\n", radioState == 0 ? "listening" : "FAILED", radioState, S.freqMHz, S.sf, (double)S.bwKHz);
   redraw();
 }
 
@@ -149,6 +194,12 @@ static void command(char *c) {               // USB commands, one per line
   else if (!strcmp(c, "s")) { slideStep = slideStep >= 32 ? 4 : slideStep * 2; Serial.printf("slide step %d px\n", slideStep); }
   else if (!strcmp(c, "g")) Serial.printf("gps: %lu bytes, %lu lines, %lu bad, %lu satellite lists, fix %d, used %d of %d\n",
                                           (unsigned long)gpsBytes, gps.lines, gps.bad, sats.sentences, view.fix, view.used, view.inView);
+  else if (!strncmp(c, "x ", 2)) packet((const uint8_t *)c + 2, strlen(c + 2), -101, 4);   // a made-up packet, for testing
+  else if (!strcmp(c, "l")) {
+    Serial.printf("radio %d, %lu good, %lu damaged\n", radioState, (unsigned long)rxGood, (unsigned long)rxBad);
+    for (const Station &t : stations) if (t.used) Serial.printf("  %-9s rssi %.0f snr %+.1f, %lu s ago, %u packets%s%s\n", t.call, t.rssi, t.snr,
+                                                             (unsigned long)((millis() - t.heard) / 1000), t.count, t.via[0] ? " via " : "", t.via);
+  }
   else if (!strncmp(c, "call ", 5)) {
     std::string v = settings_detail::upper(settings_detail::trim(c + 5));
     if (!settingsValidCall(v)) Serial.println("call sign: use letters and digits like W1AW-7 (SSID 0-15)");
@@ -159,6 +210,7 @@ static void command(char *c) {               // USB commands, one per line
 void loop() {
   uint32_t now = millis();
   readGps();
+  readRadio();
   const bool bootDown = digitalRead(PIN_BOOT) == LOW, selDown = digitalRead(PIN_SEL) == LOW;
   const BtnEvent b = boot.update(bootDown, now), s = sel.update(selDown, now);
   static bool swallow = false;                                               // the press that wakes the display does nothing else
@@ -182,11 +234,15 @@ void loop() {
   if (!sats.sentences && tries < 6 && millis() - asked >= 5000) { asked = millis(); tries++; gpsSetOutput(); }
 
   static uint32_t tick = 0;                                                  // the live screens follow the GPS
-  if (!screenOff && millis() - tick >= 1000) { tick = millis(); if (menu.sc == SC_HOME || menu.sc == SC_GPS) redraw(); }
+  if (!screenOff && millis() - tick >= 1000) { tick = millis(); if (menu.sc == SC_HOME || menu.sc == SC_GPS || menu.sc == SC_STATIONS) redraw(); }
   const int offSec = DISPLAY_SEC[menu.val[SET_DISPLAY]];
-  if (!screenOff && offSec && millis() - usedAt >= (uint32_t)offSec * 1000) { screenOff = true; oled.oled_command(SH110X_DISPLAYOFF); }
+  if (menu.sc == SC_HEARD && millis() - heardAt >= HEARD_MS) {
+    menu.sc = menu.from;
+    if (heardInDark) { heardInDark = false; screenOff = true; oled.oled_command(SH110X_DISPLAYOFF); } else redraw();
+  }
+  if (!screenOff && menu.sc != SC_HEARD && offSec && millis() - usedAt >= (uint32_t)offSec * 1000) { screenOff = true; oled.oled_command(SH110X_DISPLAYOFF); }
 
-  static char cmd[32]; static size_t n = 0;
+  static char cmd[128]; static size_t n = 0;
   while (Serial.available()) {
     const char c = Serial.read();
     if (c == '\n' || c == '\r') { cmd[n] = 0; n = 0; if (cmd[0]) command(cmd); }

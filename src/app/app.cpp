@@ -57,6 +57,7 @@ static void rxApply();
 #include "haptic.h"
 #include <RadioLib.h>
 #include "aprs.h"
+#include "../stations.h"
 #include "nmea.h"
 #include "gsv.h"
 #include "credits.h"
@@ -148,9 +149,6 @@ static TurnWatch turnW; static unsigned turnBeacons = 0;       // smart beaconin
 static double smartKmh = -1, smartCourse = -1; static uint32_t smartKmhAt = 0;   // the latest speed from a trusted fix, and when it came
 
 // ---- Stations heard (positions only for now) ----
-struct Station { char call[10]; double lat, lon; char table, sym; uint32_t heard, first, heardUtc, firstUtc; float rssi, snr; bool used;      // heard/first: millis(); heardUtc/firstUtc: real time (0 = clock not set)
-
-                 uint16_t count; char raw[121], path[40], via[10], comment[44]; bool noPos; };   // noPos: heard (it repeated our packet) but we do not know where it is   // raw = the last packet as text; via = the digipeater that repeated it ("" = heard directly)
 static Station (*stationsP)[48] = nullptr;
 #define stations (*stationsP)                  // in PSRAM (pstable.h, psTablesInit): 13 KB less internal RAM
 static uint32_t utcNow();
@@ -174,50 +172,12 @@ static void gpsPosSave();                           // the clock, defined furthe
 static char lastHeardCall[10] = "";                 // the station heard most recently, and when (the full list lights it up)
 static uint32_t lastHeardAt = 0, lastKnobAt = 0;      // lastKnobAt: when the knob last moved in the full list (it stops following new packets for a while)
 static int stationCount() { int n = 0; for (auto &s : stations) if (s.used) n++; return n; }
-static void stationUpdate(const AprsPos &p, float rssi, float snr, const char *rawText, size_t rawLen) {
-  Station *slot = nullptr, *oldest = nullptr;
-  for (auto &s : stations) {
-    if (s.used && strcmp(s.call, p.call) == 0) { slot = &s; break; }
-    if (!s.used && !slot) slot = &s;
-    if (s.used && (!oldest || s.heard < oldest->heard)) oldest = &s;
-  }
-  if (!slot) slot = oldest;
-  bool same = slot->used && strcmp(slot->call, p.call) == 0;
-  uint32_t u = utcNow();
-  if (!same) { slot->count = 0; slot->first = millis(); slot->firstUtc = u; }
-  slot->heardUtc = u;
-  if (slot->count < 65535) slot->count++;
-  strncpy(slot->call, p.call, 9); slot->call[9] = 0;
-  slot->lat = p.lat; slot->lon = p.lon; slot->table = p.table; slot->sym = p.sym; slot->noPos = false;
-  slot->heard = millis(); slot->rssi = rssi; slot->snr = snr; slot->used = true;
-  strncpy(slot->comment, p.comment, sizeof slot->comment - 1); slot->comment[sizeof slot->comment - 1] = 0;
-  size_t k = std::min(rawLen, sizeof slot->raw - 1);
-  for (size_t i = 0; i < k; i++) slot->raw[i] = (rawText[i] >= 32 && rawText[i] < 127) ? rawText[i] : '.';
-  slot->raw[k] = 0;
-  aprsPathInfo(rawText, rawLen, slot->path, sizeof slot->path, slot->via, sizeof slot->via);
+static void stationUpdate(const AprsPos &p, float rssi, float snr, const char *rawText, size_t rawLen) {   // stations.h
+  stationHeard(stations, 48, p, rssi, snr, rawText, rawLen, millis(), utcNow());
   strncpy(lastHeardCall, p.call, 9); lastHeardCall[9] = 0; lastHeardAt = millis();
 }
-// A station repeated one of our packets and we heard it: it goes on the list (or its entry is refreshed). The signal figures are its own.
-// What we already know from its own packets stays; a new entry has no position until it sends one.
 static void stationRepeatedUs(const char *call, float rssi, float snr, const char *rawText, size_t rawLen) {
-  Station *slot = nullptr, *oldest = nullptr; bool same = false;
-  for (auto &s : stations) {
-    if (s.used && strcmp(s.call, call) == 0) { slot = &s; same = true; break; }
-    if (!s.used && !slot) slot = &s;
-    if (s.used && (!oldest || s.heard < oldest->heard)) oldest = &s;
-  }
-  if (!slot) slot = oldest;
-  uint32_t u = utcNow();
-  if (!same) {
-    memset(slot, 0, sizeof *slot);
-    strncpy(slot->call, call, 9); slot->table = '/'; slot->sym = '#'; slot->noPos = true; slot->first = millis(); slot->firstUtc = u; slot->used = true;
-    strncpy(slot->comment, "Repeated our packet", sizeof slot->comment - 1);
-    size_t k = std::min(rawLen, sizeof slot->raw - 1);
-    for (size_t i = 0; i < k; i++) slot->raw[i] = (rawText[i] >= 32 && rawText[i] < 127) ? rawText[i] : '.';
-    slot->raw[k] = 0;
-    aprsPathInfo(rawText, rawLen, slot->path, sizeof slot->path, slot->via, sizeof slot->via); slot->via[0] = 0;   // what we heard was its own transmission
-  }
-  slot->heard = millis(); slot->heardUtc = u; slot->rssi = rssi; slot->snr = snr; if (slot->count < 65535) slot->count++;
+  stationRepeater(stations, 48, call, rssi, snr, rawText, rawLen, millis(), utcNow());
   strncpy(lastHeardCall, call, 9); lastHeardCall[9] = 0; lastHeardAt = millis();
 }
 

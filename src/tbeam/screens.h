@@ -1,5 +1,5 @@
-// Draws one screen into any Adafruit_GFX surface. Position, time, satellites and call sign are real; stations and messages are
-// made up until there is a radio (their headers say DEMO).
+// Draws one screen into any Adafruit_GFX surface. Position, time, satellites, call sign and stations are real; messages are
+// made up (their headers say DEMO).
 #pragma once
 #include <Adafruit_GFX.h>
 #include <Fonts/TomThumb.h>
@@ -8,10 +8,20 @@
 #include "menu.h"
 #include "config.h"
 #include "../geo.h"
+#include "../stations.h"
+
+static const int STATIONS_N = 48;
+
+// The packet last heard, for its card.
+struct Heard { char call[10] = "", via[10] = "", text[44] = ""; float rssi = 0, snr = 0; bool hasPos = false; double lat = 0, lon = 0; };
 
 // What the screens show that is not part of the menu.
 struct View {
   const char *call = "N0CALL";
+  bool radioOk = false;
+  const Station *stations = nullptr;       // STATIONS_N entries
+  uint32_t now = 0;                        // millis(), for how long ago a station was heard
+  Heard heard;
   bool fix = false, everFix = false, haveAlt = false;
   double lat = 0, lon = 0, altM = 0, kmh = 0, courseDeg = -1;
   uint32_t fixAgeS = 0;
@@ -78,6 +88,43 @@ static void satBars(Adafruit_GFX &g, const View &v) {
   }
 }
 
+// "12s", "5m", "3h"
+static void ageText(char *b, size_t n, uint32_t s) {
+  if (s < 60) snprintf(b, n, "%lus", (unsigned long)s);
+  else if (s < 3600) snprintf(b, n, "%lum", (unsigned long)(s / 60));
+  else snprintf(b, n, "%luh", (unsigned long)(s / 3600));
+}
+// Station numbers, most recently heard first (byDistance: nearest first, only those with a position). Returns how many.
+static int stationOrder(const View &v, int *order, bool byDistance) {
+  int n = 0;
+  auto key = [&](int k) { return byDistance ? geoDistKm(v.lat, v.lon, v.stations[k].lat, v.stations[k].lon) : (double)(uint32_t)(v.now - v.stations[k].heard); };
+  for (int k = 0; v.stations && k < STATIONS_N; k++) {
+    if (!v.stations[k].used || (byDistance && v.stations[k].noPos)) continue;
+    int i = n++;
+    while (i > 0 && key(order[i - 1]) > key(k)) { order[i] = order[i - 1]; i--; }
+    order[i] = k;
+  }
+  return n;
+}
+// Four rows. "*" after a call: heard through a digipeater, so the signal figure is the digipeater's.
+static void stationRows(Adafruit_GFX &g, const View &v, bool nearest) {
+  int order[STATIONS_N]; const int n = stationOrder(v, order, nearest && v.everFix);
+  if (!n) { rows(g, v.radioOk ? "Nothing heard yet" : "Radio not found"); return; }
+  for (int i = 0; i < 4 && i < n; i++) {
+    const Station &s = v.stations[order[i]];
+    char call[12], line[32]; snprintf(call, sizeof call, "%s%s", s.call, s.via[0] ? "*" : "");
+    if (nearest) {
+      char d[10] = "-", dir[4] = "";
+      if (v.everFix && !s.noPos) { geoFmtDist(d, sizeof d, geoDistKm(v.lat, v.lon, s.lat, s.lon)); snprintf(dir, sizeof dir, "%s", geoCompass(geoBearing(v.lat, v.lon, s.lat, s.lon))); }
+      snprintf(line, sizeof line, "%-10s %6s %s", call, d, dir);
+    } else {
+      char age[8]; ageText(age, sizeof age, (uint32_t)(v.now - s.heard) / 1000);
+      snprintf(line, sizeof line, "%-10s %+4.0f %4s", call, s.snr, age);
+    }
+    putAt(g, 2, 16 + i * 12, line);
+  }
+}
+
 static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
   g.fillScreen(0); g.setTextWrap(false);
   char buf[32], buf2[32];
@@ -93,7 +140,13 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
         snprintf(buf, sizeof buf, "%s", v.everFix ? "Fix lost" : "Searching for GPS");
         snprintf(buf2, sizeof buf2, "%d satellites seen", v.inView);
       }
-      rows(g, buf, buf2, m.autoBeacon ? "Auto ON, no radio" : "Auto OFF, no radio", m.val[SET_BT] ? "BT on" : "BT off");
+      {
+        char heard[32] = "Listening", state[32]; int order[STATIONS_N]; const int n = stationOrder(v, order, false);
+        if (!v.radioOk) snprintf(heard, sizeof heard, "Radio not found");
+        else if (n) { char age[8]; ageText(age, sizeof age, (uint32_t)(v.now - v.stations[order[0]].heard) / 1000); snprintf(heard, sizeof heard, "%-10s %4s ago", v.stations[order[0]].call, age); }
+        snprintf(state, sizeof state, "RX only   %s", m.val[SET_BT] ? "BT on" : "BT off");
+        rows(g, buf, buf2, heard, state);
+      }
       break;
     case SC_MENU: { static const char *const T[TOP_N] = {"BEACON", "MESSAGES", "STATIONS", "GPS", "SETTINGS"}; card(g, "MENU", T[m.top], m.top, TOP_N); break; }
     case SC_BEACON: card(g, "BEACON", m.beacon == 0 ? "SEND NOW" : m.autoBeacon ? "AUTO: ON" : "AUTO: OFF", m.beacon, BEACON_N); break;
@@ -113,10 +166,21 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       header(g, "SEND?"); snprintf(buf, sizeof buf, "To: %s", MSG_FROM[m.msg]);
       rows(g, buf, REPLIES[m.reply], "", "SEL send   HOLD back");
       break;
+    case SC_HEARD: {
+      const Heard &h = v.heard;
+      header(g, h.call, "HEARD");
+      char d[12] = ""; const char *dir = "";
+      if (h.hasPos && v.everFix) { geoFmtDist(d, sizeof d, geoDistKm(v.lat, v.lon, h.lat, h.lon)); dir = geoCompass(geoBearing(v.lat, v.lon, h.lat, h.lon)); }
+      if (d[0]) { snprintf(buf, sizeof buf, "%s %s", d, dir); putAt(g, 2, 15, buf, 2); }
+      else putAt(g, 2, 19, h.hasPos ? "distance needs a fix" : "no position");
+      snprintf(buf, sizeof buf, "%.0f dBm  SNR %+.0f", h.rssi, h.snr); putAt(g, 2, 33, buf);
+      putAt(g, 2, 44, h.text);
+      if (h.via[0]) { snprintf(buf2, sizeof buf2, "via %s", h.via); putAt(g, 2, 55, buf2); }
+      break;
+    }
     case SC_STATIONS:
-      header(g, m.page ? "NEWEST" : "NEAREST", m.page ? "DEMO 2/2" : "DEMO 1/2");
-      if (m.page) rows(g, "N0CALL-3    1 min", "N0CALL-9    2 min", "N0CALL-1   60 min");
-      else rows(g, "N0CALL-9    4km NE", "N0CALL-1   11km S", "N0CALL-3   23km W");
+      header(g, m.page ? "NEWEST  SNR" : "NEAREST", m.page ? "2/2" : "1/2");
+      stationRows(g, v, !m.page);
       break;
     case SC_GPS:
       if (!m.page) {

@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 enum Screen { SC_HOME, SC_MENU, SC_BEACON, SC_MSGS, SC_MSG, SC_REPLY, SC_CONFIRM, SC_POPUP, SC_STATIONS, SC_GPS,
-              SC_SETTINGS, SC_VALUE, SC_PHONE, SC_POWEROFF, SC_TOAST };
+              SC_SETTINGS, SC_VALUE, SC_PHONE, SC_POWEROFF, SC_TOAST, SC_HEARD };
 enum Input { IN_NEXT, IN_SELECT, IN_BACK, IN_HOME };
 enum Toast { T_BEACON, T_REPLY, T_POWEROFF };
 
@@ -22,13 +22,20 @@ struct Menu {
   void notice(Toast t, Screen back) { toast = t; from = back; sc = SC_TOAST; }
   void popup() {                                              // a message has arrived
     if (sc == SC_POPUP || sc == SC_REPLY || sc == SC_CONFIRM) return;   // never pull the screen away from a reply
-    from = sc == SC_TOAST ? from : sc; msg = 0; sc = SC_POPUP;
+    from = sc == SC_TOAST || sc == SC_HEARD ? from : sc; msg = 0; sc = SC_POPUP;
+  }
+
+  // A packet has been heard: its card is shown over whatever is up, but never over a message or a reply. False = not shown.
+  bool heard() {
+    if (sc == SC_POPUP || sc == SC_REPLY || sc == SC_CONFIRM) return false;
+    if (sc != SC_HEARD && sc != SC_TOAST) from = sc;
+    sc = SC_HEARD; return true;
   }
 
   // Returns true if the screen content should slide: NEXT moved to another card.
   bool input(Input in) {
     if (in == IN_HOME) { sc = SC_HOME; return false; }
-    if (sc == SC_TOAST) { sc = from; return false; }
+    if (sc == SC_TOAST || sc == SC_HEARD) { sc = from; return false; }      // any press closes the card
     const bool next = in == IN_NEXT, sel = in == IN_SELECT, back = in == IN_BACK;
     switch (sc) {
       case SC_HOME: if (next || sel) { top = 0; sc = SC_MENU; } break;
