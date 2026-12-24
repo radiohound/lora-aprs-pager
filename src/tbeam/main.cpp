@@ -17,8 +17,11 @@
 #include "buttons.h"
 #include "screens.h"
 #include "radio.h"
+#include "fan.h"
+static Thermal thermal;
 
 static const int PIN_SDA = 8, PIN_SCL = 9, PIN_BOOT = 0, PIN_SEL = 17;
+static const int PIN_NTC = 14;
 static const int PIN_FAN = 41, PIN_GPS_EN = 16, PIN_LED = 18;
 static const int PIN_GPS_RX = 5, PIN_GPS_TX = 6;                  // our side of the serial line to the L76K
 
@@ -152,6 +155,13 @@ static void readRadio() {
 #include "gpssleep.h"
 // A position good enough to show and to send: fresh, or the last one while the GPS sleeps because nothing moved.
 static bool haveFix(uint32_t now) { return everFix && (gpsAsleep || now - fixAt < 5000); }
+// The board's thermistor, with LilyGo's figures (10 k in series, 10 k at 25 C, B 3950). Where it sits relative to the amplifier is
+// not documented. NAN if the reading makes no sense. (GPIO14 is on ADC2, which cannot be read while Wi-Fi is on.)
+static float boardTemp() {
+  const float v = analogReadMilliVolts(PIN_NTC) / 1000.0f;
+  if (v < 0.05f || v > 3.25f) return NAN;
+  return 1.0f / (logf(10000.0f * (3.3f / v - 1) / 10000.0f) / 3950.0f + 1.0f / 298.15f) - 273.15f;
+}
 static void updateView() {
   const uint32_t now = millis();
   view.sentAny = sentAny; view.sentAt = lastSentAt;
@@ -230,6 +240,20 @@ static void setupFollow() {
   wake();                                                    // the screen stays on
   if (setupTick()) redraw();
 }
+static void thermalTick(uint32_t now) {
+  static uint32_t at = 0;
+  if (now - at < 2000 || setupOn) return;               // (ADC2 cannot be read with Wi-Fi on, and nothing transmits then)
+  at = now;
+  const bool was = thermal.fan, wasHot = thermal.hot;
+  const float c = boardTemp();
+  thermalStep(thermal, c);
+  if (thermal.fan != was) { digitalWrite(PIN_FAN, thermal.fan ? HIGH : LOW); Serial.printf("fan %s, temp %.1f C\n", thermal.fan ? "on" : "off", c); }
+  if (thermal.hot != wasHot) Serial.printf("%s, temp %.1f C\n", thermal.hot ? "hot: High is sent as Medium" : "cooled: High again", c);
+  if (thermal.hot && !wasHot && (screenOff || menu.sc == SC_HOME)) {      // say so, without pulling a menu away
+    wake(); snprintf(view.tx1, sizeof view.tx1, "Too hot"); snprintf(view.tx2, sizeof view.tx2, "High sends Medium");
+    menu.notice(T_HOT, SC_HOME); toastAt = millis(); redraw();
+  }
+}
 // One position beacon at the power chosen in Settings. By hand: a notice says what happened. Automatic: quiet. True = sent.
 static bool sendBeacon(bool automatic) {
   view.tx2[0] = 0;
@@ -254,7 +278,7 @@ static bool sendBeacon(bool automatic) {
       char withAlt[64] = ""; if (alt == alt) { char al[12]; aprsAltitudeField(al, alt); snprintf(withAlt, sizeof withAlt, "%s%s", al, comment); comment = withAlt; }
       len = aprsBuildBeacon(f, sizeof f, S.call, TOCALL, S.path, sentLat, sentLon, S.table, S.sym, comment);
     }
-    const int level = menu.val[SET_POWER];
+    const int level = thermalLevel(thermal, menu.val[SET_POWER]);
     static const int OUT[3] = {10, 22, 30};
     const int st = len ? radioSend(f, len, POWER_CHIP_DBM[level], automatic ? 2 : 5) : -1;
     if (st == 0) {
@@ -266,7 +290,7 @@ static bool sendBeacon(bool automatic) {
     }
     else if (st == RADIO_BUSY) say("NOT SENT", "Channel busy");
     else { txBack.failed(millis()); char b[22]; snprintf(b, sizeof b, "Radio error %d", st); say("NOT SENT", b); }
-    Serial.printf("beacon%s: %u bytes, level %d, result %d\n", automatic ? " (auto)" : "", (unsigned)len, level, st);
+    Serial.printf("beacon%s: %u bytes, level %d, result %d, temp %.1f C\n", automatic ? " (auto)" : "", (unsigned)len, level, st, boardTemp());
   }
   if (!automatic) { toastAt = millis(); redraw(); }                  // the notice's time starts when it is all done
   return sent;
@@ -291,7 +315,7 @@ static void beaconTick() {
     uint8_t f[200];
     const size_t len = aprsBuildStatus(f, sizeof f, S.call, TOCALL, S.path, S.status);
     if (!len || !strcmp(S.call, "N0CALL") || radioState != RADIOLIB_ERR_NONE) { statusPlan.cancel(); return; }
-    const int st = radioSend(f, len, POWER_CHIP_DBM[menu.val[SET_POWER]], 2);
+    const int st = radioSend(f, len, POWER_CHIP_DBM[thermalLevel(thermal, menu.val[SET_POWER])], 2);
     if (st == 0) statusPlan.sent(millis()); else statusPlan.notSent(millis());
     Serial.printf("status: %u bytes, result %d\n", (unsigned)len, st);
   }
@@ -356,6 +380,7 @@ static void command(char *c) {               // USB commands, one per line
       menu.autoBeacon, sentAny, sentAny ? (unsigned long)((millis() - lastSentAt) / 1000) : 0, (unsigned long)turnBeacons, fixGate.beaconOk(),
       beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000), (unsigned long)(beacon.stationaryMs / 1000));
   else if (!strcmp(c, "t")) bleInfo();
+  else if (!strcmp(c, "v")) Serial.printf("temp %.1f C (%lu mV), fan %s%s\n", boardTemp(), (unsigned long)analogReadMilliVolts(PIN_NTC), thermal.fan ? "on" : "off", thermal.hot ? ", hot" : "");
   else if (!strcmp(c, "c")) Serial.printf("settings: %s, symbol table '%c' code '%c', path %s, comment \"%s\"\n", S.call, S.table, S.sym, S.path, S.comment);
   else if (!strcmp(c, "z")) Serial.printf("power saving %d: screen %s, radio %s, gps %s, %lu sleeps, last refix %lu ms\n", menu.val[SET_SAVING], screenOff ? "off" : "on",
       rxNap && rxDutyPlan(S.sf, S.bwKHz, loraPreamble(S.sf), RXD_MIN_SYMBOLS, 5000).usable ? "napping" : "listening", gpsAsleep ? "off" : "on", (unsigned long)gpsSleeps, (unsigned long)gpsRefixMs);
@@ -381,6 +406,7 @@ void loop() {
   setupFollow();
   setBrightness(menu.sc == SC_VALUE && menu.set == SET_BRIGHT ? menu.pick : menu.val[SET_BRIGHT]);
   bleFollow();
+  thermalTick(millis());
   if (!setupOn) { readRadio(); beaconTick(); }
   const bool saving = menu.val[SET_SAVING] == 1 && screenOff && !setupOn;
   gpsSaveTick(saving);

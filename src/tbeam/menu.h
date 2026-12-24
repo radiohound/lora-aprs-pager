@@ -6,7 +6,7 @@
 enum Screen { SC_HOME, SC_MENU, SC_BEACON, SC_MSGS, SC_MSG, SC_REPLY, SC_CONFIRM, SC_POPUP, SC_STATIONS, SC_GPS,
               SC_SETTINGS, SC_VALUE, SC_PHONE, SC_TOAST, SC_HEARD, SC_RADIO, SC_CUSTOM, SC_FREQ, SC_PAIR, SC_DISPMENU };
 enum Input { IN_NEXT, IN_SELECT, IN_BACK, IN_HOME };
-enum Toast { T_BEACON, T_REPLY, T_PHONE };
+enum Toast { T_BEACON, T_REPLY, T_PHONE, T_HOT };
 
 static const int TOP_N = 5, BEACON_N = 2, MSG_N = 2, REPLY_N = 3, SET_N = 7, VAL_COUNT = 8, DISP_N = 2;     // SET_N: what Settings lists; brightness sits under Display
 enum { SET_BT, SET_RATE, SET_RADIO, SET_POWER, SET_DISPLAY, SET_SAVING, SET_PHONE, SET_BRIGHT };

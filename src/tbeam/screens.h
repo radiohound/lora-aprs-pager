@@ -276,8 +276,8 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       else joinScreen(g, v);
       break;
     case SC_TOAST:
-      header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : m.toast == T_PHONE ? "BLUETOOTH" : "");
-      if (m.toast == T_BEACON || m.toast == T_PHONE) rows(g, "", v.tx1, "", v.tx2);
+      header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : m.toast == T_PHONE ? "BLUETOOTH" : m.toast == T_HOT ? "TEMPERATURE" : "");
+      if (m.toast == T_BEACON || m.toast == T_PHONE || m.toast == T_HOT) rows(g, "", v.tx1, "", v.tx2);
       else rows(g, "", "NOT SENT", "", "No messaging yet");
       break;
   }

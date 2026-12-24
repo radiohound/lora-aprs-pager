@@ -120,7 +120,7 @@ static int bleTick(bool blocked) {
   static uint32_t busyAt = 0; static int busy = 0;
   if (blePq.peek(t, tn) && radioState == RADIOLIB_ERR_NONE && bleLim.allow(millis()) && (!busy || millis() - busyAt >= 3000)) {
     unsigned char f[270]; f[0] = 0x3C; f[1] = 0xFF; f[2] = 0x01; memcpy(f + 3, t, tn);
-    const int r = radioSend(f, tn + 3, POWER_CHIP_DBM[menu.val[SET_POWER]], 1);
+    const int r = radioSend(f, tn + 3, POWER_CHIP_DBM[thermalLevel(thermal, menu.val[SET_POWER])], 1);
     if (r == RADIO_BUSY && ++busy < 5) busyAt = millis();
     else {
       Serial.printf("ble: from the phone, %s: %.*s\n", r == 0 ? "sent" : "NOT sent", (int)tn, t);
