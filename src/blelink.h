@@ -14,6 +14,26 @@ enum Mode : int { OFF = 0, ON = 1 };
 inline bool wanted(int mode, bool blocked) { return mode == ON && !blocked; }
 inline const char *modeName(int m) { return m == ON ? "On" : "Off"; }
 
+// What happens to Bluetooth at power-on (saved). AT_START, the default: on for 5 minutes, so a phone can connect without a visit to the
+// menu; off if none did; once one has, off only when it has been gone for 30 minutes.
+enum Start : int { NEVER = 0, AT_START = 1, ALWAYS = 2 };
+static const uint32_t START_WINDOW_MS = 5UL * 60000, GONE_WINDOW_MS = 30UL * 60000;
+inline const char *startName(int s) { return s == AT_START ? "5 min at start" : s == ALWAYS ? "On" : "Off"; }
+class Window {
+ public:
+  void begin(uint32_t now) { timing_ = true; linked_ = false; from_ = now; span_ = START_WINDOW_MS; }
+  void stop() { timing_ = linked_ = false; }
+  // Every pass while Bluetooth is wanted. true, once: the time is up, switch it off.
+  bool expired(uint32_t now, bool connected) {
+    if (connected) { if (timing_) { timing_ = false; linked_ = true; } return false; }
+    if (linked_) { linked_ = false; timing_ = true; from_ = now; span_ = GONE_WINDOW_MS; }
+    if (!timing_ || now - from_ < span_) return false;
+    timing_ = false; return true;
+  }
+ private:
+  bool timing_ = false, linked_ = false; uint32_t from_ = 0, span_ = 0;
+};
+
 // One writer (the Bluetooth task) and one reader (the main loop): a byte ring. push() takes the whole block or nothing.
 template <size_t N> class ByteRing {
  public:

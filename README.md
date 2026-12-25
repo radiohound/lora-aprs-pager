@@ -58,7 +58,7 @@ for LoRa HATs and SX1302 concentrators that also speaks LoRa Voice with this fir
   digipeater repeats first, and an option for moving stations only. [How it works](docs/digipeater.md)
 - **Bluetooth LE TNC (experimental).** A phone APRS app sees every packet the pager or T-Deck Plus hears, and can have its own messages sent through it:
   KISS over **Bluetooth LE** (the standard in hessu's BLE-KISS-API; it is not classic Bluetooth, so choose "Bluetooth LE" or "BLE TNC" in the app). Tested with **aprs.fi on iPhone**;
-  PocketPacket, RadioMail and Android are not tried yet. One switch (Settings, Bluetooth LE TNC), off at every power-on. Pairing uses a random passkey shown on the screen, and only a phone
+  PocketPacket, RadioMail and Android are not tried yet. On for 5 minutes after power-on by default, or always On or Off (Settings, Bluetooth LE TNC). Pairing uses a random passkey shown on the screen, and only a phone
   paired with it can send. The pager sleeps with the link up (about 15 mA for the whole pager, radio and Bluetooth link included, with the screen dark on battery; measured on the pager,
   the T-Deck draws more). A Bluetooth icon shows on the screen while it is on. [How it works](docs/ble-tnc.md)
 - **Heading-up map.** The map turns so the way you are moving is at the top, steadied by the gyro on the pager. North-up is one key away.

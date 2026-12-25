@@ -47,6 +47,6 @@ inline bool bleSettingsApply(const std::string &text, const PagerSettings &now, 
   }, n, err);
   if (!ok) return false;
   if (settingsPathTrap(n.path)) { err = SETTINGS_PATH_TRAP_MSG; return false; }
-  n.bleMode = now.bleMode; n.digiMode = now.digiMode;
+  n.bleMode = now.bleMode; n.bleStart = now.bleStart; n.digiMode = now.digiMode;
   out = n; return true;
 }

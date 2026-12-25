@@ -10,7 +10,7 @@ choose "Bluetooth LE" or "BLE TNC" in the app.
 
 ## Switching it on
 
-**Menu, Settings, Bluetooth LE TNC...**: one switch, **Off** or **On**. It is off at every power-on and is not saved. On needs your call sign (it will not
+**Menu, Settings, Bluetooth LE TNC...**: **5 min at start** (the default: on for 5 minutes, off if no phone connects, and off again once a phone has been gone for 30 minutes), **On** or **Off**. The choice is saved. It needs your call sign (it will not
 start with `N0CALL`). The pager advertises as **LoRa APRS Pager XXXX** (the last four digits of its address). In the app choose that device. The first time,
 the pager shows a **passkey** on its screen for the phone to ask for; after that the phone reconnects by itself, also after hours away or after the pager
 has been asleep.

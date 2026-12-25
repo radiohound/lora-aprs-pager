@@ -197,11 +197,27 @@ static void bleSettingsFrame(const uint8_t *p, size_t l) {
   bleTell('C', bleSettingsText(S));
 }
 
+// At power-on and from the menu.
+static bl::Window bleWindow;
+static void bleApplyStart() {
+  S.bleMode = S.bleStart && strcmp(S.call, "N0CALL") != 0 ? (int)bl::ON : (int)bl::OFF;
+  if (S.bleMode && S.bleStart == bl::AT_START) bleWindow.begin(millis()); else bleWindow.stop();
+}
+static void bleBoot() { bleApplyStart(); }
+static void bleChoose(int start) {
+  S.bleStart = start;
+  Preferences p; p.begin("pgr-aprs", false); p.putString("blest", String(start)); p.end();
+  bleLastStop = 0; bleApplyStart();
+  if (!S.bleMode && bleRunning) bleStop();
+  Serial.printf("ble: at start: %s, now %s\n", bl::startName(start), bl::modeName(S.bleMode));
+}
+
 // Called every pass of the main loop.
 static void bleTick() {
   static bool lowLatched = false;                              // low battery stops Bluetooth at 10 % or less and lets it start again only above 15 % (or on charge): a gauge wobbling around 10 % must not cycle it
   if (batPct >= 0 && batPct <= 10 && !batCharging) lowLatched = true; else if (batPct < 0 || batPct > 15 || batCharging) lowLatched = false;
   const bool blocked = demoMode || setupMode || (vcOnVoice && !pvOn) || vcCall.state() != vc::IDLE || lowLatched;
+  if (S.bleMode == bl::ON && bleWindow.expired(millis(), bleConnected())) { S.bleMode = bl::OFF; Serial.println("ble: no phone: off until it is chosen again or the next start"); }
   const bool want = bl::wanted(S.bleMode, blocked);
   if (want && !bleRunning && (!bleLastStop || millis() - bleLastStop > 3000)) bleStart();
   else if (!want && bleRunning) {

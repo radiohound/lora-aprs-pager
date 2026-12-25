@@ -118,7 +118,7 @@ What each version added is in the **[version history](version-history.md)**.
 - **Digipeater (experimental).** Repeats other stations' plain LoRa APRS packets: fill-in or wide, off at every power-on, waits 3.5 s and cancels its repeat if another
   station repeats first, optionally only stations that have moved, never wakes the screen. Switched on in Settings, Digipeater (a relay icon shows while it is on); "moving stations only" is also on the phone page. [Details and what was tried](digipeater.md)
 - **Bluetooth LE TNC (experimental).** KISS over Bluetooth LE, so a phone APRS app (aprs.fi, PocketPacket, RadioMail) shows every packet the pager hears and can have its own
-  messages transmitted. One switch (Settings, Bluetooth LE TNC), off at every power-on; first pairing asks for a passkey shown on the pager. On battery with the screen dark the pager
+  messages transmitted. On for 5 minutes after power-on by default, or always On or Off (Settings, Bluetooth LE TNC); first pairing asks for a passkey shown on the pager. On battery with the screen dark the pager
   sleeps with the link up (about 15 mA measured at the battery for the **whole pager** (radio, GPS asleep with a fix, Bluetooth link), not for Bluetooth alone, and measured on the pager only (the T-Deck draws more), against about 10 mA with Bluetooth off and 56 mA with the stock Bluetooth libraries); on USB it stays awake. A phone may send
   only messages from your call sign unless you change "Phone may send". Needs the pager's own SDK settings build. Tested with aprs.fi on iPhone only; on the pager and on the T-Deck Plus ([details](ble-tnc.md)).
 - **Repeaters that hear you.** When a digipeater repeats one of your packets and the path shows which one, the pager says so and lists it with

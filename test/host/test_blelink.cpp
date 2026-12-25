@@ -32,5 +32,13 @@ int main() {
   CHECK(q.peek(x, n) && n == 6 && !strncmp(x, "A>B:hi", 6)); q.pop(); CHECK(q.peek(x, n) && !strncmp(x, "C>D:yo", 6));
   CHECK(q.push("I>J:3", 5)); CHECK(q.count() == 4); q.clear(); CHECK(q.count() == 0);
   char big[300]; memset(big, 'x', sizeof big); CHECK(!q.push(big, 300));
+  // the 5 minutes at start
+  Window w; CHECK(!w.expired(999999999u, false));                                   // never begun: never ends
+  w.begin(1000); CHECK(!w.expired(1000 + 299999, false)); CHECK(w.expired(1000 + 300000, false)); CHECK(!w.expired(1000 + 400000, false));   // no phone: off, told once
+  w.begin(1000); CHECK(!w.expired(2000, true)); CHECK(!w.expired(1000 + 3600000u, true));          // a phone connected: stays
+  CHECK(!w.expired(4000000, false)); CHECK(!w.expired(4000000 + 1799999, false)); CHECK(w.expired(4000000 + 1800000, false));              // gone for 30 minutes: off
+  w.begin(1000); w.expired(2000, true); w.expired(3000, false); CHECK(!w.expired(900000, true)); CHECK(!w.expired(1000000, false)); CHECK(!w.expired(1000000 + 1799999, false));   // back in time: the count starts again
+  w.begin(1000); w.stop(); CHECK(!w.expired(900000, false));
+  w.begin(0xFFFFF000u); CHECK(!w.expired(0x1000u, false)); CHECK(w.expired(0xFFFFF000u + 300000u, false));      // across the clock wrapping
   printf(fails ? "%d FAILED\n" : "all blelink tests passed\n", fails); return fails != 0;
 }

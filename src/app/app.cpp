@@ -507,6 +507,9 @@ static bool bleAutoSleep = false;                                // bletnc.h: au
 #ifdef CONFIG_PM_ENABLE
 #include "esp_pm.h"
 #endif
+#ifdef BLE_BOARD
+static void bleBoot(); static void bleChoose(int start);
+#endif
 static bool bleOn(); static bool bleConnected();                                              // Bluetooth LE TNC (bletnc.h): while it runs the pager neither light-sleeps nor drops to 40 MHz
 static void bleForwardFrame(const unsigned char *f, size_t n);
 static void bleStop();
@@ -2098,6 +2101,9 @@ void setup() {
   esp_task_wdt_deinit(); esp_task_wdt_init(30, true); esp_task_wdt_add(NULL);     // if the main loop stops for 30 s the pager resets itself (and the log survives)
 #endif
   S = loadSettings();
+#ifdef BLE_BOARD
+  bleBoot();                                                        // Bluetooth on from the start, if the setting says so
+#endif
 #ifdef GPS_TIMING
   S.gpsSleep = true;                                        // the measurement needs the GPS to sleep (the T-Deck's default is off)
 #endif
@@ -2236,7 +2242,7 @@ static void saveSettings(const PagerSettings &x) {
 #endif
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("digimov", x.digiMoving ? "1" : "0"); p.putString("bletx", String(x.bleTx)); p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
+  p.putString("digimov", x.digiMoving ? "1" : "0"); p.putString("bletx", String(x.bleTx)); p.putString("blest", String(x.bleStart)); p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 #ifdef BOARD_TDECK
@@ -3095,7 +3101,7 @@ static void useSettings(const PagerSettings &wanted) {      // settings checked 
   bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
   if (strcmp(n.comment, S.comment) || n.commentEvery != S.commentEvery) commentTurn.restart();
   if (strcmp(n.status, S.status) || strcmp(n.call, S.call)) statusPlan.restart();
-  n.bleMode = S.bleMode; n.digiMode = S.digiMode;                                   // the digipeater is switched on in the menu only: saving leaves it as it is
+  n.bleMode = S.bleMode; n.bleStart = S.bleStart; n.digiMode = S.digiMode;                                   // the digipeater is switched on in the menu only: saving leaves it as it is
   S = n; saveSettings(S); applySettings();
   if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
 }
@@ -3634,8 +3640,8 @@ static void openGroup(int g, int sel) {
   }
 #ifdef BLE_BOARD
   if (g == MG_BLE) {                                           // the Bluetooth mode is not a saved setting: off at every power-on
-    char t[48]; snprintf(t, sizeof t, "Bluetooth: %s", bl::modeName(S.bleMode)); optRow[mainMenu.n] = -1; mmAdd(t, MA_BLE_MODE);
-    strcpy(mainMenu.info1, S.bleMode == bl::ON ? "Sleeps with the phone linked." : "Press a line to change it.");
+    char t[48]; snprintf(t, sizeof t, "Bluetooth: %s%s", bl::startName(S.bleStart), S.bleStart == bl::AT_START && S.bleMode == bl::OFF ? ", now off" : ""); optRow[mainMenu.n] = -1; mmAdd(t, MA_BLE_MODE);
+    strcpy(mainMenu.info1, S.bleStart == bl::AT_START ? "Off if no phone in 5 minutes." : S.bleStart == bl::ALWAYS ? "Sleeps with the phone linked." : "Press a line to change it.");
     strcpy(mainMenu.info2, bleConnected() ? "Phone connected." : bleOn() ? "Waiting for a phone." : "Not running.");
     snprintf(mainMenu.info3, sizeof mainMenu.info3, "Out %u, in %u, sent %u, refused %u.", (unsigned)bleToPhone, (unsigned)bleFromPhone, (unsigned)bleSent, (unsigned)bleRefused);
   }
@@ -3778,8 +3784,8 @@ static void mainMenuAct(MenuAct a) {
     case MA_GROUP_BLE: openGroup(MG_BLE, 0); break;
 #ifdef BLE_BOARD
     case MA_BLE_MODE:
-      if (S.bleMode == bl::OFF && strcmp(S.call, "N0CALL") == 0) { refuse(REF_NO_CALL); break; }
-      bleSetMode(S.bleMode == bl::OFF ? (int)bl::ON : (int)bl::OFF);
+      if (S.bleStart == bl::NEVER && strcmp(S.call, "N0CALL") == 0) { refuse(REF_NO_CALL); break; }
+      bleChoose((S.bleStart + 1) % 3);                                // 5 min at start -> On -> Off
       openGroup(MG_BLE, 0); break;
 #endif
     case MA_OPT: groupPress(picked); break;

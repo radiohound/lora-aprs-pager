@@ -177,9 +177,10 @@ Bluetooth**, so in the app choose "Bluetooth LE" or "BLE TNC". It is **experimen
 
 ### How do I turn Bluetooth on?
 
-**Menu, Settings, Bluetooth LE TNC...**, then press the line **Bluetooth: Off** to make it **On**.
+**Menu, Settings, Bluetooth LE TNC...**, then press the **Bluetooth** line to choose **5 min at start** (the default), **On** or **Off**.
 
-* It is **off at every power-on** and is not saved. Switch it on again after a restart.
+* **5 min at start:** Bluetooth is on for 5 minutes after power-on, so a phone can connect without a visit to the menu. If none does, it goes off. Once a phone has connected it stays on until the phone has been gone for 30 minutes.
+* **On** keeps it on, also after a restart. **Off** keeps it off. The choice is saved.
 * It needs **your call sign** saved. With the factory `N0CALL` it will not start.
 * It does not run during a **voice call**, in demo or setup mode, or when the battery is at **10 % or less** (unless charging). It starts again by itself above 15 % or when charging.
 * A **Bluetooth icon** shows in the icon column: **grey with a clock** while it waits for a phone, **blue** when a phone is connected.
