@@ -13,8 +13,9 @@ int main() {
 
   const std::string t = bleSettingsText(now);
   expect(t.find("call=K6ATV-6\n") == 0 && t.find("\ntxdbm=22\n") != std::string::npos && t.find("\nfreq=433.7750\n") != std::string::npos, "the settings as lines");
-  expect(t.find("haptic") == std::string::npos && t.find("vdbm") == std::string::npos, "only what the app shows");
+  expect(t.find("haptic") == std::string::npos && t.find("vgain") == std::string::npos, "only what the app uses");
   expect(t.find("\nbletx=2\n") != std::string::npos, "and what apps may transmit");
+  expect(t.find("\nvkhz=433200\n") != std::string::npos && t.find("\nvdbm=14\n") != std::string::npos, "and the voice channel and power, for voice from the phone");
   expect(t.size() < 600, "fits an answer");
 
   PagerSettings out; std::string err;
@@ -33,7 +34,7 @@ int main() {
   refused("call=K6ATV-6\nfreq=146.52\n", "one bad value refuses them all");
   refused("path=WIDE\n", "the path trap");
   refused("bletx=3\n", "no such permission");
-  refused("vdbm=22\n", "nor anything the app does not show");
+  refused("vgain=20\n", "nor anything the app does not use");
   refused("nonsense\n", "a line without =");
 
   printf("%d checks, %d failures\n", n, fails);

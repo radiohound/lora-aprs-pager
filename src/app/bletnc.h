@@ -23,6 +23,7 @@
 #include "../ax25kiss.h"
 #include "../blelink.h"
 #include "../blesettings.h"
+#include "../tbeam/voicemodem.h"
 
 static const char *const BLE_SVC = "00000001-ba2a-46c9-ae49-01b0961f68bb", *const BLE_RX = "00000003-ba2a-46c9-ae49-01b0961f68bb", *const BLE_TX = "00000002-ba2a-46c9-ae49-01b0961f68bb";
 static BLEServer *bleSrv = nullptr; static BLECharacteristic *bleRx = nullptr;
@@ -32,6 +33,9 @@ static bl::ByteRing<2048> bleIn, bleOut;                               // what t
 static ax::KissDecoder bleDec; static bl::PhoneQueue blePq; static bl::SendLimiter bleLim;
 static uint32_t bleToPhone = 0, bleFromPhone = 0, bleSent = 0, bleRefused = 0, bleLastStop = 0, bleAwakeAt = 0, bleConnPrev = 0;
 static ax::Verdict bleLastVerdict = ax::V_OK;
+// Voice from the phone (phonevoice.h).
+static bool pvOn = false, pvWant = false, pvRetune = false; static int pvSf = vm::SF; static uint32_t pvAt = 0, pvBlockUntil = 0, pvHeard = 0, pvSent = 0, pvRefused = 0;
+static vm::Gate pvGate; static vm::Queue pvQ;
 static bool bleOn() { return bleRunning; }
 static bool bleConnected() { return bleRunning && bleSrv && bleSrv->getConnectedCount() > 0; }
 
@@ -143,7 +147,7 @@ static bool bleOnBattery() { return boardMayLightSleep(); }              // the 
 #endif
 static void bleSleepTick() {
   if (millis() - bleAsCheck > 2000) { bleAsCheck = millis(); bleAsBatt = bleOnBattery(); }
-  const bool want = bleConnected() && bleAsBatt && !demoMode && !setupMode;
+  const bool want = bleConnected() && bleAsBatt && !demoMode && !setupMode && !pvOn;
   if (want && !bleAutoSleep) {
     if (!bleAsLock && esp_pm_lock_create(ESP_PM_CPU_FREQ_MAX, 0, "ui", &bleAsLock) != ESP_OK) return;
     if (!bleGpsLock && esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "gps", &bleGpsLock) != ESP_OK) return;
@@ -179,12 +183,14 @@ static void bleTell(char what, const std::string &text) {
   const size_t kn = ax::kissEncode((const uint8_t *)r.data(), r.size(), k, sizeof k); if (kn) k[1] = BLE_SETTINGS_CMD;
   if (!kn || !bleOut.push(k, kn)) Serial.printf("ble: an answer of %u bytes did not fit\n", (unsigned)r.size());
 }
+static void pvCommand(const uint8_t *p, size_t l);
 static void bleSettingsFrame(const uint8_t *p, size_t l) {
-  if (l < 1 || (p[0] != 'G' && p[0] != 'P')) return;                       // anything else (the T-Beam's voice and beacon): not here
+  if (l >= 1 && (p[0] == 'V' || p[0] == 'T')) { pvCommand(p, l); return; }
+  if (l < 1 || (p[0] != 'G' && p[0] != 'P')) return;                       // anything else (the T-Beam's beacon): not here
   if (p[0] == 'P') {
     PagerSettings n; std::string err;
     if (!bleSettingsApply(std::string((const char *)p + 1, l - 1), S, n, err)) { bleTell('E', err); Serial.printf("ble: settings refused: %s\n", err.c_str()); return; }
-    useSettings(n); dirty = true; ui.dirty = true;
+    useSettings(n); dirty = true; ui.dirty = true; if (pvOn) pvRetune = true;      // saving put the radio back on APRS
     Serial.println("ble: settings saved from the phone");
     if (screenState != 2) say("Settings saved from the phone");
   }
@@ -195,7 +201,7 @@ static void bleSettingsFrame(const uint8_t *p, size_t l) {
 static void bleTick() {
   static bool lowLatched = false;                              // low battery stops Bluetooth at 10 % or less and lets it start again only above 15 % (or on charge): a gauge wobbling around 10 % must not cycle it
   if (batPct >= 0 && batPct <= 10 && !batCharging) lowLatched = true; else if (batPct < 0 || batPct > 15 || batCharging) lowLatched = false;
-  const bool blocked = demoMode || setupMode || vcOnVoice || vcCall.state() != vc::IDLE || lowLatched;
+  const bool blocked = demoMode || setupMode || (vcOnVoice && !pvOn) || vcCall.state() != vc::IDLE || lowLatched;
   const bool want = bl::wanted(S.bleMode, blocked);
   if (want && !bleRunning && (!bleLastStop || millis() - bleLastStop > 3000)) bleStart();
   else if (!want && bleRunning) {

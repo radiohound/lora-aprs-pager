@@ -1,5 +1,5 @@
 // The pager's and T-Deck's settings over the Bluetooth TNC link, for a phone app: the Station, APRS radio and Beacon settings of the
-// phone setup page, and what apps may transmit. Plain C++, tested in test/host/test_blesettings.cpp.
+// phone setup page, what apps may transmit, and the voice channel and power. Plain C++, tested in test/host/test_blesettings.cpp.
 //
 // KISS command 6 ("set hardware": other KISS programs ignore it), as on the T-Beam (tbeam/voicemodem.h). First data byte:
 //   phone -> radio:  'G'                        send me the settings
@@ -16,7 +16,8 @@ static const uint8_t BLE_SETTINGS_CMD = 0x06;
 static const char *const BLE_SETTING_KEYS[] = {"call", "comment", "status", "path", "table", "sym",                    // Station
                                                "sf", "bw", "freq", "txdbm",                                          // APRS radio
                                                "auto", "smart", "moving", "stationary", "movem", "comev", "stmin", "bfmt", "balt",    // Beacon
-                                               "bletx"};                                                             // Bluetooth
+                                               "bletx",                                                              // Bluetooth
+                                               "vkhz", "vdbm"};                                                      // voice from the phone
 
 inline std::string bleSettingsText(const PagerSettings &s) {
   std::string out, v;

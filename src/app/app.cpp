@@ -3423,6 +3423,7 @@ static bool sendBeacon(bool automatic = false) {
 static bool bleOn() { return false; } static bool bleConnected() { return false; } static void bleForwardFrame(const unsigned char *, size_t) {} static void bleStop() {} static void bleTick() {} static void bleInfo() {} static void bleTestFrame() {} static void bleSpeedTest() {} static void bleInjectTest() {} static void bleCycleTest(int) {} static void bleLeakStages() {}      // the T-Deck follows the pager
 #else
 #include "bletnc.h"
+#include "phonevoice.h"
 #endif
 // The digipeater (digipeat.h): the repeat that is due goes out after listening first (txFrame). Nothing wakes the screen, plays a sound or buzzes; the notice
 // shows only if the screen is on already.
@@ -4443,6 +4444,9 @@ void loop() {
   }
 
   vcTick();                                                           // LoRa Voice: the call's clock, ring and box
+#ifdef BLE_BOARD
+  if (pvWant && !pvOn && vcCall.state() == vc::IDLE && !vmMonReq) pvRun();     // voice from the phone: until the phone or Backspace ends it
+#endif
   if (vcInCall()) { bleStop(); voiceSession(); }                                     // LoRa Voice: the call is on the voice channel: run it until it is over
   else if (vmMonReq) { vmMonReq = false; if (vcCall.state() == vc::IDLE) { bleStop(); voiceMonitor(); } }      // the monitor: until Backspace
   if (!speechPoll(xp)) chirp();
