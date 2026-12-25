@@ -3090,17 +3090,21 @@ extern const uint8_t sym0End[] asm("_binary_src_web_sym0_png_end");
 extern const uint8_t sym1Start[] asm("_binary_src_web_sym1_png_start");
 extern const uint8_t sym1End[] asm("_binary_src_web_sym1_png_end");
 static void webReply(int code, const char *type, const String &body) { web.sendHeader("Cache-Control", "no-store"); web.send(code, type, body); }
+static void useSettings(const PagerSettings &wanted) {      // settings checked already, from the setup page or a phone over Bluetooth: kept and put to use
+  PagerSettings n = wanted;
+  bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
+  if (strcmp(n.comment, S.comment) || n.commentEvery != S.commentEvery) commentTurn.restart();
+  if (strcmp(n.status, S.status) || strcmp(n.call, S.call)) statusPlan.restart();
+  n.bleMode = S.bleMode; n.digiMode = S.digiMode;                                   // the digipeater is switched on in the menu only: saving leaves it as it is
+  S = n; saveSettings(S); applySettings();
+  if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
+}
 static void handleSave() {
   PagerSettings n; std::string err;
   bool ok = settingsParse([&](const char *k, std::string &v) { if (!web.hasArg(k)) return false; v = web.arg(k).c_str(); return true; }, n, err);
   if (ok && settingsPathTrap(n.path)) { ok = false; err = SETTINGS_PATH_TRAP_MSG; }
   if (!ok) { webReply(400, "application/json", String("{\"ok\":false,\"error\":\"") + settingsJsonEscape(err.c_str()).c_str() + "\"}"); return; }
-  bool newSound = n.msgSound != S.msgSound || n.volume != S.volume;
-  if (strcmp(n.comment, S.comment) || n.commentEvery != S.commentEvery) commentTurn.restart();
-  if (strcmp(n.status, S.status) || strcmp(n.call, S.call)) statusPlan.restart();
-  n.bleMode = S.bleMode; n.digiMode = S.digiMode;                                   // the digipeater is switched on in the menu only: saving the page leaves it as it is
-  S = n; saveSettings(S); applySettings(); savedAt = millis();
-  if (newSound) msgSoundDue = S.msgSound ? S.msgSound : MSND_ROBOT;   // a sound or a volume chosen on the phone: hear it
+  useSettings(n); savedAt = millis();
   webReply(200, "application/json", "{\"ok\":true}");
 }
 static void startSetup() {

@@ -22,6 +22,7 @@
 #undef private
 #include "../ax25kiss.h"
 #include "../blelink.h"
+#include "../blesettings.h"
 
 static const char *const BLE_SVC = "00000001-ba2a-46c9-ae49-01b0961f68bb", *const BLE_RX = "00000003-ba2a-46c9-ae49-01b0961f68bb", *const BLE_TX = "00000002-ba2a-46c9-ae49-01b0961f68bb";
 static BLEServer *bleSrv = nullptr; static BLECharacteristic *bleRx = nullptr;
@@ -171,6 +172,25 @@ static void bleSleepTick() {
 static void bleSleepTick() {}
 #endif
 
+// Settings over Bluetooth (blesettings.h). An answer to the phone: its letter and text.
+static void bleTell(char what, const std::string &text) {
+  if (!bleRunning || !bleSubscribed) return;
+  const std::string r = what + text; static uint8_t k[1500];
+  const size_t kn = ax::kissEncode((const uint8_t *)r.data(), r.size(), k, sizeof k); if (kn) k[1] = BLE_SETTINGS_CMD;
+  if (!kn || !bleOut.push(k, kn)) Serial.printf("ble: an answer of %u bytes did not fit\n", (unsigned)r.size());
+}
+static void bleSettingsFrame(const uint8_t *p, size_t l) {
+  if (l < 1 || (p[0] != 'G' && p[0] != 'P')) return;                       // anything else (the T-Beam's voice and beacon): not here
+  if (p[0] == 'P') {
+    PagerSettings n; std::string err;
+    if (!bleSettingsApply(std::string((const char *)p + 1, l - 1), S, n, err)) { bleTell('E', err); Serial.printf("ble: settings refused: %s\n", err.c_str()); return; }
+    useSettings(n); dirty = true; ui.dirty = true;
+    Serial.println("ble: settings saved from the phone");
+    if (screenState != 2) say("Settings saved from the phone");
+  }
+  bleTell('C', bleSettingsText(S));
+}
+
 // Called every pass of the main loop.
 static void bleTick() {
   static bool lowLatched = false;                              // low battery stops Bluetooth at 10 % or less and lets it start again only above 15 % (or on charge): a gauge wobbling around 10 % must not cycle it
@@ -207,6 +227,7 @@ static void bleTick() {
   uint8_t b[256]; size_t n;
   while ((n = bleIn.pop(b, sizeof b)) > 0) {
     bleDec.feed(b, n, [](uint8_t cmd, const uint8_t *p, size_t l) {
+      if ((cmd & 0x0F) == BLE_SETTINGS_CMD) { bleSettingsFrame(p, l); return; }
       if ((cmd & 0x0F) != 0) return;                                                               // not a data frame (TNC settings and the like): ignored, as the standard says
       char t[400]; const size_t tn = ax::ax25ToTnc2(p, l, t, sizeof t); bleFromPhone++;
       const ax::Verdict v = tn ? ax::phoneMayTransmit((ax::PhoneTx)S.bleTx, S.call, t, tn) : ax::V_NOT_PACKET;
