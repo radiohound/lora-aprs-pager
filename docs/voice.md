@@ -38,7 +38,7 @@ only one side talks at a time.
 | **Voice calls** | off | Turns the feature on. Both devices need it. With it off, a call request is declined with "off". |
 | **Voice channel** | 433.200 MHz | The frequency both devices move to during a call: 433.200, 433.300, 433.400 or 433.600. The caller's choice is used. |
 | **Spreading factor** | SF7 | 5 to 8. A higher number reaches further but each packet takes longer on the air, and the voice has to be sent in step with real time, so only some combinations with the speech rate work: see the table below. |
-| **Voice power** | 10 dBm | Transmit power for voice: 2, 5, 10, 14, 17, 20 or 22 dBm. Replies (the signal report) always go out at 10 dBm. |
+| **Voice power** | 22 dBm | Transmit power for voice: 2, 5, 10, 14, 17, 20 or 22 dBm. Replies (the signal report) always go out at 10 dBm. |
 | **Speech** | 3200 bit/s | The Codec2 speech rate: 1600, 2400, **2400 EC** or 3200. A higher rate sounds better; **2400 EC** is the 2400 sound with error correction (see [2400 EC](#2400-ec-error-correction)); at SF7 only; 1600 is the only one that fits at SF8, which reaches further (for long-distance trials), and it keeps up with real time only just. A saved 1200 from alpha.12 becomes 1600. |
 | **Microphone gain** | 18 dB | 12, 18, 24 or 30 dB. Lower it if the meter pins at the top while you talk. |
 | **Ring on a call** | on | A sound and a buzz when a call comes in. |
@@ -218,7 +218,7 @@ page field for it yet.
 * **Bench and house:** both devices in the same house, 0 lost packets over long transmissions in both directions. Voice delay is about the same as
   commercial digital voice radios; speech is clear but **robotic**, as with any 2400 bit/s codec.
 * **Outdoors, short range:** about **116 metres** to a device indoors behind a window, with the built-in antennas at 2 dBm, no loss.
-* **Not tested yet:** **range between pagers and T-Decks** with proper antennas or at the default 10 dBm (the [range test below](#range-test-2975-km-185-miles) used Raspberry Pi stations), long calls, battery life during a call, other T-Deck or pager units,
+* **Not tested yet:** **range between pagers and T-Decks** with proper antennas or at 10 dBm (the earlier default) (the [range test below](#range-test-2975-km-185-miles) used Raspberry Pi stations), long calls, battery life during a call, other T-Deck or pager units,
   anything near other users of the same frequency.
 * **Known limitations:** calls are one to one (a monitor can listen to any call but only listens); only between these two device types; SF8 with 1600 bit/s is the longest reach that keeps up with real time, with very little margin; the T-Deck's
   keyboard and the processor run at full speed during a call, so a call costs battery (not measured).

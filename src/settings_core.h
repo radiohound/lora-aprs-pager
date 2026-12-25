@@ -27,7 +27,7 @@ struct PagerSettings {
   int beaconFormat = 1;             // 0 = the position as plain text, 1 = compressed with course and speed (aprs.h)
   bool sendAltitude = true;         // the altitude goes in the beacon ("/A=" in feet)
   bool smartBeacon = true;          // smart beaconing: the moving interval follows the speed, and turns are beaconed (beacon.h, turnbeacon.h)
-  int txDbm = 20;
+  int txDbm = 22;                   // the chip's most: the pager's small antenna needs it
   int movingSec = 60;              // beacon at most this often while moving
   int stationaryMin = 10;          // beacon this often while standing still
   int moveMetres = 200;            // how far counts as "moved" (GPS drift on a still pager has reached about 170 m)
@@ -66,7 +66,7 @@ struct PagerSettings {
   bool voiceOn = false;             // voice calls on this device
   int voiceKHz = 433200;            // the voice channel in kHz (420000 to 450000)
   int voiceSf = 7;                  // its spreading factor, 5 to 12 (125 kHz wide)
-  int voiceDbm = 10;                // transmit power for voice, 2 to 22 dBm
+  int voiceDbm = 22;                // transmit power for voice, 2 to 22 dBm
   int voiceRate = 3200;             // speech rate in bit/s: 1600, 2400 or 3200 (Codec2); SF7 + 3200 is the default (best sound); SF8 + 1600 is for long-distance trials
   bool voiceBackup = false;         // each voice packet also carries a backup copy of the previous one's speech (700C), to fill a lost packet; off unless it fits (voicelink.h)
   int voiceGain = 18;               // microphone gain in dB: 12 to 30
