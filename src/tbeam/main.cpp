@@ -157,7 +157,8 @@ static void readRadio() {
   const float rssi = radio.getRSSI(), snr = radio.getSNR();
   radioRx();
   if (!n) return;                                        // a nap ending, not a packet
-  if (st == RADIOLIB_ERR_NONE) { rxGood++; d[n] = 0; packet(d, n, rssi, snr); }
+  if (st == RADIOLIB_ERR_NONE && voiceOn) bleVoiceHeard(d, n, rssi, snr);
+  else if (st == RADIOLIB_ERR_NONE) { rxGood++; d[n] = 0; packet(d, n, rssi, snr); }
   else rxBad++;
 }
 #include "gpssleep.h"
@@ -239,6 +240,7 @@ static void bleFollow() {
 // Open exactly while its screen is up. The radio neither listens nor transmits meanwhile.
 static void setupFollow() {
   if (menu.sc == SC_PHONE && !setupOn) {
+    voiceStop(S);
     if (radioState == RADIOLIB_ERR_NONE) radio.standby();
     rxFlag = false; startSetup(); redraw();
   }
@@ -271,7 +273,8 @@ static bool sendBeacon(bool automatic) {
   view.tx2[0] = 0;
   auto say = [&](const char *a, const char *b) { snprintf(view.tx1, sizeof view.tx1, "%s", a); snprintf(view.tx2, sizeof view.tx2, "%s", b); };
   bool sent = false;
-  if (overUsb) say("NOT SENT", "Not over USB");
+  if (voiceOn) say("NOT SENT", "Voice is on");
+  else if (overUsb) say("NOT SENT", "Not over USB");
   else if (radioState != RADIOLIB_ERR_NONE) say("NOT SENT", "Radio not found");
   else if (!strcmp(S.call, "N0CALL")) say("NOT SENT", "Set a call sign");
   else if (!haveFix(millis())) say("NOT SENT", "No GPS fix");
@@ -343,7 +346,7 @@ static void act(Input in, bool animate) {
     menu.val[SET_BT] = 0; snprintf(view.tx1, sizeof view.tx1, "Set a call sign"); view.tx2[0] = 0; menu.notice(T_PHONE, SC_SETTINGS); toastAt = millis();
   }
   settingsFromMenu(S, before, menu, saveSetting);
-  if ((menu.sf != before.sf || menu.bwi != before.bwi || menu.freq != before.freq) && radioState == RADIOLIB_ERR_NONE) {
+  if ((menu.sf != before.sf || menu.bwi != before.bwi || menu.freq != before.freq) && radioState == RADIOLIB_ERR_NONE && !voiceOn) {
     const int st = radioRetune(S);
     Serial.printf("radio: %.4f MHz SF%d BW%g (%d)\n", S.freqMHz, S.sf, (double)S.bwKHz, st);
     if (st != RADIOLIB_ERR_NONE) radioState = st;
@@ -423,7 +426,7 @@ void loop() {
   setBrightness(menu.sc == SC_VALUE && menu.set == SET_BRIGHT ? menu.pick : menu.val[SET_BRIGHT]);
   bleFollow();
   thermalTick(millis());
-  if (!setupOn) { readRadio(); beaconTick(); msgTick(); }
+  if (!setupOn) { readRadio(); if (!voiceOn) { beaconTick(); msgTick(); } }
   const bool saving = menu.val[SET_SAVING] == 1 && screenOff && !setupOn;
   gpsSaveTick(saving);
   if (saving != rxNap) { rxNap = saving; if (!setupOn && radioState == RADIOLIB_ERR_NONE) radioRx(); }

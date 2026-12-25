@@ -18,6 +18,7 @@
 #undef private
 #include "../blelink.h"
 #include "btrules.h"
+#include "voice.h"
 
 static const char *const BLE_SVC = "00000001-ba2a-46c9-ae49-01b0961f68bb", *const BLE_RX = "00000003-ba2a-46c9-ae49-01b0961f68bb",
                   *const BLE_TX = "00000002-ba2a-46c9-ae49-01b0961f68bb";
@@ -68,6 +69,7 @@ static void bleStart() {
   Serial.printf("ble: on, advertising as %s\n", name);
 }
 static void bleStop() {
+  voiceStop(S);
   if (!bleRunning) return;
   BLEDevice::stopAdvertising();                                      // hang up first: the library deletes the server before it stops the stack
   for (int w = 0; w < 40 && bleSrv->getConnectedCount() > 0; w++) { if (w % 10 == 0) bleSrv->disconnect(bleSrv->getConnId()); delay(50); }
@@ -83,6 +85,29 @@ static void bleForward(const unsigned char *f, size_t n) {
   if (!btToPhone(menu.val[SET_BT], S.call, (const char *)f, n)) return;
   uint8_t a[300], k[640]; const size_t an = ax::tnc2ToAx25((const char *)f, n, a, sizeof a); if (!an) return;
   const size_t kn = ax::kissEncode(a, an, k, sizeof k); if (kn && bleOut.push(k, kn)) bleToPhone++;
+}
+// A command-6 frame from the phone: the voice modem (voicemodem.h).
+static void bleVoice(const uint8_t *p, size_t l) {
+  if (l >= 3 && p[0] == 'V') {
+    vm::Why why = vm::OK;
+    if (radioState != RADIOLIB_ERR_NONE) why = vm::NO_RADIO;
+    else if (!strcmp(S.call, "N0CALL")) why = vm::NO_CALL;
+    else if (S.bleTx == ax::TX_OFF) why = vm::TX_OFF;                  // "Phone may send: nothing" holds for voice too
+    if (p[1] && why == vm::OK) { voiceAt = millis(); voicePower = p[2] <= 2 ? p[2] : 0; voiceStart(S); }
+    else voiceStop(S);
+    uint8_t r[16] = {'S', (uint8_t)voiceOn, (uint8_t)why}, k[36];          // then this radio's call sign: the phone's must match
+    const size_t cl = strnlen(S.call, 9); memcpy(r + 3, S.call, cl);
+    const size_t kn = vm::frame(r, 3 + cl, k, sizeof k); if (kn) bleOut.push(k, kn);
+  } else if (l > 1 && p[0] == 'T' && voiceOn) {
+    if (!voiceGate.allow(p + 1, l - 1, S.call, millis()) || !voiceQ.push(p + 1, l - 1)) voiceRefused++;
+  }
+}
+// A packet heard on the voice channel, for the phone.
+static void bleVoiceHeard(const uint8_t *d, size_t n, float rssi, float snr) {
+  if (!bleRunning || !bleSubscribed || n > vm::MAX_PACKET) return;
+  uint8_t r[vm::MAX_PACKET + 3], k[2 * sizeof r + 3];
+  r[0] = 'R'; r[1] = (uint8_t)(int8_t)(rssi < -127 ? -127 : rssi > 0 ? 0 : rssi); r[2] = (uint8_t)(int8_t)(snr * 4); memcpy(r + 3, d, n);
+  const size_t kn = vm::frame(r, n + 3, k, sizeof k); if (kn && bleOut.push(k, kn)) voiceHeard++;
 }
 // Every pass of the loop. Returns 1 when a passkey or a pairing result is to be shown, 2 when a packet of the phone's has just been sent
 // (view.tx2 says to whom), else 0.
@@ -109,16 +134,19 @@ static int bleTick(bool blocked) {
   // what the phone wrote: KISS frames -> text -> the rules -> the queue for the radio
   uint8_t b[256]; size_t n;
   while ((n = bleIn.pop(b, sizeof b)) > 0) bleDec.feed(b, n, [](uint8_t cmd, const uint8_t *p, size_t l) {
-    if ((cmd & 0x0F) != 0) return;                                               // only data frames
+    if ((cmd & 0x0F) == vm::KISS_CMD) { bleVoice(p, l); return; }
+    if ((cmd & 0x0F) != 0) return;                                               // otherwise only data frames
     char t[400]; const size_t tn = ax::ax25ToTnc2(p, l, t, sizeof t); bleFromPhone++;
     const ax::Verdict v = tn ? ax::phoneMayTransmit((ax::PhoneTx)S.bleTx, S.call, t, tn) : ax::V_NOT_PACKET;
     if (v != ax::V_OK) { bleRefused++; Serial.printf("ble: refused: %s\n", ax::verdictText(v)); return; }
     if (!blePq.push(t, tn)) bleRefused++;
   });
+  if (voiceOn && (!c || millis() - voiceAt > vm::KEEPALIVE_MS)) voiceStop(S);
+  voiceSend(thermal);
   // one packet of the phone's on the air, when the channel and the limit (8 a minute) allow it
   const char *t; size_t tn;
   static uint32_t busyAt = 0; static int busy = 0;
-  if (blePq.peek(t, tn) && radioState == RADIOLIB_ERR_NONE && bleLim.allow(millis()) && (!busy || millis() - busyAt >= 3000)) {
+  if (!voiceOn && blePq.peek(t, tn) && radioState == RADIOLIB_ERR_NONE && bleLim.allow(millis()) && (!busy || millis() - busyAt >= 3000)) {
     unsigned char f[270]; f[0] = 0x3C; f[1] = 0xFF; f[2] = 0x01; memcpy(f + 3, t, tn);
     const int r = radioSend(f, tn + 3, POWER_CHIP_DBM[thermalLevel(thermal, menu.val[SET_POWER])], 1);
     if (r == RADIO_BUSY && ++busy < 5) busyAt = millis();
@@ -142,4 +170,5 @@ static void bleInfo() {
   Serial.printf("ble: mode %d, %s, phone %s, to phone %lu, from phone %lu, sent %lu, refused %lu, free memory %u B\n", menu.val[SET_BT], bleRunning ? "running" : "off",
                 view.btPhone ? (bleSubscribed ? "listening" : "connected") : "none", (unsigned long)bleToPhone, (unsigned long)bleFromPhone, (unsigned long)bleSent,
                 (unsigned long)bleRefused, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+  Serial.printf("voice: %s, sent %lu, heard %lu, refused %lu\n", voiceOn ? "on" : "off", (unsigned long)voiceSent, (unsigned long)voiceHeard, (unsigned long)voiceRefused);
 }
