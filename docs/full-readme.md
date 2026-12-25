@@ -183,7 +183,7 @@ What each version added is in the **[version history](version-history.md)**.
   so the top of a heading-up map, the way ahead, stays in view.
 - **A new message is hard to miss (new; tried on one pager with a real message).** A large box shows who it is from and what it says, for 30 seconds or
   until a key (M opens the messages), and a sound is played once for each new message, also with the screen off. Choose on
-  the phone setup page, or on the pager (Menu, **Settings**, **Screen and sound**, **Mail**): **robot chirps** (the default, made for this project), **Text to Speech (read aloud)**, **"You've got packet!"** (a recording of a synthetic
+  the phone setup page, or on the pager (Menu, **Settings**, **Screen and sound**, **Mail**): **robot chirps** (made for this project), **Text to Speech (read aloud)** (the default), **"You've got packet!"** (a recording of a synthetic
   voice, made with PicoTTS), a **sonar ping**, **classic pager** beeps, or off. The pager plays your choice when you save it.
 - **It says when it cannot (new).** Asked by hand for something it cannot do (Power off with USB plugged in, a beacon with no GPS fix or no call
   sign), it shows a box that says why and what to do and buzzes; with the message sound **Text to Speech (read aloud)** it also says in a few

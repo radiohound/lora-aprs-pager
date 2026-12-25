@@ -33,7 +33,7 @@ struct PagerSettings {
   int moveMetres = 200;            // how far counts as "moved" (GPS drift on a still pager has reached about 170 m)
   bool autoAtBoot = false;         // start auto-beaconing at power-on
   bool haptic = true;
-  int msgSound = 1;                // the sound for a received message (msgsounds.h): 0 off, 1 robot chirps, 2 voice, 3 sonar, 4 pager, 5 read aloud
+  int msgSound = 5;                // the sound for a received message (msgsounds.h): 0 off, 1 robot chirps, 2 voice, 3 sonar, 4 pager, 5 read aloud
   int volume = 4;                  // speaker volume 1 to 5 (levels.h)
   bool batSound = true;            // the speaker sounds when the battery gets low (off: vibration and the message only)
   bool startSound = true;          // the T-Deck plays a sound (HELLO in Morse) when it has started
@@ -166,7 +166,7 @@ inline bool settingsValidSymbol(char table, char code) {
 #endif
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", SETTINGS_GPSST_DEFAULT}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "1"}, {"vol", "4"}, {"comev", "10"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "1"}, {"balt", "1"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}, {"startsnd", "1"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", SETTINGS_GPSST_DEFAULT}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "5"}, {"vol", "4"}, {"comev", "10"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "1"}, {"balt", "1"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}, {"startsnd", "1"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }

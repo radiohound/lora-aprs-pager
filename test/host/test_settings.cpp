@@ -112,7 +112,7 @@ int main() {
     std::string j5 = settingsToJson(u5); expect(j5.find("\"gpsoff\":1,") != std::string::npos, "JSON carries it"); }
   { PagerSettings d9; expect(d9.batSound, "low battery sound is on by default");
     M m9 = good(); m9["batsnd"] = "0"; PagerSettings u9; std::string e9; expect(parse(m9, u9, e9) && !u9.batSound && settingsToJson(u9).find("\"batsnd\":0,") != std::string::npos, "it can be switched off, and the JSON carries it"); }
-  { PagerSettings d10; expect(d10.msgSound == 1, "the robot chirps are the default message sound");
+  { PagerSettings d10; expect(d10.msgSound == 5, "reading the message aloud is the default");
     M m10 = good(); m10["msgsnd"] = "4"; PagerSettings u10; std::string e10; expect(parse(m10, u10, e10) && u10.msgSound == 4 && settingsToJson(u10).find("\"msgsnd\":4,") != std::string::npos, "another can be chosen, and the JSON carries it");
     m10["msgsnd"] = "5"; expect(parse(m10, u10, e10) && u10.msgSound == 5, "5 reads the message aloud");
     m10["msgsnd"] = "6"; expect(!parse(m10, u10, e10), "no sound number 6"); }
