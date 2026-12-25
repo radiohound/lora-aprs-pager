@@ -95,7 +95,7 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 </div>
 
 <div class="card"><h2>Bluetooth LE TNC</h2>
-<label for="bletx">What a phone app may have the pager transmit</label><select id="bletx"><option value="0">Nothing</option><option value="1">Messages from my call sign</option><option value="2">Any packet from my call sign</option></select>
+<label for="bletx">What a phone app may have the pager transmit</label><select id="bletx"><option value="0">Nothing</option><option value="1">Messages from my call sign</option><option value="2">Any packet from my call sign</option><option value="3">iGate: also internet messages</option></select>
 <small>The Bluetooth switch itself is off every time the pager starts and is switched on in the menu: Settings, Bluetooth LE TNC. A packet from the phone goes on the air only if it carries your call sign (any SSID) as the source, is not a third-party packet, has no internet path, and the channel is free; at most 8 a minute. The phone app sends under its own call sign, which may differ from the pager's SSID.</small>
 </div>
 

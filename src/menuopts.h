@@ -15,9 +15,9 @@ static const int MOVING[] = {30, 45, 60, 90, 120, 180, 300}, STILL[] = {5, 10, 1
 static const int POWER[] = {2, 5, 10, 14, 17, 20, 22}, FORMAT[] = {0, 1}, EVERY[] = {1, 2, 3, 5, 10, 20}, STATUS[] = {10, 15, 30, 60, 120, 360};
 static const int TERR[] = {0, 1, 2}, DIM[] = {0, 15, 30, 60, 120, 300}, OFF[] = {0, 60, 120, 300, 600, 1800}, GPSMV[] = {30, 60, 120, 300}, GPSST[] = {1, 2, 5, 10, 15, 30, 60};
 static const int VKHZ[] = {433200, 433300, 433400, 433600}, VSF[] = {5, 6, 7, 8}, VRATE[] = {1600, 2400, 2401, 3200}, VGAIN[] = {12, 18, 24, 30};
-static const int BLETX[] = {0, 1, 2};
+static const int BLETX[] = {0, 1, 2, 3};
 static const int TZ[] = {-12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
-static const char *const VRATE_N[] = {"1600 bit/s", "2400 bit/s", "2400 EC", "3200 bit/s"}, *const BLETX_N[] = {"nothing", "my messages", "my packets"}, *const VKHZ_N[] = {"433.200 MHz", "433.300 MHz", "433.400 MHz", "433.600 MHz"}, *const FORMAT_N[] = {"plain", "compressed"}, *const TERR_N[] = {"full", "light", "off (faster map)"};
+static const char *const VRATE_N[] = {"1600 bit/s", "2400 bit/s", "2400 EC", "3200 bit/s"}, *const BLETX_N[] = {"nothing", "my messages", "my packets", "iGate"}, *const VKHZ_N[] = {"433.200 MHz", "433.300 MHz", "433.400 MHz", "433.600 MHz"}, *const FORMAT_N[] = {"plain", "compressed"}, *const TERR_N[] = {"full", "light", "off (faster map)"};
 static const char *const DIM_N[] = {"never", "15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes"}, *const OFF_N[] = {"never", "1 minute", "2 minutes", "5 minutes", "10 minutes", "30 minutes"};
 }
 #define MO_F(g, key, label, m) {g, MO_FLAG, key, label, &PagerSettings::m, nullptr, nullptr, 0, nullptr, nullptr}

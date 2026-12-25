@@ -118,7 +118,7 @@ class KissDecoder {
 };
 
 // ---- What a phone may have transmitted ---------------------------------------------------------------------------------------------------------------
-enum PhoneTx : int { TX_OFF = 0, TX_MESSAGES = 1, TX_ANY = 2 };
+enum PhoneTx : int { TX_OFF = 0, TX_MESSAGES = 1, TX_ANY = 2, TX_IGATE = 3 };     // iGate: any packet, and messages passed on from the internet
 enum Verdict : int { V_OK = 0, V_OFF, V_NOT_PACKET, V_NO_CALL, V_NOT_MY_CALL, V_NOT_MESSAGE, V_THIRD_PARTY, V_INTERNET_PATH, V_TOO_LONG, V_COUNT };
 inline const char *verdictText(Verdict v) {
   static const char *const T[V_COUNT] = {"ok", "the phone may not transmit", "not a packet we can send", "no call sign saved", "source is not my call sign", "only messages are allowed",
@@ -132,6 +132,24 @@ inline bool sameBase(const char *a, size_t an, const char *b) {            // K6
   for (size_t i = 0; i < ab; i++) if (toupper((unsigned char)a[i]) != toupper((unsigned char)b[i])) return false;
   return true;
 }
+// A message an iGate passes on from the internet, as the information field: }SENDER>DEST,TCPIP,MYCALL*::ADDRESSEE:text. Only a message
+// (nothing else from the internet goes on the air), marked TCPIP and with this station as the gate, so that no other station gates it back.
+inline bool gatedMessage(const char *info, size_t n, const char *myCall) {
+  if (n < 2 || info[0] != '}') return false;
+  size_t colon = n; for (size_t i = 1; i < n; i++) if (info[i] == ':') { colon = i; break; }
+  size_t gt = colon; for (size_t i = 1; i < colon; i++) if (info[i] == '>') { gt = i; break; }
+  if (colon >= n || gt <= 1 || gt >= colon) return false;
+  if (!(colon + 11 < n && info[colon + 1] == ':' && info[colon + 11] == ':')) return false;           // the addressee, 9 characters
+  bool tcpip = false, mine = false;
+  for (size_t i = gt + 1; i < colon;) {
+    size_t j = i; while (j < colon && info[j] != ',') j++;
+    size_t l = j - i; const char *h = info + i;
+    if (l == 5 && !strncasecmp(h, "TCPIP", 5)) tcpip = true;
+    if (l > 1 && h[l - 1] == '*' && sameBase(h, l - 1, myCall)) mine = true;
+    i = j + 1;
+  }
+  return tcpip && mine;
+}
 // text: the packet as TNC2. myCall: this station's call sign ("N0CALL" = none). OK means it may go on the air as the LoRa frame 3C FF 01 + text.
 inline Verdict phoneMayTransmit(PhoneTx mode, const char *myCall, const char *t, size_t n) {
   if (mode == TX_OFF) return V_OFF;
@@ -142,7 +160,7 @@ inline Verdict phoneMayTransmit(PhoneTx mode, const char *myCall, const char *t,
   if (!sameBase(t, gt, myCall)) return V_NOT_MY_CALL;
   if (n + 3 > 255) return V_TOO_LONG;
   const char *info = t + colon + 1; const size_t in = n - colon - 1;
-  if (in && info[0] == '}') return V_THIRD_PARTY;
+  if (in && info[0] == '}' && !(mode == TX_IGATE && gatedMessage(info, in, myCall))) return V_THIRD_PARTY;
   // the path: nothing from the internet side (TCPIP, TCPXX, q constructs, IGATE...) goes out on RF
   for (size_t i = gt + 1; i < colon;) {
     size_t j = i; while (j < colon && t[j] != ',') j++;

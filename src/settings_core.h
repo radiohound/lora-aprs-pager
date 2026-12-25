@@ -73,7 +73,7 @@ struct PagerSettings {
   int digiMode = 0;                 // digipeater: 0 off, 1 fill-in, 2 wide. NEVER saved and not on the phone page: it is off at every power-on and is switched on in the menu
   int bleMode = 0;                  // Bluetooth LE TNC now: 0 off, 1 on (blelink.h). Not saved: what it is at power-on comes from bleStart
   int bleStart = 1;                 // at power-on: 0 off, 1 on for 5 minutes (off if no phone connects), 2 on (blelink.h)
-  int bleTx = 1;                    // what a phone may have transmitted: 0 nothing, 1 messages from my call sign, 2 any packet from my call sign (ax25kiss.h)
+  int bleTx = 1;                    // what a phone may have transmitted: 0 nothing, 1 messages from my call sign, 2 any packet from my call sign, 3 also messages from the internet, as an iGate (ax25kiss.h)
   bool digiMoving = true;           // digipeater: repeat only stations that have moved (the default) (the digipeater itself is off at every power-on, digipeat.h)
   bool voiceRing = true;            // ring (sound and vibration) on an incoming call
   bool voiceAuto = false;           // answer a call by itself, but only for the call signs in voiceAllow (a base station)
@@ -279,7 +279,7 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
     if (get("vgain", v) && !toInt(v, 12, 30, n.voiceGain)) { err = "Voice microphone gain: 12 to 30 dB"; return false; }
     if (get("vring", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice ring: 0 or 1"; return false; } n.voiceRing = vb; }
     if (get("vauto", v)) { if (!toInt(v, 0, 1, vb)) { err = "Answer by itself: 0 or 1"; return false; } n.voiceAuto = vb; }
-    if (get("bletx", v)) { if (!toInt(v, 0, 2, vb)) { err = "Phone may transmit: 0, 1 or 2"; return false; } n.bleTx = vb; }
+    if (get("bletx", v)) { if (!toInt(v, 0, 3, vb)) { err = "Phone may transmit: 0 to 3"; return false; } n.bleTx = vb; }
     if (get("blest", v)) { if (!toInt(v, 0, 2, vb)) { err = "Bluetooth at start: 0, 1 or 2"; return false; } n.bleStart = vb; }
     if (get("digimov", v)) { if (!toInt(v, 0, 1, vb)) { err = "Digipeater, moving stations only: 0 or 1"; return false; } n.digiMoving = vb; }
     if (get("vbk", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice backup copy: 0 or 1"; return false; } n.voiceBackup = vb; }

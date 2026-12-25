@@ -48,7 +48,7 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <label for="bfmt">Position format</label><select id="bfmt"><option value="1">Compressed, with course and speed (the usual)</option><option value="0">Plain text</option></select>
 <div class="chk"><input type="checkbox" id="balt"><label for="balt">Send the altitude</label></div></div>
 <div class="card"><h2>Bluetooth (aprs.fi)</h2>
-<label for="bletx">What a phone app may have the T-Beam transmit</label><select id="bletx"><option value="0">Nothing</option><option value="1">Messages from my call sign</option><option value="2">Any packet from my call sign</option></select>
+<label for="bletx">What a phone app may have the T-Beam transmit</label><select id="bletx"><option value="0">Nothing</option><option value="1">Messages from my call sign</option><option value="2">Any packet from my call sign</option><option value="3">iGate: also internet messages</option></select>
 <small>Bluetooth itself is switched on at the T-Beam: Settings, Bluetooth. It is off at every power-on.</small></div>
 <div class="card"><h2>Screen and clock</h2>
 <label for="off">Turn the screen off after</label><select id="off"><option value="0">Never</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="300">5 minutes</option></select>
