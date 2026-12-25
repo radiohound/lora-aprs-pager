@@ -13,11 +13,12 @@ int main() {
 
   const std::string t = bleSettingsText(now);
   expect(t.find("call=K6ATV-6\n") == 0 && t.find("\ntxdbm=22\n") != std::string::npos && t.find("\nfreq=433.7750\n") != std::string::npos, "the settings as lines");
-  expect(t.find("haptic") == std::string::npos && t.find("bletx") == std::string::npos && t.find("vdbm") == std::string::npos, "only the three sections");
+  expect(t.find("haptic") == std::string::npos && t.find("vdbm") == std::string::npos, "only the three sections");
+  expect(t.find("\nbletx=2\n") != std::string::npos, "and what apps may transmit, to read");
   expect(t.size() < 600, "fits an answer");
 
   PagerSettings out; std::string err;
-  expect(bleSettingsApply(t, now, out, err) && settingsToJson(out) == settingsToJson(now), "sent back unchanged: nothing changes");
+  expect(bleSettingsApply(t.substr(0, t.find("bletx=")), now, out, err) && settingsToJson(out) == settingsToJson(now), "sent back unchanged: nothing changes");
   expect(bleSettingsApply("call=w1aw-9\ncomment=hello = there\nfreq=433.9\ntxdbm=17\nauto=1\n", now, out, err), "a change is taken");
   expect(!strcmp(out.call, "W1AW-9") && !strcmp(out.comment, "hello = there") && out.freqMHz > 433.89 && out.freqMHz < 433.91 && out.txDbm == 17 && out.autoAtBoot, "what was sent is changed");
   PagerSettings same = out; strcpy(same.call, now.call); strcpy(same.comment, now.comment); same.freqMHz = now.freqMHz; same.txDbm = now.txDbm; same.autoAtBoot = now.autoAtBoot;

@@ -20,6 +20,7 @@ static const char *const BLE_SETTING_KEYS[] = {"call", "comment", "status", "pat
 inline std::string bleSettingsText(const PagerSettings &s) {
   std::string out, v;
   for (const char *k : BLE_SETTING_KEYS) if (settingsText(s, k, v)) out += std::string(k) + "=" + v + "\n";
+  if (settingsText(s, "bletx", v)) out += "bletx=" + v + "\n";        // told, not changed from here: the app warns when the radio would refuse
   return out;
 }
 
