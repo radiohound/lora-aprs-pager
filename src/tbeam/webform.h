@@ -39,7 +39,7 @@ inline std::string phoneSettingsText(const PagerSettings &s, int power, double v
 // `text`: name=value lines, only what is to change. All or nothing: on success `s`, `power` and `voiceMHz` are updated and put(key, text)
 // is called for each thing to save (the voice frequency as "vmhz").
 template <class Put> bool phoneApply(const std::string &text, PagerSettings &s, int &power, double &voiceMHz, std::string &err, Put put) {
-  std::string keys[40], vals[40]; int n = 0;
+  static std::string keys[40], vals[40]; int n = 0;       // static: too big for the stack
   for (size_t at = 0; at < text.size();) {
     size_t end = text.find('\n', at); if (end == std::string::npos) end = text.size();
     const std::string line = text.substr(at, end - at); at = end + 1;

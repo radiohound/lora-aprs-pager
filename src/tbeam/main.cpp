@@ -20,6 +20,7 @@
 #include "fan.h"
 #include "voice.h"
 static Thermal thermal;
+SET_LOOP_TASK_STACK_SIZE(20 * 1024);       // the usual 8 K overflows when the phone asks for the settings
 
 static const int PIN_SDA = 8, PIN_SCL = 9, PIN_BOOT = 0, PIN_SEL = 17;
 static const int PIN_NTC = 14, PIN_BATT = 4;
@@ -430,7 +431,7 @@ static void command(char *c) {               // USB commands, one per line
   else if (!strcmp(c, "a")) Serial.printf("auto %d, sent %d (%lu s ago), %lu for turns, gps steady %d, speed %.0f km/h, moving every %lu s, standing every %lu s\n",
       menu.autoBeacon, sentAny, sentAny ? (unsigned long)((millis() - lastSentAt) / 1000) : 0, (unsigned long)turnBeacons, fixGate.beaconOk(),
       beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000), (unsigned long)(beacon.stationaryMs / 1000));
-  else if (!strcmp(c, "t")) bleInfo();
+  else if (!strcmp(c, "t")) { bleInfo(); Serial.printf("stack never used: %u B\n", (unsigned)uxTaskGetStackHighWaterMark(nullptr)); }
   else if (!strcmp(c, "mc")) { M.m.clear(); M.changed = true; replySeq = 0; Serial.println("messages cleared"); redraw(); }
   else if (!strcmp(c, "v")) Serial.printf("temp %.1f C (%lu mV), fan %s%s, battery %.2f V\n", boardTemp(), (unsigned long)analogReadMilliVolts(PIN_NTC), thermal.fan ? "on" : "off", thermal.hot ? ", hot" : "", battVolts());
   else if (!strcmp(c, "c")) Serial.printf("settings: %s, symbol table '%c' code '%c', path %s, comment \"%s\"\n", S.call, S.table, S.sym, S.path, S.comment);
