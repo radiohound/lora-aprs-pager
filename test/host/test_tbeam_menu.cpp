@@ -34,6 +34,9 @@ int main() {
   p.input(IN_SELECT); assert(p.sc == SC_CONFIRM); p.popup(); assert(p.sc == SC_CONFIRM);
   p.input(IN_SELECT); assert(p.sc == SC_TOAST && p.toast == T_REPLY); p.input(IN_SELECT); assert(p.sc == SC_MENU);
 
+  Menu e; e.sc = SC_MSGS; e.input(IN_SELECT); e.input(IN_NEXT); assert(e.sc == SC_MSGS && e.msg == 0);        // no messages: nothing to open
+  e.msgCount = 3; e.input(IN_NEXT); e.input(IN_NEXT); assert(e.msg == 2); e.input(IN_SELECT); assert(e.sc == SC_MSG);
+  e.popup(); assert(e.msg == 0); e.input(IN_NEXT); assert(e.sc == SC_MSG && e.msg == 2);                        // closing a popup returns to the one being read
   Menu q; q.sc = SC_GPS; q.popup(); q.input(IN_NEXT); assert(q.sc == SC_GPS);     // BOOT closes a popup
 
   Menu s; s.sc = SC_SETTINGS;

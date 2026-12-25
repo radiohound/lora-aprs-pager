@@ -116,6 +116,7 @@ static void gpsSend(const char *body) {
 // Position (GGA), satellites used (GSA), satellites in view (GSV) and time and speed (RMC); nothing else.
 static void gpsSetOutput() { gpsSend("PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0"); }
 #include "tnc.h"
+#include "msgs.h"
 // A packet: into the station list if it carries a position, and shown on the display, which it wakes.
 static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   const size_t skip = n > 3 && d[0] == 0x3C ? 3 : 0;
@@ -125,6 +126,8 @@ static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   const char *gt = strchr(shown, '>'), *colon = strchr(shown, ':');
   if (!gt || !colon || gt > colon || gt == shown || gt - shown > 9) return;      // not a LoRa APRS text packet
   bleForward(d, n);
+  const msg::Parsed pm = msg::parse(t, tn);                  // addressed to us: the message's own screen, not the heard card
+  if (pm.kind != msg::K_NONE && pm.kind != msg::K_BULLETIN && !strcasecmp(pm.to, S.call) && strcasecmp(pm.from, S.call)) { msgReceived(pm, rssi, snr); return; }
   Heard h; memcpy(h.call, shown, gt - shown); h.call[gt - shown] = 0;
   char path[40]; aprsPathInfo(t, tn, path, sizeof path, h.via, sizeof h.via);
   h.rssi = rssi; h.snr = snr;
@@ -169,6 +172,7 @@ static float boardTemp() {
 }
 static void updateView() {
   const uint32_t now = millis();
+  msgFillView();
   view.sentAny = sentAny; view.sentAt = lastSentAt;
   view.radioOk = radioState == RADIOLIB_ERR_NONE; view.stations = stations; view.now = now;
   view.everFix = everFix; view.fix = haveFix(now);
@@ -290,7 +294,7 @@ static bool sendBeacon(bool automatic) {
     static const int OUT[3] = {10, 22, 30};
     const int st = len ? radioSend(f, len, POWER_CHIP_DBM[level], automatic ? 2 : 5) : -1;
     if (st == 0) {
-      bleForward(f, len);
+      bleForward(f, len); M.noteTx(millis());
       sent = true; sentAny = true; lastSentAt = millis(); txBack.sent();
       beacon.sent(millis(), sentLat, sentLon); turnSent(turnW);
       commentTurn.beaconSent(); statusPlan.beaconSent(millis(), S.status[0] != 0, (uint32_t)S.statusMin * 60000UL);
@@ -344,10 +348,12 @@ static void act(Input in, bool animate) {
     Serial.printf("radio: %.4f MHz SF%d BW%g (%d)\n", S.freqMHz, S.sf, (double)S.bwKHz, st);
     if (st != RADIOLIB_ERR_NONE) radioState = st;
   }
+  msgFillView();                                            // another message may be in hand now
   drawScreen(newFrame, menu, view);
   if (moved && animate) slide(); else push(newFrame);
   if (menu.autoBeacon && !before.autoBeacon) beacon.start(millis());
   if (in == IN_SELECT && before.sc == SC_BEACON && menu.sc == SC_TOAST) sendBeacon(false);
+  if (in == IN_SELECT && before.sc == SC_CONFIRM && menu.sc == SC_TOAST) { msgReply(!overUsb); toastAt = millis(); redraw(); }
 }
 static void dumpScreen() {                  // for screenshots: 1024 bytes as hex
   Serial.print("SCREEN ");
@@ -368,6 +374,7 @@ void setup() {
   gpsSetOutput();
   if (!oled.begin(0x3C, false)) Serial.println("display not found");
   loadSettings();
+  msgBegin();
   radioState = radioListen(S);
   Serial.printf("radio: %s (%d), %.4f MHz SF%d BW%g\n", radioState == 0 ? "listening" : "FAILED", radioState, S.freqMHz, S.sf, (double)S.bwKHz);
   if (menu.autoBeacon) beacon.start(millis());                                // it was on when last used: on again
@@ -388,11 +395,12 @@ static void command(char *c) {               // USB commands, one per line
       menu.autoBeacon, sentAny, sentAny ? (unsigned long)((millis() - lastSentAt) / 1000) : 0, (unsigned long)turnBeacons, fixGate.beaconOk(),
       beacon.speedKmh, (unsigned long)(beacon.movingIntervalMs() / 1000), (unsigned long)(beacon.stationaryMs / 1000));
   else if (!strcmp(c, "t")) bleInfo();
+  else if (!strcmp(c, "mc")) { M.m.clear(); M.changed = true; replySeq = 0; Serial.println("messages cleared"); redraw(); }
   else if (!strcmp(c, "v")) Serial.printf("temp %.1f C (%lu mV), fan %s%s, battery %.2f V\n", boardTemp(), (unsigned long)analogReadMilliVolts(PIN_NTC), thermal.fan ? "on" : "off", thermal.hot ? ", hot" : "", battVolts());
   else if (!strcmp(c, "c")) Serial.printf("settings: %s, symbol table '%c' code '%c', path %s, comment \"%s\"\n", S.call, S.table, S.sym, S.path, S.comment);
   else if (!strcmp(c, "z")) Serial.printf("power saving %d: screen %s, radio %s, gps %s, %lu sleeps, last refix %lu ms\n", menu.val[SET_SAVING], screenOff ? "off" : "on",
       rxNap && rxDutyPlan(S.sf, S.bwKHz, loraPreamble(S.sf), RXD_MIN_SYMBOLS, 5000).usable ? "napping" : "listening", gpsAsleep ? "off" : "on", (unsigned long)gpsSleeps, (unsigned long)gpsRefixMs);
-  else if (!strncmp(c, "x ", 2)) packet((const uint8_t *)c + 2, strlen(c + 2), -101, 4);   // a made-up packet, for testing
+  else if (!strncmp(c, "x ", 2)) packet((const uint8_t *)c + 2, strcspn(c + 2, "{"), -101, 4);   // a made-up packet, for testing (no message number: never acked)
   else if (!strncmp(c, "power ", 6) && c[6] >= '0' && c[6] <= '2' && !c[7]) {       // 0 Low, 1 Medium, 2 High
     menu.val[SET_POWER] = c[6] - '0'; saveSetting("tbpwr", c + 6); Serial.printf("power level %c saved\n", c[6]); redraw();
   }
@@ -415,7 +423,7 @@ void loop() {
   setBrightness(menu.sc == SC_VALUE && menu.set == SET_BRIGHT ? menu.pick : menu.val[SET_BRIGHT]);
   bleFollow();
   thermalTick(millis());
-  if (!setupOn) { readRadio(); beaconTick(); }
+  if (!setupOn) { readRadio(); beaconTick(); msgTick(); }
   const bool saving = menu.val[SET_SAVING] == 1 && screenOff && !setupOn;
   gpsSaveTick(saving);
   if (saving != rxNap) { rxNap = saving; if (!setupOn && radioState == RADIOLIB_ERR_NONE) radioRx(); }

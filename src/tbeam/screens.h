@@ -2,6 +2,7 @@
 // made up (their headers say DEMO).
 #pragma once
 #include "battery.h"
+#include "msgtext.h"
 #include <Adafruit_GFX.h>
 #include <Fonts/TomThumb.h>
 #include <string.h>
@@ -17,7 +18,10 @@ static const int STATIONS_N = 48;
 struct Heard { char call[10] = "", via[10] = "", text[44] = ""; float rssi = 0, snr = 0; bool hasPos = false, repeat = false; double lat = 0, lon = 0; };   // repeat: call repeated my own packet
 
 // What the screens show that is not part of the menu.
+struct MsgLine { char from[10] = "", age[8] = "", text[168] = ""; };
+
 struct View {
+  MsgLine cur, list[2];                     // the message in hand, and the two on the list's page
   int battPct = -1;                         // -1 = no battery (battery.h)
   const char *call = "N0CALL";
   bool radioOk = false;
@@ -40,10 +44,7 @@ struct View {
   char sys[14] = {}; uint8_t id[14] = {}, cno[14] = {}; bool inFix[14] = {};
 };
 
-static const char *const REPLIES[REPLY_N] = {"OK", "On my way", "73"};
-static const char *const MSG_FROM[MSG_N] = {"N0CALL-9", "N0CALL-1"};
-static const char *const MSG_AGE[MSG_N] = {"2m", "1h"};
-static const char *const MSG_TEXT[MSG_N] = {"Where are you?", "Net at 7 tonight"};
+static const char *const REPLIES[REPLY_N] = {"OK", "On my way", "Running late", "73"};
 
 static void putAt(Adafruit_GFX &g, int x, int y, const char *s, int size = 1, uint16_t col = 1) {
   g.setTextSize(size); g.setTextColor(col); g.setCursor(x, y); g.print(s);
@@ -207,19 +208,26 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
     case SC_MENU: { static const char *const T[TOP_N] = {"BEACON", "MESSAGES", "STATIONS", "GPS", "SETTINGS"}; card(g, "MENU", T[m.top], m.top, TOP_N); break; }
     case SC_BEACON: card(g, "BEACON", m.beacon == 0 ? "SEND NOW" : m.autoBeacon ? "AUTO: ON" : "AUTO: OFF", m.beacon, BEACON_N); break;
     case SC_MSGS:
-      snprintf(buf, sizeof buf, "DEMO %d/%d", m.msg + 1, MSG_N); header(g, "MESSAGES", buf);
-      for (int i = 0; i < MSG_N; i++) {
-        snprintf(buf, sizeof buf, "%c%s  %s", i == m.msg ? '>' : ' ', MSG_FROM[i], MSG_AGE[i]); putAt(g, 2, 16 + i * 24, buf);
-        putAt(g, 8, 28 + i * 24, MSG_TEXT[i]);
+      if (!m.msgCount) { header(g, "MESSAGES"); rows(g, "", "No messages yet"); putAt(g, 73, 54, "HOLD back"); break; }
+      snprintf(buf, sizeof buf, "%d/%d", m.msg + 1, m.msgCount); header(g, "MESSAGES", buf);
+      for (int i = 0; i < 2 && v.list[i].from[0]; i++) {
+        snprintf(buf, sizeof buf, "%c%s", i == m.msg % 2 ? '>' : ' ', v.list[i].from); putAt(g, 2, 15 + i * 22, buf);
+        putAt(g, 127 - 6 * (int)strlen(v.list[i].age), 15 + i * 22, v.list[i].age);
+        if (strlen(v.list[i].text) > 19) snprintf(buf, sizeof buf, "%.17s..", v.list[i].text); else snprintf(buf, sizeof buf, "%s", v.list[i].text);
+        putAt(g, 8, 25 + i * 22, buf);
       }
       break;
-    case SC_MSG: header(g, MSG_FROM[m.msg], MSG_AGE[m.msg]); rows(g, MSG_TEXT[m.msg], "", "", "SEL reply  HOLD back"); break;
-    case SC_POPUP:
-      header(g, "MESSAGE", MSG_FROM[0]); putAt(g, 4, 14, "Where are", 2); putAt(g, 4, 33, "you?", 2); putAt(g, 2, 54, "SEL reply  BOOT close");
+    case SC_MSG:
+    case SC_POPUP: {
+      if (m.sc == SC_POPUP) header(g, "MESSAGE", v.cur.from); else header(g, v.cur.from, v.cur.age);
+      char line[WRAP_LINES][WRAP_COLS + 1]; const int n = wrapText(v.cur.text, line);
+      for (int i = 0; i < n; i++) putAt(g, 2, 15 + i * 10, line[i]);
+      putAt(g, 2, 55, m.sc == SC_POPUP ? "SEL reply  BOOT close" : "SEL reply  HOLD back");
       break;
-    case SC_REPLY: card(g, "REPLY", m.reply == 1 ? "On my\nway" : REPLIES[m.reply], m.reply, REPLY_N); break;
+    }
+    case SC_REPLY: card(g, "REPLY", m.reply == 1 ? "On my\nway" : m.reply == 2 ? "Running\nlate" : REPLIES[m.reply], m.reply, REPLY_N); break;
     case SC_CONFIRM:
-      header(g, "SEND?"); snprintf(buf, sizeof buf, "To: %s", MSG_FROM[m.msg]);
+      header(g, "SEND?"); snprintf(buf, sizeof buf, "To: %s", v.cur.from);
       rows(g, buf, REPLIES[m.reply], "", "SEL send   HOLD back");
       break;
     case SC_HEARD: {
@@ -289,8 +297,7 @@ static void drawScreen(Adafruit_GFX &g, const Menu &m, const View &v) {
       break;
     case SC_TOAST:
       header(g, m.toast == T_BEACON ? "BEACON" : m.toast == T_REPLY ? "REPLY" : m.toast == T_PHONE ? "BLUETOOTH" : m.toast == T_HOT ? "TEMPERATURE" : "");
-      if (m.toast == T_BEACON || m.toast == T_PHONE || m.toast == T_HOT) rows(g, "", v.tx1, "", v.tx2);
-      else rows(g, "", "NOT SENT", "", "No messaging yet");
+      rows(g, "", v.tx1, "", v.tx2);
       break;
   }
 }

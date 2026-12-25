@@ -8,7 +8,7 @@ enum Screen { SC_HOME, SC_MENU, SC_BEACON, SC_MSGS, SC_MSG, SC_REPLY, SC_CONFIRM
 enum Input { IN_NEXT, IN_SELECT, IN_BACK, IN_HOME };
 enum Toast { T_BEACON, T_REPLY, T_PHONE, T_HOT };
 
-static const int TOP_N = 5, BEACON_N = 2, MSG_N = 2, REPLY_N = 3, SET_N = 7, VAL_COUNT = 8, DISP_N = 2;     // SET_N: what Settings lists; brightness sits under Display
+static const int TOP_N = 5, BEACON_N = 2, REPLY_N = 4, SET_N = 7, VAL_COUNT = 8, DISP_N = 2;     // SET_N: what Settings lists; brightness sits under Display
 enum { SET_BT, SET_RATE, SET_RADIO, SET_POWER, SET_DISPLAY, SET_SAVING, SET_PHONE, SET_BRIGHT };
 static const int VAL_N[VAL_COUNT] = {3, 5, 0, 3, 4, 2, 0, 3};          // choices for the settings that open a value screen
 static const int PRESET_CUSTOM = LORA_PRESET_COUNT, CUSTOM_N = 4, FREQ_DIGITS = 5;      // Custom rows: SF, bandwidth, frequency, done
@@ -28,6 +28,7 @@ inline long freqNextDigit(long f, int pos) {
 
 struct Menu {
   Screen sc = SC_HOME, from = SC_HOME;                        // from: where a popup or a notice returns to
+  int msgCount = 0, msgBack = 0;                              // received messages (msg: which, newest first)
   int top = 0, beacon = 0, msg = 0, reply = 0, set = 0, page = 0, pick = 0;
   int val[VAL_COUNT] = {0, 2, 0, 2, 1, 1, 0, 1};                     // val[SET_BT]: btrules.h, 0 = off
   bool autoBeacon = true, replyFromPopup = false;
@@ -40,8 +41,8 @@ struct Menu {
   void show(Screen s) { sc = s; }
   void notice(Toast t, Screen back) { toast = t; from = back; sc = SC_TOAST; }
   void popup() {                                              // a message has arrived
-    if (sc == SC_POPUP || sc == SC_REPLY || sc == SC_CONFIRM || sc == SC_FREQ) return;   // never pull the screen away from a reply
-    from = sc == SC_TOAST || sc == SC_HEARD ? from : sc; msg = 0; sc = SC_POPUP;
+    if (sc == SC_POPUP || sc == SC_REPLY || sc == SC_CONFIRM || sc == SC_FREQ || sc == SC_PAIR) return;   // never pull the screen away from a reply
+    from = sc == SC_TOAST || sc == SC_HEARD ? from : sc; msgBack = msg; msg = 0; sc = SC_POPUP;
   }
 
   // A packet has been heard: its card is shown over whatever is up, but never over a message or a reply. False = not shown.
@@ -77,8 +78,8 @@ struct Menu {
         if (sel) { if (beacon == 0) notice(T_BEACON, SC_BEACON); else autoBeacon = !autoBeacon; }
         break;
       case SC_MSGS:
-        if (next) msg = (msg + 1) % MSG_N;
-        if (sel) sc = SC_MSG;
+        if (next && msgCount) msg = (msg + 1) % msgCount;
+        if (sel && msgCount) sc = SC_MSG;
         if (back) sc = SC_MENU;
         break;
       case SC_MSG:
@@ -86,9 +87,8 @@ struct Menu {
         if (back) sc = SC_MSGS;
         break;
       case SC_POPUP:
-        if (next) sc = from;                                  // BOOT closes too; the message stays in MESSAGES
+        if (next || back) { sc = from; msg = msgBack; }       // BOOT closes too; the message stays in MESSAGES
         if (sel) { reply = 0; replyFromPopup = true; sc = SC_REPLY; }
-        if (back) sc = from;
         break;
       case SC_REPLY:
         if (next) { reply = (reply + 1) % REPLY_N; return true; }
