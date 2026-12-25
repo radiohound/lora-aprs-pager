@@ -93,7 +93,7 @@ static void bleVoice(const uint8_t *p, size_t l) {
     if (radioState != RADIOLIB_ERR_NONE) why = vm::NO_RADIO;
     else if (!strcmp(S.call, "N0CALL")) why = vm::NO_CALL;
     else if (S.bleTx == ax::TX_OFF) why = vm::TX_OFF;                  // "Phone may send: nothing" holds for voice too
-    if (p[1] && why == vm::OK) { voiceAt = millis(); voicePower = p[2] <= 2 ? p[2] : 0; voiceStart(S); }
+    if (p[1] && why == vm::OK) { voiceAt = millis(); voicePower = p[2] <= 2 ? p[2] : 0; voiceStart(l >= 4 && p[3] == 8 ? 8 : vm::SF); }
     else voiceStop(S);
     uint8_t r[16] = {'S', (uint8_t)voiceOn, (uint8_t)why}, k[36];          // then this radio's call sign: the phone's must match
     const size_t cl = strnlen(S.call, 9); memcpy(r + 3, S.call, cl);
@@ -103,10 +103,10 @@ static void bleVoice(const uint8_t *p, size_t l) {
   }
 }
 // A packet heard on the voice channel, for the phone.
-static void bleVoiceHeard(const uint8_t *d, size_t n, float rssi, float snr) {
+static void bleVoiceHeard(const uint8_t *d, size_t n, float rssi, float snr, bool damaged = false) {
   if (!bleRunning || !bleSubscribed || n > vm::MAX_PACKET) return;
   uint8_t r[vm::MAX_PACKET + 3], k[2 * sizeof r + 3];
-  r[0] = 'R'; r[1] = (uint8_t)(int8_t)(rssi < -127 ? -127 : rssi > 0 ? 0 : rssi); r[2] = (uint8_t)(int8_t)(snr * 4); memcpy(r + 3, d, n);
+  r[0] = damaged ? 'D' : 'R'; r[1] = (uint8_t)(int8_t)(rssi < -127 ? -127 : rssi > 0 ? 0 : rssi); r[2] = (uint8_t)(int8_t)(snr * 4); memcpy(r + 3, d, n);
   const size_t kn = vm::frame(r, n + 3, k, sizeof k); if (kn && bleOut.push(k, kn)) voiceHeard++;
 }
 // Every pass of the loop. Returns 1 when a passkey or a pairing result is to be shown, 2 when a packet of the phone's has just been sent

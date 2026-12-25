@@ -20,6 +20,19 @@ int main() {
   uint32_t t = 10000; while (t < 10000 + vm::MAX_OVER_MS - 160) { t += 160; CHECK(g.allow(voice, 53, "K6ATV", t)); }
   CHECK(!g.allow(voice, 53, "K6ATV", 10000 + vm::MAX_OVER_MS + 1));                // too long
   CHECK(!g.allow((const uint8_t *)"<\xff\x01K6ATV>X:hi", 14, "K6ATV", t));         // not an APRS back door
+  // error-corrected modes: speech packets are taken by length, only inside a transmission that announced such a mode
+  uint8_t ecCfg[11] = {0x16, 0, 0, 7, 0x40, 6}; memcpy(ecCfg + 6, "K6ATV", 5);
+  uint8_t ec[54]; memset(ec, 0x5A, sizeof ec);
+  vm::Gate e;
+  CHECK(!e.allow(ec, 53, "K6ATV", 1000));
+  CHECK(e.allow(ecCfg, 11, "K6ATV", 1000));
+  CHECK(e.allow(ec, 53, "K6ATV", 1120));
+  ec[0] = 0x3C; CHECK(e.allow(ec, 53, "K6ATV", 1240));                             // looks like "end" by its first byte: still speech
+  ec[0] = 0x10; CHECK(e.allow(ec, 54, "K6ATV", 1360));                             // or like an opening packet
+  CHECK(!e.allow(ec, 52, "K6ATV", 1380));
+  CHECK(e.allow(end, 10, "K6ATV", 1480));
+  CHECK(!e.allow(ec, 53, "K6ATV", 1600));
+  CHECK(g.allow(cfg, 11, "K6ATV", 90000) && !g.allow(ec, 54, "K6ATV", 90100));       // not in a plain mode
   vm::Queue q; size_t len; uint8_t out[vm::MAX_PACKET];
   for (int i = 0; i < vm::Queue::N; i++) { voice[1] = (uint8_t)i; CHECK(q.push(voice, 53)); }
   CHECK(!q.push(voice, 53));

@@ -158,6 +158,7 @@ static void readRadio() {
   radioRx();
   if (!n) return;                                        // a nap ending, not a packet
   if (st == RADIOLIB_ERR_NONE && voiceOn) bleVoiceHeard(d, n, rssi, snr);
+  else if (st == RADIOLIB_ERR_CRC_MISMATCH && voiceOn && (n == vm::EC_BYTES || n == vm::EC_BYTES + 1)) bleVoiceHeard(d, n, rssi, snr, true);
   else if (st == RADIOLIB_ERR_NONE) { rxGood++; d[n] = 0; packet(d, n, rssi, snr); }
   else rxBad++;
 }

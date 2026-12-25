@@ -8,16 +8,20 @@
 static bool voiceOn = false;
 static uint32_t voiceAt = 0;                 // when the phone last said "on"
 static int voicePower = 0;                   // 0 Low, 1 Medium, 2 High
+static int voiceSf = vm::SF;
 static vm::Gate voiceGate; static vm::Queue voiceQ;
 static uint32_t voiceSent = 0, voiceHeard = 0, voiceRefused = 0;
 
 static void voiceRadio() {
   radio.standby();
-  radio.setSpreadingFactor(vm::SF); radio.setBandwidth(125.0f); radio.setFrequency(vm::FREQ_MHZ); radio.setPreambleLength(8);
-  rxFlag = false; rxSf = vm::SF; rxBw = 125.0f;
+  radio.setSpreadingFactor(voiceSf); radio.setBandwidth(125.0f); radio.setFrequency(vm::FREQ_MHZ); radio.setPreambleLength(8);
+  rxFlag = false; rxSf = voiceSf; rxBw = 125.0f;
   radioRx();
 }
-static void voiceStart(const PagerSettings &) { if (!voiceOn) { voiceOn = true; voiceGate = vm::Gate(); voiceQ.clear(); voiceRadio(); Serial.println("voice: on"); } }
+static void voiceStart(int sf) {
+  if (voiceOn && sf == voiceSf) return;
+  voiceOn = true; voiceSf = sf; voiceGate = vm::Gate(); voiceQ.clear(); voiceRadio(); Serial.printf("voice: on, SF%d\n", sf);
+}
 static void voiceStop(const PagerSettings &s) { if (voiceOn) { voiceOn = false; voiceQ.clear(); radioRetune(s); Serial.println("voice: off, back to APRS"); } }
 
 // One packet per pass of the loop, without listening first: push-to-talk, and the phone does not let its user talk over someone.
