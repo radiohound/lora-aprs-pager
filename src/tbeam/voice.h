@@ -9,12 +9,13 @@ static bool voiceOn = false;
 static uint32_t voiceAt = 0;                 // when the phone last said "on"
 static int voicePower = 0;                   // 0 Low, 1 Medium, 2 High
 static int voiceSf = vm::SF;
+static double voiceMHz = vm::FREQ_MHZ;       // saved; the phone may change it
 static vm::Gate voiceGate; static vm::Queue voiceQ;
 static uint32_t voiceSent = 0, voiceHeard = 0, voiceRefused = 0;
 
 static void voiceRadio() {
   radio.standby();
-  radio.setSpreadingFactor(voiceSf); radio.setBandwidth(125.0f); radio.setFrequency(vm::FREQ_MHZ); radio.setPreambleLength(8);
+  radio.setSpreadingFactor(voiceSf); radio.setBandwidth(125.0f); radio.setFrequency((float)voiceMHz); radio.setPreambleLength(8);
   rxFlag = false; rxSf = voiceSf; rxBw = 125.0f;
   radioRx();
 }

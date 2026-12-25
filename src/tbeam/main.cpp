@@ -18,6 +18,7 @@
 #include "screens.h"
 #include "radio.h"
 #include "fan.h"
+#include "voice.h"
 static Thermal thermal;
 
 static const int PIN_SDA = 8, PIN_SCL = 9, PIN_BOOT = 0, PIN_SEL = 17;
@@ -85,7 +86,9 @@ static void loadSettings() {
   if (settingsLoad([&](const char *k, std::string &v) { if (!p.isKey(k)) return false; v = p.getString(k, "").c_str(); return true; }, x, err)) S = x;
   else Serial.printf("saved settings not used: %s\n", err.c_str());
   const int power = p.getString("tbpwr", "1").toInt();
-  p.end(); menuFromSettings(menu, S, power); view.call = S.call;
+  const int bt = p.getString("bton", "0").toInt();
+  const double mhz = p.getString("vmhz", "433.2").toDouble(); if (loraFreqOk(mhz)) voiceMHz = loraFreqSnap(mhz);
+  p.end(); menuFromSettings(menu, S, power, strcmp(S.call, "N0CALL") ? bt : 0); view.call = S.call;
 }
 static void saveSetting(const char *k, const char *v) { Preferences p; p.begin("pgr-aprs", false); p.putString(k, v); p.end(); }
 
@@ -336,6 +339,34 @@ static void beaconTick() {
     Serial.printf("status: %u bytes, result %d\n", (unsigned)len, st);
   }
 }
+static void phoneSettings(const uint8_t *p, size_t l) {
+  if (p[0] == 'B') {
+    static uint32_t asked = 0; static bool ever = false;
+    if (S.bleTx == ax::TX_OFF) bleTell('M', "Not sent: Apps may transmit is Nothing");
+    else if (ever && millis() - asked < 10000) bleTell('M', "Not sent: wait 10 seconds between beacons");
+    else {
+      asked = millis(); ever = true; sendBeacon(false);
+      bleTell('M', std::string(view.tx1) + (view.tx2[0] ? std::string(": ") + view.tx2 : ""));
+      if (!screenOff && menu.sc == SC_HOME) { menu.notice(T_PHONE, SC_HOME); toastAt = millis(); redraw(); }
+    }
+    return;
+  }
+  if (p[0] == 'P') {
+    const PagerSettings before = S; const double was = voiceMHz;
+    int power = menu.val[SET_POWER]; std::string err;
+    Preferences pr; pr.begin("pgr-aprs", false);
+    const bool ok = phoneApply(std::string((const char *)p + 1, l - 1), S, power, voiceMHz, err, [&](const char *k, const char *v) { pr.putString(k, v); });
+    pr.end();
+    if (!ok) { bleTell('E', err); return; }
+    setupSaved(before, power);
+    if (radioState == RADIOLIB_ERR_NONE) {
+      if (!voiceOn) radioState = radioRetune(S);
+      else if (was != voiceMHz) voiceRadio();
+    }
+    redraw();
+  }
+  bleTell('C', phoneSettingsText(S, menu.val[SET_POWER], voiceMHz));
+}
 static void act(Input in, bool animate) {
   updateView();
   drawScreen(oldFrame, menu, view);
@@ -347,6 +378,7 @@ static void act(Input in, bool animate) {
     menu.val[SET_BT] = 0; snprintf(view.tx1, sizeof view.tx1, "Set a call sign"); view.tx2[0] = 0; menu.notice(T_PHONE, SC_SETTINGS); toastAt = millis();
   }
   settingsFromMenu(S, before, menu, saveSetting);
+  if (menu.val[SET_BT] != before.val[SET_BT]) { const char b[2] = {(char)('0' + menu.val[SET_BT]), 0}; saveSetting("bton", b); }
   if ((menu.sf != before.sf || menu.bwi != before.bwi || menu.freq != before.freq) && radioState == RADIOLIB_ERR_NONE && !voiceOn) {
     const int st = radioRetune(S);
     Serial.printf("radio: %.4f MHz SF%d BW%g (%d)\n", S.freqMHz, S.sf, (double)S.bwKHz, st);

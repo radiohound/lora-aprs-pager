@@ -1,4 +1,6 @@
 // c++ -std=c++17 -I../../src test_tbeam_voice.cpp && ./a.out
+#include <math.h>
+#include "tbeam/webform.h"
 #include <cstdio>
 #include "tbeam/voicemodem.h"
 static int bad = 0, n = 0;
@@ -33,6 +35,19 @@ int main() {
   CHECK(e.allow(end, 10, "K6ATV", 1480));
   CHECK(!e.allow(ec, 53, "K6ATV", 1600));
   CHECK(g.allow(cfg, 11, "K6ATV", 90000) && !g.allow(ec, 54, "K6ATV", 90100));       // not in a plain mode
+  // the settings over Bluetooth
+  PagerSettings s; strcpy(s.call, "K6ATV-14"); int power = 1; double mhz = 433.2; std::string err; int puts = 0;
+  auto put = [&](const char *, const char *) { puts++; };
+  const std::string all = phoneSettingsText(s, power, mhz);
+  CHECK(all.find("call=K6ATV-14\n") != std::string::npos && all.find("tbpwr=1\n") != std::string::npos && all.find("vfreq=433.2000\n") != std::string::npos);
+  CHECK(all.size() < 700);
+  CHECK(phoneApply(all, s, power, mhz, err, put) && puts > 20);                        // what was sent is accepted back
+  CHECK(phoneApply("comment=hi = there\nfreq=434.0\ntbpwr=2\nvfreq=433.45\n", s, power, mhz, err, put));
+  CHECK(!strcmp(s.comment, "hi = there") && s.freqMHz == 434.0 && power == 2 && fabs(mhz - 433.45) < 1e-6 && !strcmp(s.call, "K6ATV-14"));
+  puts = 0;
+  CHECK(!phoneApply("comment=x\nsf=13\n", s, power, mhz, err, put) && !err.empty() && puts == 0 && !strcmp(s.comment, "hi = there"));
+  CHECK(!phoneApply("vfreq=145.0\n", s, power, mhz, err, put) && !phoneApply("tbpwr=3\n", s, power, mhz, err, put));
+  CHECK(!phoneApply("nonsense=1\n", s, power, mhz, err, put) && !phoneApply("call\n", s, power, mhz, err, put) && puts == 0);
   vm::Queue q; size_t len; uint8_t out[vm::MAX_PACKET];
   for (int i = 0; i < vm::Queue::N; i++) { voice[1] = (uint8_t)i; CHECK(q.push(voice, 53)); }
   CHECK(!q.push(voice, 53));

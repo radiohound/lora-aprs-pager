@@ -14,13 +14,13 @@ static const int POWER_CHIP_DBM[3] = {-5, 9, 17};
 static const int POWER_DEFAULT = 1;                       // Medium
 // The pager's "txdbm" is a chip setting from 2 to 22, which cannot say "Low" here, so the T-Beam keeps its own level, "tbpwr".
 
-inline void menuFromSettings(Menu &m, const PagerSettings &s, int power = POWER_DEFAULT) {
+inline void menuFromSettings(Menu &m, const PagerSettings &s, int power = POWER_DEFAULT, int bt = 0) {
   int rate = 4;
   if (!s.smartBeacon) { rate = 3; for (int i = 0; i < 4; i++) if (s.movingSec <= RATE_SEC[i]) { rate = i; break; } }
   int disp = 0;
   if (s.offSec > 0) { disp = 3; for (int i = 1; i < 4; i++) if (s.offSec <= DISPLAY_SEC[i]) { disp = i; break; } }
   m.sf = s.sf; const int bwi = loraBwIndex(s.bwKHz); m.bwi = bwi < 0 ? 2 : bwi; m.freq = (long)(s.freqMHz * 10000 + 0.5);
-  m.val[SET_BT] = 0;                                        // never saved: off at every power-on, as on the pager
+  m.val[SET_BT] = bt >= 0 && bt <= 2 ? bt : 0;               // saved: on again after a restart if it was left on
   m.val[SET_RATE] = rate;
   m.val[SET_POWER] = power >= 0 && power < 3 ? power : POWER_DEFAULT;
   m.val[SET_DISPLAY] = disp;

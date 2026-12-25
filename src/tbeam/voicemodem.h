@@ -8,6 +8,13 @@
 //   radio -> phone:  'S' on(1)/off(0) why, the radio's call sign          answers every 'V'
 //                    'D' as 'R', but the packet failed the radio's checksum: only error-corrected lengths, for the phone to repair
 //                    'R' rssi(dBm, signed) snr(quarter dB, signed) packet
+//   Radio settings (webform.h has the names and the checks):
+//   phone -> radio:  'G'                        send me the settings
+//                    'P' name=value lines       change these; all or nothing
+//                    'B'                        send a position beacon now
+//   radio -> phone:  'C' name=value lines       the settings, answering 'G' and a good 'P'
+//                    'E' text                   why a 'P' was refused; nothing changed
+//                    'M' text                   what became of a 'B'
 #pragma once
 #include <stdint.h>
 #include <string.h>

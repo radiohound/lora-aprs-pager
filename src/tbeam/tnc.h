@@ -86,7 +86,16 @@ static void bleForward(const unsigned char *f, size_t n) {
   uint8_t a[300], k[640]; const size_t an = ax::tnc2ToAx25((const char *)f, n, a, sizeof a); if (!an) return;
   const size_t kn = ax::kissEncode(a, an, k, sizeof k); if (kn && bleOut.push(k, kn)) bleToPhone++;
 }
-// A command-6 frame from the phone: the voice modem (voicemodem.h).
+// A settings frame from the phone ('G', 'P', 'B'): main.cpp has the settings.
+static void phoneSettings(const uint8_t *p, size_t l);
+// An answer to the phone: its letter and text.
+static void bleTell(char what, const std::string &text) {
+  if (!bleRunning || !bleSubscribed) return;
+  std::string r = what + text; static uint8_t k[1500];
+  const size_t kn = vm::frame((const uint8_t *)r.data(), r.size(), k, sizeof k);
+  if (!kn || !bleOut.push(k, kn)) Serial.printf("ble: an answer of %u bytes did not fit\n", (unsigned)r.size());
+}
+// A command-6 frame from the phone: the voice modem (voicemodem.h) and the settings.
 static void bleVoice(const uint8_t *p, size_t l) {
   if (l >= 3 && p[0] == 'V') {
     vm::Why why = vm::OK;
@@ -98,6 +107,8 @@ static void bleVoice(const uint8_t *p, size_t l) {
     uint8_t r[16] = {'S', (uint8_t)voiceOn, (uint8_t)why}, k[36];          // then this radio's call sign: the phone's must match
     const size_t cl = strnlen(S.call, 9); memcpy(r + 3, S.call, cl);
     const size_t kn = vm::frame(r, 3 + cl, k, sizeof k); if (kn) bleOut.push(k, kn);
+  } else if (l >= 1 && (p[0] == 'G' || p[0] == 'P' || p[0] == 'B')) {
+    phoneSettings(p, l);
   } else if (l > 1 && p[0] == 'T' && voiceOn) {
     if (!voiceGate.allow(p + 1, l - 1, S.call, millis()) || !voiceQ.push(p + 1, l - 1)) voiceRefused++;
   }
