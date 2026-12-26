@@ -47,6 +47,7 @@ static void loadSettings() {
         if (!p.isKey(key.c_str())) return false; v = p.getString(key.c_str(), "").c_str(); return true; }, st, err))
     Serial.printf("saved station settings not used: %s\n", err.c_str());
   S.digiMode = st.digi;
+  if (!strcmp(S.comment, "T-LoRa Pager")) strcpy(S.comment, "LilyGO T3");           // an early T3 took the pager's default, and kept it
   if (!p.isKey("txdbm")) S.txDbm = T3_DEFAULT_DBM;
   p.end();
 }
@@ -123,7 +124,7 @@ static void info() {
   Serial.printf("digi %d (repeated %lu), igate %d %s (sent %lu), Wi-Fi %s, fixed beacon %d\n", st.digi, (unsigned long)digi.repeated, st.igate, isUp ? "up" : "down", (unsigned long)isSent,
                 WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "not joined", st.fix);
 }
-static void sentCard(const uint8_t *f, size_t len) { sent++; bleLim.note(millis()); bleForward(f, len); wake(); }
+static void sentCard(const uint8_t *f, size_t len) { sent++; bleForward(f, len); wake(); }       // the phone's limit counts only what the phone sends
 // The phone's BEACON button. Only at a position the phone gave in the last two minutes, or one stored over USB.
 static std::string beaconNow() {
   if (S.bleTx == ax::TX_OFF) return "Not sent: Apps may transmit is Nothing";
@@ -139,7 +140,7 @@ static std::string beaconNow() {
   Serial.printf("beacon: %u bytes, result %d\n", (unsigned)len, st);
   if (st == RADIO_BUSY) return "Not sent: channel busy";
   if (st != 0) return "Not sent: radio error " + std::to_string(st);
-  sentCard(f, len);
+  bleLim.note(millis()); sentCard(f, len);
   return "Beacon sent";
 }
 static void phonePacket(const uint8_t *p, size_t l) {
@@ -157,7 +158,7 @@ static void sendWaiting() {
   const int st = radioSend(f, tn + 3, S.txDbm);
   if (st == RADIO_BUSY && ++busy < 5) { busyAt = millis(); return; }
   Serial.printf("ble: from the phone, %s: %.*s\n", st == 0 ? "sent" : "NOT sent", (int)tn, t);
-  if (st == 0) sentCard(f, tn + 3);
+  if (st == 0) { bleLim.note(millis()); sentCard(f, tn + 3); }
   blePq.pop(); busy = 0;
 }
 // The fixed station's own work: its beacon, the repeats that are due, and messages coming back from APRS-IS.

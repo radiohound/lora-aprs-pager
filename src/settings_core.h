@@ -18,6 +18,8 @@ struct PagerSettings {
   char comment[44] = "LilyGO T-Deck Plus";
 #elif defined(BOARD_TBEAM)
   char comment[44] = "LilyGO T-Beam 1W";
+#elif defined(BOARD_T3)
+  char comment[44] = "LilyGO T3";
 #else
   char comment[44] = "T-LoRa Pager";
 #endif

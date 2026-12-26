@@ -30,7 +30,7 @@ static const int T3_DEFAULT_DBM = 17;
 // Sends one packet after listening for another LoRa signal first, then listens again. 0 = sent, RADIO_BUSY, or a RadioLib error.
 static int radioSend(const uint8_t *d, size_t n, int dbm) {
   int st = radio.scanChannel() == RADIOLIB_CHANNEL_FREE ? 0 : RADIO_BUSY;
-  if (st == 0) st = radio.setOutputPower(dbm < 2 ? 2 : dbm > 20 ? 20 : dbm);
+  if (st == 0) st = radio.setOutputPower(dbm < 2 ? 2 : dbm >= 20 ? 20 : dbm > 17 ? 17 : dbm);    // the chip has no 18 or 19
   if (st == 0) st = radio.setCurrentLimit(dbm > 17 ? 140 : 100);
   if (st == 0) st = radio.transmit((uint8_t *)d, n);
   rxFlag = false;
