@@ -314,6 +314,11 @@ inline bool settingsText(const PagerSettings &s, const char *k, std::string &v) 
   while (i < j.size() && j[i] != ',' && j[i] != '}') v += j[i++];
   return true;
 }
+// LoRa Voice is not on the setup page. When the page is saved those stay as they are; without this they went back to their defaults.
+inline bool settingsNotOnPage(const PagerSettings &now, const char *k, std::string &v) {
+  for (const char *w : {"voice", "vkhz", "vsf", "vdbm", "vrate", "vgain", "vring", "vauto", "vbk", "vallow"}) if (!strcmp(k, w)) return settingsText(now, k, v);
+  return false;
+}
 // The same for settings left at their defaults.
 inline bool settingsDefaultText(const char *k, std::string &v) { return settingsText(PagerSettings(), k, v); }
 // Loading what the pager has saved. `saved(k, v)` gives a saved field. The pager's own menus save only what was changed, so ANY field may be

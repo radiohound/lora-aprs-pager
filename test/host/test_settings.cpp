@@ -154,6 +154,13 @@ int main() {
     for (auto b : bad) { M t = good(); t["vallow"] = b; PagerSettings w; expect(!parse(t, w, e), (std::string("refused list: ") + b).c_str()); }
     M t = good(); t["vallow"] = std::string(63, 'A'); PagerSettings w; expect(!parse(t, w, e), "too long");
     t["vallow"] = ""; expect(parse(t, w, e) && w.voiceAllow[0] == 0, "an empty list is fine"); t["vauto"] = "2"; expect(!parse(t, w, e), "vauto 2 refused"); }
+  { PagerSettings now; now.voiceOn = true; now.voiceKHz = 433400; now.voiceSf = 8; now.voiceDbm = 17; now.voiceRate = 1600; now.voiceGain = 20; now.voiceRing = false; now.voiceAuto = true; now.voiceBackup = false; strcpy(now.voiceAllow, "W1AW");
+    PagerSettings page; std::string err;
+    const bool ok = settingsParse([&](const char *k, std::string &v) {          // the setup page: everything but voice
+      if (settingsNotOnPage(now, k, v)) return true;
+      return settingsDefaultText(k, v); }, page, err);
+    expect(ok && page.voiceOn && page.voiceKHz == 433400 && page.voiceSf == 8 && page.voiceDbm == 17 && page.voiceRate == 1600 && page.voiceGain == 20 && !page.voiceRing && page.voiceAuto && !page.voiceBackup && !strcmp(page.voiceAllow, "W1AW"), "saving the page keeps the voice settings");
+    std::string v; expect(!settingsNotOnPage(now, "call", v) && !settingsNotOnPage(now, "volume", v), "what the page sends is taken from the page"); }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }
