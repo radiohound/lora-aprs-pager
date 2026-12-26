@@ -1,4 +1,4 @@
-// LilyGO T3 v1.6.1, first stage: listens on the LoRa APRS channel and shows what it hears. It does not transmit.
+// LilyGO T3 v1.6.1: listens on the LoRa APRS channel, shows what it hears and gives it to a paired phone. It does not transmit yet.
 // The settings are the pager's (settings_core.h), in the same flash namespace.
 #include <Arduino.h>
 #include <Preferences.h>
@@ -8,8 +8,10 @@
 #include "../messaging.h"
 #include "radio.h"
 #include "screens.h"
+#include "link.h"
+#include "phone.h"
 
-static const char *const VERSION = "t3 0.1";
+static const char *const VERSION = "t3 0.2";
 static const int PIN_BATT = 35;                          // the cell through a half divider
 static const uint32_t CARD_MS = 10000, DIM_MS = 60000, START_MS = 2500;
 
@@ -17,7 +19,8 @@ static PagerSettings S;
 static int radioState = -1;
 static unsigned long rxGood = 0, rxBad = 0;
 static uint32_t cardAt = 0, usedAt = 0, drawnAt = 0;
-static bool card = false, dim = false;
+static bool card = false, dim = false, pairShown = false;
+static double voiceMHz = 433.2;
 static float volts = -1;
 static double myLat = 0, myLon = 0;                      // a fixed position, set over USB until the phone sends one
 static bool myPos = false;
@@ -26,6 +29,7 @@ static void loadSettings() {
   Preferences p; p.begin("pgr-aprs", true); std::string err; PagerSettings x;
   if (settingsLoad([&](const char *k, std::string &v) { if (!p.isKey(k)) return false; v = p.getString(k, "").c_str(); return true; }, x, err)) S = x;
   else Serial.printf("saved settings not used: %s\n", err.c_str());
+  const double mhz = p.getString("vmhz", "433.2").toDouble(); if (loraFreqOk(mhz)) voiceMHz = loraFreqSnap(mhz);
   myPos = p.isKey("t3lat") && p.isKey("t3lon");
   if (myPos) { myLat = p.getString("t3lat", "0").toDouble(); myLon = p.getString("t3lon", "0").toDouble(); }
   p.end();
@@ -35,7 +39,7 @@ static float battVolts() {
   return mv / 16 * 2 / 1000.0f;
 }
 static void wake() { usedAt = millis(); if (dim) { dim = false; oled.dim(false); } }
-static void normal() { card = false; showNormal(S, volts, rxGood, radioState == RADIOLIB_ERR_NONE); drawnAt = millis(); }
+static void normal() { card = false; showNormal(S, volts, rxGood, radioState == RADIOLIB_ERR_NONE, blePhone()); drawnAt = millis(); }
 
 static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   const size_t skip = n > 3 && d[0] == 0x3C ? 3 : 0;
@@ -44,6 +48,7 @@ static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   Serial.printf("rx rssi=%.0f snr=%.1f (%u bytes): %s\n", rssi, snr, (unsigned)n, shown);
   const char *gt = strchr(shown, '>'), *colon = strchr(shown, ':');
   if (!gt || !colon || gt > colon || gt == shown || gt - shown > 9) return;
+  bleForward(d, n);
   rxGood++; wake(); card = true; cardAt = millis();
   const msg::Parsed pm = msg::parse(t, tn);
   if (pm.kind == msg::K_MESSAGE && !strcasecmp(pm.to, S.call)) { showMessage(pm.from, pm.text.c_str()); return; }
@@ -74,6 +79,28 @@ static void info() {
   Serial.printf("%s, call %s, radio %d, %.4f MHz SF%d %gk, good %lu, bad %lu, battery %.2f V, free memory %u B\n", VERSION, S.call, radioState,
                 S.freqMHz, S.sf, (double)S.bwKHz, rxGood, rxBad, volts, (unsigned)ESP.getFreeHeap());
 }
+// What the phone asks: G settings, P change them, L battery, B beacon, F where the phone is ("lat<tab>lon").
+static void phoneCommand(const uint8_t *p, size_t l) {
+  const std::string rest((const char *)p + 1, l - 1);
+  if (p[0] == 'F') {
+    double la, lo;
+    if (sscanf(rest.c_str(), "%lf\t%lf", &la, &lo) == 2 && la >= -90 && la <= 90 && lo >= -180 && lo <= 180) { myLat = la; myLon = lo; myPos = true; }
+  } else if (p[0] == 'L') {
+    if (volts > 2.5f) { int pct = (int)((volts - 3.3f) / 0.9f * 100); bleTell('L', std::to_string(pct < 0 ? 0 : pct > 100 ? 100 : pct)); }
+  } else if (p[0] == 'B') bleTell('M', "Not sent: this radio does not transmit yet");
+  else if (p[0] == 'P') {
+    Preferences pr; pr.begin("pgr-aprs", false); std::string err;
+    const bool ok = phoneApply(rest, S, voiceMHz, err, [&](const char *k, const char *v) { pr.putString(k, v); });
+    pr.end();
+    if (!ok) { bleTell('E', err); return; }
+    if (radioState == RADIOLIB_ERR_NONE) { radio.standby(); radioState = radioListen(S); }
+    bleTell('C', phoneText(S, voiceMHz)); wake(); normal();
+  } else if (p[0] == 'G') bleTell('C', phoneText(S, voiceMHz));
+}
+static void pairing() {
+  if (blePairing && !pairShown) { pairShown = true; wake(); card = true; cardAt = millis(); showPairing(blePass); }
+  if (blePairResult) { pairShown = false; if (blePairResult == 2 && blePhone()) bleSrv->disconnect(bleSrv->getConnId()); blePairResult = 0; normal(); }
+}
 // USB: "i" reports; "p <lat> <lon>" stores a fixed position; "p off" forgets it.
 static void command(char *c) {
   double la, lo;
@@ -103,12 +130,15 @@ void setup() {
   oled.setTextWrap(false);
   showStart(S, VERSION);
   radioState = radioListen(S);
+  bleStart();
   delay(START_MS);
   volts = battVolts(); usedAt = millis(); normal(); info();
 }
 void loop() {
   readRadio();
   serialIn();
+  bleTick();
+  pairing();
   const uint32_t now = millis();
   if (card && now - cardAt >= CARD_MS) normal();
   if (!card && now - drawnAt >= 5000) { volts = volts * 0.8f + battVolts() * 0.2f; normal(); }

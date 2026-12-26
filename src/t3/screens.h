@@ -30,7 +30,7 @@ static void showStart(const PagerSettings &s, const char *version) {
   char f[20]; snprintf(f, sizeof f, "%.3f MHz", s.freqMHz);
   oled.clearDisplay(); text(4, "K6ATV Labs", 2); text(26, "LoRa APRS", 1); text(40, f, 1); text(53, version, 1); oled.display();
 }
-static void showNormal(const PagerSettings &s, float volts, unsigned long heard, bool radioOk) {
+static void showNormal(const PagerSettings &s, float volts, unsigned long heard, bool radioOk, bool phone) {
   char batt[16] = "", f[12], line[24];
   if (volts > 2.5f) { int pct = (int)((volts - 3.3f) / 0.9f * 100); pct = pct < 0 ? 0 : pct > 100 ? 100 : pct; snprintf(batt, sizeof batt, "%.1fV %d%%", volts, pct); }
   bar(strcmp(s.call, "N0CALL") ? s.call : "NO CALL", batt);
@@ -38,6 +38,7 @@ static void showNormal(const PagerSettings &s, float volts, unsigned long heard,
   snprintf(line, sizeof line, "SF%d %gk", s.sf, (double)s.bwKHz); text(42, line, 1);
   if (radioOk) { snprintf(line, sizeof line, "heard %lu", heard); text(55, line, 1, false); }
   else text(55, "RADIO NOT FOUND", 1);
+  if (radioOk && phone) text(55, "phone on", 1, false, 78);
   oled.display();
 }
 // where: distance and direction, "" when either position is unknown (then the signal-to-noise ratio is shown).
@@ -47,6 +48,10 @@ static void showHeard(const char *call, float rssi, float snr, const char *where
   if (*where) snprintf(line, sizeof line, "%s", where); else snprintf(line, sizeof line, "SNR %.1f dB", snr);
   text(33, line, 1, false);
   wrapped(45, says, 2); oled.display();
+}
+static void showPairing(uint32_t code) {
+  char c[12]; snprintf(c, sizeof c, "%03lu %03lu", (unsigned long)(code / 1000), (unsigned long)(code % 1000));
+  bar("PAIRING", ""); text(17, "Type this code", 1); text(34, c, 2); oled.display();
 }
 static void showMessage(const char *from, const char *says) {
   bar("MESSAGE", "for you"); text(14, from, 2, false); wrapped(34, says, 3); oled.display();
