@@ -242,7 +242,7 @@ static void phoneCommand(const uint8_t *p, size_t l) {
 }
 static void pairing() {
   if (blePairing && !pairShown) { pairShown = true; wake(); card = true; cardAt = millis(); showPairing(blePass); }
-  if (blePairResult) { pairShown = false; if (blePairResult == 2 && blePhone()) bleSrv->disconnect(bleSrv->getConnId()); blePairResult = 0; normal(); }
+  if (blePairResult) { pairShown = false; if (blePairResult == 2) bleHangUp(); blePairResult = 0; normal(); }
 }
 // USB: "i" reports; "wifi on" ends Bluetooth only, for when the phone that set it isn't to hand.
 static void command(char *c) {
