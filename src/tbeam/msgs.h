@@ -1,10 +1,10 @@
 // Messages: the pager's engine (messaging.h: acks, retries, duplicates), the inbox of received ones, and canned replies. Kept in flash.
-// With a phone connected over Bluetooth the acknowledgements are left to it, so two are never sent. Included once, from main.cpp.
+// The radio answers its own messages, unless a connected app is seen doing it (inbox.h). Included once, from main.cpp.
 #pragma once
 #include <LittleFS.h>
 #include "../messaging.h"
+#include "../inbox.h"
 
-static msg::Messenger M;
 static bool msgStore = false;
 static uint32_t replySeq = 0; static bool replyTold = false;       // the reply being followed, and whether "sent" has been said
 static void wake();
@@ -85,7 +85,7 @@ static void msgTick() {
   if (radioState == RADIOLIB_ERR_NONE && strcmp(S.call, "N0CALL") && txBack.allowed(now)) {
     M.setCall(S.call);
     if (M.nextTx(now, it)) {
-      if (it.isAck && view.btPhone && bleSubscribed) M.txDone(true, now);          // the phone answers
+      if (it.isAck && bleInbox.leaveAcks()) M.txDone(true, now);          // the connected app answers itself
       else {
         const std::string t = msg::tnc2(S.call, TOCALL, it.direct ? "" : S.path, it.info);
         unsigned char f[260]; int r = -1;
@@ -103,6 +103,11 @@ static void msgTick() {
   if (replySeq) {
     const msg::Msg *x = M.find(replySeq);
     if (x && x->state == msg::S_FAILED) { char b[22]; snprintf(b, sizeof b, "No ack from %s", x->peer); replySeq = 0; msgNotice("Not delivered", b); }
+  }
+  // one shown on this screen has been read (the phone's list goes by it)
+  if (!screenOff && (menu.sc == SC_MSG || menu.sc == SC_REPLY)) {
+    const std::vector<size_t> v = inbox();
+    if (menu.msg >= 0 && menu.msg < (int)v.size() && !M.m[v[menu.msg]].read) { M.m[v[menu.msg]].read = true; M.changed = true; }
   }
   static uint32_t changedAt = 0;
   if (M.changed) { if (!changedAt) changedAt = now | 1; if (now - changedAt > 3000) { msgSave(); M.changed = false; changedAt = 0; } }

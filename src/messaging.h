@@ -258,6 +258,10 @@ public:
   void noteTx(uint32_t now) { lastTxAt = now ? now : 1; }          // any of our transmissions (a beacon too) keeps the 3 s gap
   // seconds until the next try (0 if due or not waiting)
   uint32_t secondsToRetry(const Msg &x, uint32_t now) const { return (x.state == S_WAIT && !due(now, x.nextAt)) ? (x.nextAt - now + 999) / 1000 : 0; }
+  // Send again one of ours that did not get there.
+  void again(uint32_t seq, uint32_t now) { for (auto &x : m) if (x.seq == seq && x.out && !x.open() && x.state != S_ACKED) { x.state = S_QUEUED; x.tries &= TRY_FAST; x.nextAt = now; changed = true; } }
+  // An ack or rej of one of ours that a phone got from the internet.
+  void netAck(const char *from, const char *id, bool rejected) { settle(from, id, rejected ? S_REJECTED : S_ACKED); }
   void cancel(uint32_t seq) { for (auto &x : m) if (x.seq == seq && x.open()) { x.state = S_CANCELLED; changed = true; } }
 
   // ---- conversations ----

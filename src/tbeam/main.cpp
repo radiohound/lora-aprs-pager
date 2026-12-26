@@ -119,6 +119,8 @@ static void gpsSend(const char *body) {
 }
 // Position (GGA), satellites used (GSA), satellites in view (GSV) and time and speed (RMC); nothing else.
 static void gpsSetOutput() { gpsSend("PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0"); }
+#include "../messaging.h"
+static msg::Messenger M;                   // the messages (msgs.h)
 #include "tnc.h"
 #include "msgs.h"
 // A packet: into the station list if it carries a position, and shown on the display, which it wakes.
@@ -341,6 +343,13 @@ static void beaconTick() {
   }
 }
 static void phoneSettings(const uint8_t *p, size_t l) {
+  if (ibx::isCommand(p[0])) {
+    M.setCall(S.call);
+    const std::string r = ibx::command(M, bleInbox, p, l, millis(), msgEpoch(), S.bleTx != ax::TX_OFF);
+    if (p[0] == 'N') bleTell('N', r);
+    if (p[0] != 'I' && !screenOff) redraw();
+    return;
+  }
   if (p[0] == 'L') {                                  // the battery, for the phone's top line
     updateView();
     if (view.battPct >= 0) bleTell('L', std::to_string(view.battPct));

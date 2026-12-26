@@ -186,6 +186,13 @@ static void bleTell(char what, const std::string &text) {
 static void pvCommand(const uint8_t *p, size_t l);
 static void bleSettingsFrame(const uint8_t *p, size_t l) {
   if (l >= 1 && (p[0] == 'V' || p[0] == 'T')) { pvCommand(p, l); return; }
+  if (l >= 1 && ibx::isCommand(p[0])) {
+    M.setCall(S.call);
+    const std::string r = ibx::command(M, bleInbox, p, l, millis(), epochNow(), S.bleTx != ax::TX_OFF);
+    if (p[0] == 'N') bleTell('N', r);
+    if (p[0] != 'I') { dirty = true; ui.dirty = true; }
+    return;
+  }
   if (l >= 1 && p[0] == 'L') {                                             // the battery, for the phone's top line: "82", "82+" charging
     if (batPct >= 0) bleTell('L', std::to_string(batPct) + (batCharging ? "+" : ""));
     return;
@@ -264,6 +271,15 @@ static void bleTick() {
   if (!pairSay.empty() && !speechOn && !msgSoundDue) { speakDue = speakText(pairSay); msgSoundDue = SOUND_SAY; pairSay.clear(); }   // waits while something is still being said      // shown big, for 30 s
   // what the phone wrote: KISS frames -> text -> the rules -> the queue for the radio
   uint8_t b[256]; size_t n;
+  // the messages the phone has not been told of, one at a time
+  if (!bleSrv->getConnectedCount()) bleInbox.stop();
+  static uint32_t toldAt = 0; std::string told;
+  if (millis() - toldAt >= 30 && bleInbox.next(M, told)) {
+    toldAt = millis();
+    const std::string r = "I" + told; static uint8_t k[300];
+    const size_t kn = ax::kissEncode((const uint8_t *)r.data(), r.size(), k, sizeof k); if (kn) k[1] = BLE_SETTINGS_CMD;
+    if (kn && bleOut.push(k, kn)) bleInbox.told();
+  }
   while ((n = bleIn.pop(b, sizeof b)) > 0) {
     bleDec.feed(b, n, [](uint8_t cmd, const uint8_t *p, size_t l) {
       if ((cmd & 0x0F) == BLE_SETTINGS_CMD) { bleSettingsFrame(p, l); return; }
@@ -271,6 +287,7 @@ static void bleTick() {
       char t[400]; const size_t tn = ax::ax25ToTnc2(p, l, t, sizeof t); bleFromPhone++;
       const ax::Verdict v = tn ? ax::phoneMayTransmit((ax::PhoneTx)S.bleTx, S.call, t, tn) : ax::V_NOT_PACKET;
       if (v != ax::V_OK) { bleRefused++; bleLastVerdict = v; Serial.printf("ble: refused: %s\n", ax::verdictText(v)); return; }
+      bleInbox.fromApp(M, t, tn);
       if (!blePq.push(t, tn)) { bleRefused++; bleLastVerdict = ax::V_TOO_LONG; }
     });
   }

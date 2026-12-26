@@ -79,6 +79,7 @@ static void rxApply();
 #endif
 #include <LittleFS.h>
 #include "messaging.h"
+#include "inbox.h"
 #include "clock.h"
 #include "ubx.h"
 #include "ui_icons.h"
@@ -519,6 +520,7 @@ static void bleCycleTest(int n);
 static void bleLeakStages();
 
 static msg::Messenger M;                       // conversations, acks, retries (src/messaging.h)
+static ibx::Feed bleInbox;                     // the same messages, shared with a phone (inbox.h)
 
 extern const uint8_t emojiBin[] asm("_binary_src_emoji18_bin_start");      // 18 x 18 emoticon pictures (src/emoji18.bin)
 #include "symbols.h"
@@ -4633,11 +4635,14 @@ void loop() {
   if (radioOk && M.callOk() && txBack.allowed(millis()) && !vcOnVoice) {            // while the radio is failing, queued messages wait without using up tries
     msg::TxItem it;
     if (M.nextTx(millis(), it)) {
+      if (it.isAck && bleInbox.leaveAcks()) M.txDone(true, millis());        // the connected app answers itself
+      else {
       if (!ui.active() && !it.direct) { say(it.isAck ? "Sending ack..." : "Sending message..."); if (screenState != 2) render(); }      // voice call control is quiet
       int r = txEngineItem(it); M.txDone(r == 0, millis());
       if (r == 0 && it.isAck) { vcHost.ackSent(it.to, millis()); vcApply(); }          // LoRa Voice: our ack of their "VOICE OK" is out
       if (r == 2) { if (txBack.buzz()) haptic.play(H_ERROR); } else if (r == 0 && !it.isAck) haptic.play(H_TICK);
       ui.dirty = true; dirty = true;
+      }
     }
   }
   digiTick();

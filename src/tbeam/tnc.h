@@ -17,6 +17,7 @@
 #include <BLEUtils.h>
 #undef private
 #include "../blelink.h"
+#include "../inbox.h"
 #include "btrules.h"
 #include "voice.h"
 
@@ -79,6 +80,7 @@ static void bleStop() {
   Serial.println("ble: off");
 }
 // A packet heard or sent, to the phone if the chosen mode wants it. f: the LoRa frame (3C FF 01 + text) or the text alone.
+static ibx::Feed bleInbox;                 // the messages, shared with a phone that asks for them (inbox.h); msgs.h fills it
 static void bleForward(const unsigned char *f, size_t n) {
   if (!bleRunning || !bleSubscribed || !bleSrv->getConnectedCount()) return;
   if (n >= 3 && f[0] == 0x3C && f[1] == 0xFF && f[2] == 0x01) { f += 3; n -= 3; }
@@ -107,7 +109,7 @@ static void bleVoice(const uint8_t *p, size_t l) {
     uint8_t r[16] = {'S', (uint8_t)voiceOn, (uint8_t)why}, k[36];          // then this radio's call sign: the phone's must match
     const size_t cl = strnlen(S.call, 9); memcpy(r + 3, S.call, cl);
     const size_t kn = vm::frame(r, 3 + cl, k, sizeof k); if (kn) bleOut.push(k, kn);
-  } else if (l >= 1 && (p[0] == 'G' || p[0] == 'P' || p[0] == 'B' || p[0] == 'L')) {
+  } else if (l >= 1 && (p[0] == 'G' || p[0] == 'P' || p[0] == 'B' || p[0] == 'L' || ibx::isCommand(p[0]))) {
     phoneSettings(p, l);
   } else if (l > 1 && p[0] == 'T' && voiceOn) {
     if (!voiceGate.allow(p + 1, l - 1, S.call, millis()) || !voiceQ.push(p + 1, l - 1)) voiceRefused++;
@@ -129,6 +131,7 @@ static int bleTick(bool blocked) {
   if (!bleRunning) return 0;
   int tell = 0;
   const uint32_t c = bleSrv->getConnectedCount();
+  if (!c) bleInbox.stop();
   if (c != bleConnPrev) {
     Serial.printf("ble: a phone %s\n", c > bleConnPrev ? "connected" : "disconnected");
     if (c < bleConnPrev) { bleSubscribed = false; bleOut.clear(); bleDec.reset(); delay(50); BLEDevice::startAdvertising(); }
@@ -150,6 +153,7 @@ static int bleTick(bool blocked) {
     char t[400]; const size_t tn = ax::ax25ToTnc2(p, l, t, sizeof t); bleFromPhone++;
     const ax::Verdict v = tn ? ax::phoneMayTransmit((ax::PhoneTx)S.bleTx, S.call, t, tn) : ax::V_NOT_PACKET;
     if (v != ax::V_OK) { bleRefused++; Serial.printf("ble: refused: %s\n", ax::verdictText(v)); return; }
+    bleInbox.fromApp(M, t, tn);
     if (!blePq.push(t, tn)) bleRefused++;
   });
   if (voiceOn && (!c || millis() - voiceAt > vm::KEEPALIVE_MS)) voiceStop(S);
