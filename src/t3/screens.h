@@ -40,10 +40,12 @@ static void showNormal(const PagerSettings &s, float volts, unsigned long heard,
   else text(55, "RADIO NOT FOUND", 1);
   oled.display();
 }
-static void showHeard(const char *call, float rssi, float snr, const char *says) {
+// where: distance and direction, "" when either position is unknown (then the signal-to-noise ratio is shown).
+static void showHeard(const char *call, float rssi, float snr, const char *where, const char *says) {
   char r[12], line[24]; snprintf(r, sizeof r, "%.0f dBm", rssi); bar("HEARD", r);
   text(14, call, 2, false);
-  snprintf(line, sizeof line, "SNR %.1f dB", snr); text(33, line, 1, false);
+  if (*where) snprintf(line, sizeof line, "%s", where); else snprintf(line, sizeof line, "SNR %.1f dB", snr);
+  text(33, line, 1, false);
   wrapped(45, says, 2); oled.display();
 }
 static void showMessage(const char *from, const char *says) {
