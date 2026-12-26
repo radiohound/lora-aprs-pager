@@ -119,6 +119,7 @@ static void readRadio() {
 static void info() {
   Serial.printf("%s, call %s, radio %d, %.4f MHz SF%d %gk, good %lu, bad %lu, sent %lu, %d dBm, battery %.2f V, free memory %u B, lowest %u B\n", VERSION, S.call, radioState,
                 S.freqMHz, S.sf, (double)S.bwKHz, rxGood, rxBad, (unsigned long)sent, S.txDbm, volts, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+  Serial.printf("ble: advertising %d, phone %d, setup network %d\n", NimBLEDevice::getAdvertising()->isAdvertising(), blePhone(), setupOn);
   Serial.printf("digi %d (repeated %lu), igate %d %s (sent %lu), Wi-Fi %s, fixed beacon %d\n", st.digi, (unsigned long)digi.repeated, st.igate, isUp ? "up" : "down", (unsigned long)isSent,
                 WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "not joined", st.fix);
 }

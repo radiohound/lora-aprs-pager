@@ -62,8 +62,8 @@ static void bleStart() {
   in->setCallbacks(&bleWriteCb);
   svc->start();
   NimBLEAdvertising *adv = NimBLEDevice::getAdvertising(); adv->addServiceUUID(BLE_SVC); adv->enableScanResponse(true); adv->setName(bleName);
-  adv->start();
-  Serial.printf("ble: advertising as %s\n", bleName);
+  const bool on = adv->start();
+  Serial.printf("ble: %s as %s\n", on ? "advertising" : "ADVERTISING FAILED", bleName);
 }
 static bool blePhone() { return bleSrv && bleSrv->getConnectedCount() > 0; }
 static bool bleListening() { return blePhone() && bleSubscribed && bleSecure; }
