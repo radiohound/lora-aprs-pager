@@ -1,11 +1,13 @@
 // LilyGO T3 v1.6.1: listens on the LoRa APRS channel, shows what it hears and gives it to a paired phone,
-// and sends what the phone asks: its packets, and a beacon at the phone's position.
+// and sends what the phone asks: its packets, and a beacon at the phone's position. As a fixed station (station.h) it also
+// beacons from a set place, digipeats and gates to APRS-IS over Wi-Fi, with no phone.
 // The settings are the pager's (settings_core.h), in the same flash namespace.
 #include <Arduino.h>
 #include <Preferences.h>
 #include <string>
 #include "../aprs.h"
 #include "../beacontext.h"
+#include "../digipeat.h"
 #include "../geo.h"
 #include "../messaging.h"
 #include "radio.h"
@@ -13,8 +15,10 @@
 #include "link.h"
 #include "phone.h"
 #include "voice.h"
+#include "net.h"
+#include "setup.h"
 
-static const char *const VERSION = "t3 0.4";
+static const char *const VERSION = "t3 0.5";
 static const int PIN_BATT = 35;                          // the cell through a half divider
 static const uint32_t CARD_MS = 10000, DIM_MS = 60000, START_MS = 2500;
 
@@ -27,14 +31,22 @@ static float volts = -1;
 static double myLat = 0, myLon = 0;                      // a fixed position, set over USB until the phone sends one
 static bool myPos = false;
 static uint32_t posAt = 0, sent = 0;                      // when the phone last said where it is
+static Station st;
+static dg::Digi digi;
+static gate::Heard heardRf;
+static bl::SendLimiter netLim;                            // from the internet to the air: 8 a minute
+static uint32_t beaconAt = 30000;                         // the fixed beacon: first half a minute after power-on
 
 static void loadSettings() {
   Preferences p; p.begin("pgr-aprs", true); std::string err; PagerSettings x;
   if (settingsLoad([&](const char *k, std::string &v) { if (!p.isKey(k)) return false; v = p.getString(k, "").c_str(); return true; }, x, err)) S = x;
   else Serial.printf("saved settings not used: %s\n", err.c_str());
   const double mhz = p.getString("vmhz", "433.2").toDouble(); if (loraFreqOk(mhz)) voiceMHz = loraFreqSnap(mhz);
-  myPos = p.isKey("t3lat") && p.isKey("t3lon");
-  if (myPos) { myLat = p.getString("t3lat", "0").toDouble(); myLon = p.getString("t3lon", "0").toDouble(); }
+  if (!stationParse([&](const char *k, std::string &v) {
+        const std::string key = !strcmp(k, "fixlat") ? "t3lat" : !strcmp(k, "fixlon") ? "t3lon" : std::string("t3") + k;
+        if (!p.isKey(key.c_str())) return false; v = p.getString(key.c_str(), "").c_str(); return true; }, st, err))
+    Serial.printf("saved station settings not used: %s\n", err.c_str());
+  S.digiMode = st.digi;
   if (!p.isKey("txdbm")) S.txDbm = T3_DEFAULT_DBM;
   p.end();
 }
@@ -43,7 +55,17 @@ static float battVolts() {
   return mv / 16 * 2 / 1000.0f;
 }
 static void wake() { usedAt = millis(); if (dim) { dim = false; oled.dim(false); } }
-static void normal() { card = false; showNormal(S, volts, rxGood, radioState == RADIOLIB_ERR_NONE, blePhone()); drawnAt = millis(); }
+static void normal() {
+  char doing[16] = ""; snprintf(doing, sizeof doing, "%s%s", st.digi ? " DIGI" : "", !st.igate || st.bleOnly ? "" : isUp ? " IGATE" : " no-net");
+  card = false; showNormal(S, volts, rxGood, radioState == RADIOLIB_ERR_NONE, blePhone(), doing, setupOn ? apName : nullptr, apPass); drawnAt = millis();
+}
+static bool haveCall() { return strcmp(S.call, "N0CALL") != 0; }
+// Where this station is, for distances: the phone's word if it is fresh, else the fixed place.
+static bool whereAmI(double &la, double &lo) {
+  if (myPos && (!posAt || millis() - posAt < 120000)) { la = myLat; lo = myLon; return true; }
+  if (st.have) { la = st.lat; lo = st.lon; return true; }
+  return false;
+}
 
 static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   const size_t skip = n > 3 && d[0] == 0x3C ? 3 : 0;
@@ -53,6 +75,15 @@ static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   const char *gt = strchr(shown, '>'), *colon = strchr(shown, ':');
   if (!gt || !colon || gt > colon || gt == shown || gt - shown > 9) return;
   bleForward(d, n);
+  char from[10]; memcpy(from, shown, gt - shown); from[gt - shown] = 0;
+  heardRf.note(from, millis());
+  if (st.igate && haveCall()) { std::string line; if (gate::toIs(t, tn, S.call, line)) isSend(line); }
+  if (st.digi && haveCall()) {
+    digi.heard(d, n);
+    AprsPos dp; const bool hasPos = aprsParse(d, n, dp);
+    const dg::Why w = digi.consider(d, n, S.call, (dg::Mode)st.digi, S.digiMoving, S.moveMetres, hasPos, hasPos ? dp.lat : 0, hasPos ? dp.lon : 0, millis(), esp_random() & 0xFFFF);
+    if (w != dg::OK) Serial.printf("digi: not repeated: %s\n", dg::whyText(w));
+  }
   rxGood++; wake(); card = true; cardAt = millis();
   const msg::Parsed pm = msg::parse(t, tn);
   if (pm.kind == msg::K_MESSAGE && !strcasecmp(pm.to, S.call)) { showMessage(pm.from, pm.text.c_str()); return; }
@@ -61,8 +92,9 @@ static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
   char where[24] = "";
   if (aprsParse(d, n, pos)) {
     says = pos.comment;
-    if (myPos) {
-      const double mi = geoDistKm(myLat, myLon, pos.lat, pos.lon) / 1.609344, deg = geoBearing(myLat, myLon, pos.lat, pos.lon);
+    double la, lo;
+    if (whereAmI(la, lo)) {
+      const double mi = geoDistKm(la, lo, pos.lat, pos.lon) / 1.609344, deg = geoBearing(la, lo, pos.lat, pos.lon);
       snprintf(where, sizeof where, mi < 10 ? "%.1f mi %s %03d" : "%.0f mi %s %03d", mi, geoCompass(deg), (int)(deg + 0.5) % 360);
     }
   }
@@ -85,8 +117,10 @@ static void readRadio() {
   else if (n) rxBad++;
 }
 static void info() {
-  Serial.printf("%s, call %s, radio %d, %.4f MHz SF%d %gk, good %lu, bad %lu, sent %lu, %d dBm, battery %.2f V, free memory %u B\n", VERSION, S.call, radioState,
-                S.freqMHz, S.sf, (double)S.bwKHz, rxGood, rxBad, (unsigned long)sent, S.txDbm, volts, (unsigned)ESP.getFreeHeap());
+  Serial.printf("%s, call %s, radio %d, %.4f MHz SF%d %gk, good %lu, bad %lu, sent %lu, %d dBm, battery %.2f V, free memory %u B, lowest %u B\n", VERSION, S.call, radioState,
+                S.freqMHz, S.sf, (double)S.bwKHz, rxGood, rxBad, (unsigned long)sent, S.txDbm, volts, (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMinFreeHeap());
+  Serial.printf("digi %d (repeated %lu), igate %d %s (sent %lu), Wi-Fi %s, fixed beacon %d\n", st.digi, (unsigned long)digi.repeated, st.igate, isUp ? "up" : "down", (unsigned long)isSent,
+                WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "not joined", st.fix);
 }
 static void sentCard(const uint8_t *f, size_t len) { sent++; bleLim.note(millis()); bleForward(f, len); wake(); }
 // The phone's BEACON button. Only at a position the phone gave in the last two minutes, or one stored over USB.
@@ -94,11 +128,12 @@ static std::string beaconNow() {
   if (S.bleTx == ax::TX_OFF) return "Not sent: Apps may transmit is Nothing";
   if (voiceOn) return "Not sent: voice is on";
   if (radioState != RADIOLIB_ERR_NONE) return "Not sent: radio not found";
-  if (!strcmp(S.call, "N0CALL")) return "Not sent: set a call sign";
-  if (!myPos || (posAt && millis() - posAt > 120000)) return "Not sent: no position from the phone yet";
+  if (!haveCall()) return "Not sent: set a call sign";
+  double la, lo;
+  if (!whereAmI(la, lo)) return "Not sent: no position from the phone yet";
   if (!bleLim.allow(millis())) return "Not sent: too many in a minute";
   uint8_t f[200];
-  const size_t len = aprsBuildBeacon(f, sizeof f, S.call, "APZPGR", S.path, myLat, myLon, S.table, S.sym, S.comment);
+  const size_t len = aprsBuildBeacon(f, sizeof f, S.call, "APZPGR", S.path, la, lo, S.table, S.sym, S.comment);
   const int st = len ? radioSend(f, len, S.txDbm) : -1;
   Serial.printf("beacon: %u bytes, result %d\n", (unsigned)len, st);
   if (st == RADIO_BUSY) return "Not sent: channel busy";
@@ -124,6 +159,72 @@ static void sendWaiting() {
   if (st == 0) sentCard(f, tn + 3);
   blePq.pop(); busy = 0;
 }
+// The fixed station's own work: its beacon, the repeats that are due, and messages coming back from APRS-IS.
+static void fixedTick() {
+  static bool wasUp = false;
+  if (isUp != wasUp) { wasUp = isUp; if (!card) normal(); }
+  if (radioState != RADIOLIB_ERR_NONE || voiceOn || !haveCall()) { digi.clear(); return; }
+  if (st.fix && st.have && (int32_t)(millis() - beaconAt) >= 0) {
+    static uint8_t f[200];
+    const size_t len = aprsBuildBeacon(f, sizeof f, S.call, "APZPGR", S.path, st.lat, st.lon, S.table, S.sym, S.comment);
+    const int r = len ? radioSend(f, len, S.txDbm) : -1;
+    Serial.printf("fixed beacon: result %d\n", r);
+    beaconAt = millis() + (r == RADIO_BUSY ? 10000UL : (uint32_t)st.fixMin * 60000UL);
+    if (r == 0) {
+      sentCard(f, len);
+      static uint8_t g[200]; const size_t gl = aprsBuildBeacon(g, sizeof g, S.call, "APZPGR", "TCPIP*", st.lat, st.lon, S.table, S.sym, S.comment);
+      if (st.igate && gl > 3) isSend(std::string((const char *)g + 3, gl - 3));         // the iGate puts itself on the map
+    }
+  }
+  if (st.digi) if (dg::Job *j = digi.due(millis())) {
+    const int r = radioSend((const uint8_t *)j->text, j->len, S.txDbm);
+    Serial.printf("digi: %s: %s\n", r == 0 ? "repeated" : r == RADIO_BUSY ? "busy" : "FAILED", j->text + 3);
+    if (r == 0) { sentCard((const uint8_t *)j->text, j->len); digi.sent(j, millis()); } else digi.busy(j, millis(), esp_random() & 0xFFFF);
+  }
+  static IsIn m;
+  if (isInQ && xQueueReceive(isInQ, &m, 0) == pdTRUE && st.igate && st.toRf) {
+    std::string out;
+    if (gate::toRf(m.line, S.call, "APZPGR", heardRf, millis(), out) && netLim.allow(millis())) {
+      static uint8_t f[260]; f[0] = 0x3C; f[1] = 0xFF; f[2] = 0x01; memcpy(f + 3, out.data(), out.size());
+      const int r = radioSend(f, out.size() + 3, S.txDbm);
+      Serial.printf("igate: to RF, %s: %s\n", r == 0 ? "sent" : "NOT sent", out.c_str());
+      if (r == 0) { netLim.note(millis()); sentCard(f, out.size() + 3); }
+    }
+  }
+}
+// Wi-Fi and APRS-IS as the settings now say.
+static void netApply() {
+  static std::string ssid, pass;
+  const bool gating = st.igate && !st.bleOnly;
+  if (st.bleOnly) setupStop();
+  if (gating && !st.ssid.empty()) {
+    if (st.ssid != ssid || st.pass != pass || !(WiFi.getMode() & WIFI_STA)) {
+      ssid = st.ssid; pass = st.pass;
+      WiFi.persistent(false); WiFi.enableSTA(true); WiFi.setSleep(true); WiFi.setAutoReconnect(true); WiFi.begin(ssid.c_str(), pass.c_str());
+    }
+  } else if (WiFi.getMode() & WIFI_STA) { WiFi.disconnect(); WiFi.enableSTA(false); ssid.clear(); }
+  isUse(gating && haveCall(), st.server.c_str(), S.call);
+  if (st.bleOnly && WiFi.getMode() != WIFI_OFF) WiFi.mode(WIFI_OFF);
+}
+static std::string webValue(const char *key) {
+  if (stationKey(key)) return stationText(st, key);
+  std::string v; return settingsText(S, key, v) ? v : std::string();
+}
+static bool applyAll(const std::string &text, std::string &err) {
+  Preferences pr; pr.begin("pgr-aprs", false);
+  const bool ok = phoneApply(text, S, voiceMHz, st, err, [&](const char *k, const char *v) { pr.putString(k, v); });
+  pr.end();
+  if (!ok) return false;
+  if (radioState == RADIOLIB_ERR_NONE) { if (voiceOn) voiceRadio(); else { radio.standby(); radioState = radioListen(S); } }
+  digi.clear(); beaconAt = millis() + 5000; netApply(); wake(); normal();
+  return true;
+}
+// The settings, with how the station is doing.
+static std::string settingsNow() {
+  return phoneText(S, voiceMHz, st) + "wip=" + (WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "") +
+         "\nigst=" + (!st.igate || st.bleOnly ? "" : !isUp ? "not connected" : isVerified ? "connected" : "not verified") +
+         "\nrpt=" + std::to_string(digi.repeated) + "\nigsent=" + std::to_string((uint32_t)isSent) + "\n";
+}
 // What the phone asks: G settings, P change them, L battery, B beacon, F where the phone is ("lat<tab>lon").
 static void phoneCommand(const uint8_t *p, size_t l) {
   const std::string rest((const char *)p + 1, l - 1);
@@ -135,30 +236,18 @@ static void phoneCommand(const uint8_t *p, size_t l) {
     if (volts > 2.5f) { int pct = (int)((volts - 3.3f) / 0.9f * 100); bleTell('L', std::to_string(pct < 0 ? 0 : pct > 100 ? 100 : pct)); }
   } else if (p[0] == 'B') bleTell('M', beaconNow());
   else if (p[0] == 'P') {
-    Preferences pr; pr.begin("pgr-aprs", false); std::string err;
-    const bool ok = phoneApply(rest, S, voiceMHz, err, [&](const char *k, const char *v) { pr.putString(k, v); });
-    pr.end();
-    if (!ok) { bleTell('E', err); return; }
-    if (radioState == RADIOLIB_ERR_NONE) { if (voiceOn) voiceRadio(); else { radio.standby(); radioState = radioListen(S); } }
-    bleTell('C', phoneText(S, voiceMHz)); wake(); normal();
-  } else if (p[0] == 'G') bleTell('C', phoneText(S, voiceMHz));
+    std::string err;
+    if (!applyAll(rest, err)) bleTell('E', err); else bleTell('C', settingsNow());
+  } else if (p[0] == 'G') bleTell('C', settingsNow());
 }
 static void pairing() {
   if (blePairing && !pairShown) { pairShown = true; wake(); card = true; cardAt = millis(); showPairing(blePass); }
   if (blePairResult) { pairShown = false; if (blePairResult == 2 && blePhone()) bleSrv->disconnect(bleSrv->getConnId()); blePairResult = 0; normal(); }
 }
-// USB: "i" reports; "p <lat> <lon>" stores a fixed position; "p off" forgets it.
+// USB: "i" reports; "wifi on" ends Bluetooth only, for when the phone that set it isn't to hand.
 static void command(char *c) {
-  double la, lo;
-  if (c[0] == 'i') { info(); return; }
-  if (c[0] != 'p') return;
-  Preferences p; p.begin("pgr-aprs", false);
-  if (!strcmp(c, "p off")) { p.remove("t3lat"); p.remove("t3lon"); myPos = false; Serial.println("position forgotten"); }
-  else if (sscanf(c + 1, "%lf %lf", &la, &lo) == 2 && la >= -90 && la <= 90 && lo >= -180 && lo <= 180) {
-    p.putString("t3lat", String(la, 5)); p.putString("t3lon", String(lo, 5)); myLat = la; myLon = lo; myPos = true;
-    Serial.printf("position %.5f %.5f stored\n", la, lo);
-  } else Serial.println("p <lat> <lon>, or p off");
-  p.end();
+  if (c[0] == 'i') info();
+  else if (!strcmp(c, "wifi on")) { std::string err; if (applyAll("bleonly=0\n", err)) { setupStart(); Serial.println("Wi-Fi allowed again"); } else Serial.println(err.c_str()); }
 }
 static void serialIn() {
   static char line[64]; static size_t n = 0;
@@ -177,6 +266,7 @@ void setup() {
   showStart(S, VERSION);
   radioState = radioListen(S);
   bleStart();
+  isStart(); if (!st.bleOnly) setupStart(); netApply();
   delay(START_MS);
   volts = battVolts(); usedAt = millis(); normal(); info();
 }
@@ -187,6 +277,8 @@ void loop() {
   pairing();
   sendWaiting();
   voiceTick(S);
+  fixedTick();
+  if (setupTick() && !card) normal();
   const uint32_t now = millis();
   if (card && now - cardAt >= CARD_MS) normal();
   if (!card && now - drawnAt >= 5000) { volts = volts * 0.8f + battVolts() * 0.2f; normal(); }

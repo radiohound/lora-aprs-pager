@@ -30,12 +30,19 @@ static void showStart(const PagerSettings &s, const char *version) {
   char f[20]; snprintf(f, sizeof f, "%.3f MHz", s.freqMHz);
   oled.clearDisplay(); text(4, "K6ATV Labs", 2); text(26, "LoRa APRS", 1); text(40, f, 1); text(53, version, 1); oled.display();
 }
-static void showNormal(const PagerSettings &s, float volts, unsigned long heard, bool radioOk, bool phone) {
+// doing: " DIGI IGATE" and the like. setup/pass: the setup network's, while it is up.
+static void showNormal(const PagerSettings &s, float volts, unsigned long heard, bool radioOk, bool phone, const char *doing, const char *setup, const char *pass) {
   char batt[16] = "", f[12], line[24];
   if (volts > 2.5f) { int pct = (int)((volts - 3.3f) / 0.9f * 100); pct = pct < 0 ? 0 : pct > 100 ? 100 : pct; snprintf(batt, sizeof batt, "%.1fV %d%%", volts, pct); }
   bar(strcmp(s.call, "N0CALL") ? s.call : "NO CALL", batt);
-  snprintf(f, sizeof f, "%.3f", s.freqMHz); text(17, f, 3);
-  snprintf(line, sizeof line, "SF%d %gk", s.sf, (double)s.bwKHz); text(42, line, 1);
+  if (setup) {
+    snprintf(line, sizeof line, "Wi-Fi  %s", setup); text(15, line, 1, false);
+    snprintf(line, sizeof line, "pass   %s", pass); text(27, line, 1, false);
+    text(39, "page   192.168.4.1", 1, false);
+  } else {
+    snprintf(f, sizeof f, "%.3f", s.freqMHz); text(17, f, 3);
+    snprintf(line, sizeof line, "SF%d %gk%s", s.sf, (double)s.bwKHz, doing); text(42, line, 1);
+  }
   if (radioOk) { snprintf(line, sizeof line, "heard %lu", heard); text(55, line, 1, false); }
   else text(55, "RADIO NOT FOUND", 1);
   if (radioOk && phone) text(55, "phone on", 1, false, 78);
