@@ -1,7 +1,7 @@
 // Bluetooth LE (KISS, github.com/hessu/aprs-specs BLE-KISS-API.md) for the T3, with the pairing rules of the other radios: a random
 // passkey shown on the screen, and nothing to or from a phone that has not typed it. The ESP32 of this board has the Bluedroid
 // library, not the NimBLE one of the S3 radios, so this is its own file; the framing is shared (ax25kiss.h, blelink.h).
-// So far a phone gets what is heard, and reads and changes the settings. Nothing is transmitted.
+// A phone gets what is heard, reads and changes the settings, and may have packets sent, within the other radios' rules (ax25kiss.h).
 #pragma once
 #include <esp_mac.h>
 #include <string>
@@ -19,9 +19,11 @@ static bl::ByteRing<2048> bleIn, bleOut;
 static ax::KissDecoder bleDec;
 static volatile uint32_t blePass = 0; static volatile bool blePairing = false; static volatile int blePairResult = 0;
 static uint32_t bleWas = 0;
+static bl::PhoneQueue blePq; static bl::SendLimiter bleLim;      // the phone's packets waiting for the radio; 8 a minute
 static char bleName[28];
 
 static void phoneCommand(const uint8_t *p, size_t l);      // main.cpp: a KISS command 6 frame
+static void phonePacket(const uint8_t *p, size_t l);       // main.cpp: a packet to send, AX.25
 
 struct BleWriteCb : BLECharacteristicCallbacks {           // the permission below lets only a paired link get here
   void onWrite(BLECharacteristic *c) override { auto v = c->getValue(); bleIn.push((const uint8_t *)v.c_str(), v.length()); }
@@ -74,13 +76,13 @@ static void bleTick() {
   const uint32_t c = bleSrv->getConnectedCount();
   if (c != bleWas) {
     Serial.printf("ble: a phone %s\n", c > bleWas ? "connected" : "disconnected");
-    if (c < bleWas) { bleOut.clear(); bleIn.clear(); bleDec.reset(); blePairing = false; bleCccd->setNotifications(false); delay(50); BLEDevice::startAdvertising(); }
+    if (c < bleWas) { bleOut.clear(); bleIn.clear(); bleDec.reset(); blePq.clear(); blePairing = false; bleCccd->setNotifications(false); delay(50); BLEDevice::startAdvertising(); }
     bleWas = c;
   }
   uint8_t b[256]; size_t n;
   while ((n = bleIn.pop(b, sizeof b)) > 0) bleDec.feed(b, n, [](uint8_t cmd, const uint8_t *p, size_t l) {
     if ((cmd & 0x0F) == 0x06 && l) phoneCommand(p, l);
-    else if ((cmd & 0x0F) == 0 && l) Serial.println("ble: a packet from the phone was NOT sent: this firmware does not transmit yet");
+    else if ((cmd & 0x0F) == 0 && l) phonePacket(p, l);
   });
   if (bleOut.size() && bleListening()) {                   // a notification at a time
     const uint16_t mtu = bleSrv->getPeerMTU(bleSrv->getConnId()); const size_t chunk = mtu > 23 ? (mtu - 3 < 180 ? mtu - 3 : 180) : 20;

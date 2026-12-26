@@ -1,4 +1,4 @@
-// The T3 v1.6.1's radio: an SX1278. Receiving only for now; there is nothing here that transmits.
+// The T3 v1.6.1's radio: an SX1278. It listens; radioSend() is the only thing here that transmits.
 // GPIO16 (the OLED reset on some LilyGO boards) is not touched: in the ESP32-PICO-D4 it belongs to the flash.
 #pragma once
 #include <Arduino.h>
@@ -21,4 +21,19 @@ static int radioListen(const PagerSettings &s) {
   if (st != RADIOLIB_ERR_NONE) return st;
   radio.setPacketReceivedAction(onRx);
   return radio.startReceive();
+}
+
+static const int RADIO_BUSY = 1;                        // radioSend: the channel never came free
+// +20 dBm is allowed by the chip's data sheet only 1% of the time; 17 dBm has no such limit, so it is what this board starts with.
+static const int T3_DEFAULT_DBM = 17;
+
+// Sends one packet after listening for another LoRa signal first, then listens again. 0 = sent, RADIO_BUSY, or a RadioLib error.
+static int radioSend(const uint8_t *d, size_t n, int dbm) {
+  int st = radio.scanChannel() == RADIOLIB_CHANNEL_FREE ? 0 : RADIO_BUSY;
+  if (st == 0) st = radio.setOutputPower(dbm < 2 ? 2 : dbm > 20 ? 20 : dbm);
+  if (st == 0) st = radio.setCurrentLimit(dbm > 17 ? 140 : 100);
+  if (st == 0) st = radio.transmit((uint8_t *)d, n);
+  rxFlag = false;
+  radio.startReceive();
+  return st;
 }
