@@ -6,8 +6,9 @@
 #include "screens.h"
 #include "../tbeam/voicemodem.h"
 
-// Low, Medium, High. Nothing above 17 dBm: the chip allows +20 only 1% of the time, and speech is far more than that.
-static const int VOICE_DBM[3] = {10, 14, 17};
+// The phone chooses; it starts at 17 dBm. 20 is there for those who want it, but the chip's data sheet rates it for 1% of the
+// time only, and long talking is more than that.
+static const int VOICE_DBM[4] = {10, 14, 17, 20};
 static bool voiceOn = false;
 static uint32_t voiceAt = 0, voiceShown = 0;            // when the phone last said "on"; when the screen last showed voice
 static int voicePower = 0, voiceSf = vm::SF;
@@ -39,7 +40,7 @@ static void voicePhone(const uint8_t *p, size_t l, const PagerSettings &s, bool 
     if (!radioOk) why = vm::NO_RADIO;
     else if (!strcmp(s.call, "N0CALL")) why = vm::NO_CALL;
     else if (s.bleTx == ax::TX_OFF) why = vm::TX_OFF;
-    if (p[1] && why == vm::OK) { voiceAt = millis(); voicePower = p[2] <= 2 ? p[2] : 0; voiceStart(l >= 4 && p[3] == 8 ? 8 : vm::SF); }
+    if (p[1] && why == vm::OK) { voiceAt = millis(); voicePower = p[2] <= 3 ? p[2] : 2; voiceStart(l >= 4 && p[3] == 8 ? 8 : vm::SF); }
     else voiceStop(s);
     std::string r; r += (char)voiceOn; r += (char)why; r += s.call;             // the phone's call sign must match this one
     bleTell('S', r);
@@ -64,7 +65,7 @@ static void voiceTick(const PagerSettings &s) {
   if (!voiceOn || !voiceQ.pop(p, n)) return;
   if (voiceShow()) showSending(voiceMHz);
   int st = radio.setOutputPower(VOICE_DBM[voicePower]);
-  if (st == 0) st = radio.setCurrentLimit(100);
+  if (st == 0) st = radio.setCurrentLimit(VOICE_DBM[voicePower] > 17 ? 140 : 100);
   if (st == 0) st = radio.transmit(p, n);
   rxFlag = false; radio.startReceive();
   if (st == 0) voiceSent++; else Serial.printf("voice: send error %d\n", st);
