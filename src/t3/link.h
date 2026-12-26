@@ -37,6 +37,7 @@ static BleWriteCb bleWriteCb; static BlePairCb blePairCb;
 static void bleStart() {
   uint8_t mac[6]; esp_read_mac(mac, ESP_MAC_WIFI_STA); snprintf(bleName, sizeof bleName, "LoRa APRS T3 %02X%02X", mac[4], mac[5]);
   BLEDevice::init(bleName);
+  BLEDevice::setMTU(247);                                   // speech does not fit through 20 bytes at a time
   BLESecurity::setAuthenticationMode(true, true, true);
   BLESecurity::setCapability(ESP_IO_CAP_OUT);
   BLESecurity::setPassKey(false, 0);

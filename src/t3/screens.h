@@ -53,6 +53,17 @@ static void showPairing(uint32_t code) {
   char c[12]; snprintf(c, sizeof c, "%03lu %03lu", (unsigned long)(code / 1000), (unsigned long)(code % 1000));
   bar("PAIRING", ""); text(17, "Type this code", 1); text(34, c, 2); oled.display();
 }
+static void showVoice(const char *call, double mhz, float rssi) {
+  char f[12], line[24]; snprintf(f, sizeof f, "%.3f", mhz); bar("LoRa VOICE", f);
+  text(15, call, 2); snprintf(line, sizeof line, "talking  %.0f dBm", rssi); text(36, line, 1);
+  const int lit = rssi < -130 ? 0 : rssi > -50 ? 20 : (int)((rssi + 130) / 4);
+  for (int i = 0; i < 20; i++) { const int x = 4 + i * 6; if (i < lit) oled.fillRect(x, 50, 4, 13, SSD1306_WHITE); else oled.drawRect(x, 50, 4, 13, SSD1306_WHITE); }
+  oled.display();
+}
+static void showSending(double mhz) {
+  char f[12]; snprintf(f, sizeof f, "%.3f", mhz); bar("LoRa VOICE", f);
+  text(20, "SENDING", 2); text(44, "you, from phone", 1); oled.display();
+}
 static void showMessage(const char *from, const char *says) {
   bar("MESSAGE", "for you"); text(14, from, 2, false); wrapped(34, says, 3); oled.display();
 }

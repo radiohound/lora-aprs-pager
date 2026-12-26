@@ -12,8 +12,9 @@
 #include "screens.h"
 #include "link.h"
 #include "phone.h"
+#include "voice.h"
 
-static const char *const VERSION = "t3 0.3";
+static const char *const VERSION = "t3 0.4";
 static const int PIN_BATT = 35;                          // the cell through a half divider
 static const uint32_t CARD_MS = 10000, DIM_MS = 60000, START_MS = 2500;
 
@@ -22,7 +23,6 @@ static int radioState = -1;
 static unsigned long rxGood = 0, rxBad = 0;
 static uint32_t cardAt = 0, usedAt = 0, drawnAt = 0;
 static bool card = false, dim = false, pairShown = false;
-static double voiceMHz = 433.2;
 static float volts = -1;
 static double myLat = 0, myLon = 0;                      // a fixed position, set over USB until the phone sends one
 static bool myPos = false;
@@ -76,6 +76,11 @@ static void readRadio() {
   const int st = n && n < sizeof d ? radio.readData(d, n) : RADIOLIB_ERR_PACKET_TOO_LONG;
   const float rssi = radio.getRSSI(), snr = radio.getSNR();
   radio.startReceive();
+  if (voiceOn) {                                          // on the voice channel; a damaged error-corrected packet is for the phone to repair
+    const bool damaged = st == RADIOLIB_ERR_CRC_MISMATCH && (n == vm::EC_BYTES || n == vm::EC_BYTES + 1);
+    if (st == RADIOLIB_ERR_NONE || damaged) { wake(); card = true; cardAt = millis(); voicePacket(d, n, rssi, snr, damaged); }
+    return;
+  }
   if (st == RADIOLIB_ERR_NONE) { d[n] = 0; packet(d, n, rssi, snr); }
   else if (n) rxBad++;
 }
@@ -87,6 +92,7 @@ static void sentCard(const uint8_t *f, size_t len) { sent++; bleLim.note(millis(
 // The phone's BEACON button. Only at a position the phone gave in the last two minutes, or one stored over USB.
 static std::string beaconNow() {
   if (S.bleTx == ax::TX_OFF) return "Not sent: Apps may transmit is Nothing";
+  if (voiceOn) return "Not sent: voice is on";
   if (radioState != RADIOLIB_ERR_NONE) return "Not sent: radio not found";
   if (!strcmp(S.call, "N0CALL")) return "Not sent: set a call sign";
   if (!myPos || (posAt && millis() - posAt > 120000)) return "Not sent: no position from the phone yet";
@@ -110,7 +116,7 @@ static void phonePacket(const uint8_t *p, size_t l) {
 static void sendWaiting() {
   static uint32_t busyAt = 0; static int busy = 0;
   const char *t; size_t tn;
-  if (!blePq.peek(t, tn) || radioState != RADIOLIB_ERR_NONE || !bleLim.allow(millis()) || (busy && millis() - busyAt < 3000)) return;
+  if (voiceOn || !blePq.peek(t, tn) || radioState != RADIOLIB_ERR_NONE || !bleLim.allow(millis()) || (busy && millis() - busyAt < 3000)) return;
   static uint8_t f[270]; f[0] = 0x3C; f[1] = 0xFF; f[2] = 0x01; memcpy(f + 3, t, tn);
   const int st = radioSend(f, tn + 3, S.txDbm);
   if (st == RADIO_BUSY && ++busy < 5) { busyAt = millis(); return; }
@@ -121,7 +127,8 @@ static void sendWaiting() {
 // What the phone asks: G settings, P change them, L battery, B beacon, F where the phone is ("lat<tab>lon").
 static void phoneCommand(const uint8_t *p, size_t l) {
   const std::string rest((const char *)p + 1, l - 1);
-  if (p[0] == 'F') {
+  if (p[0] == 'V' || p[0] == 'T') { voicePhone(p, l, S, radioState == RADIOLIB_ERR_NONE); if (p[0] == 'V' && !voiceOn && card) normal(); }
+  else if (p[0] == 'F') {
     double la, lo;
     if (sscanf(rest.c_str(), "%lf\t%lf", &la, &lo) == 2 && la >= -90 && la <= 90 && lo >= -180 && lo <= 180) { myLat = la; myLon = lo; myPos = true; posAt = millis(); }
   } else if (p[0] == 'L') {
@@ -132,7 +139,7 @@ static void phoneCommand(const uint8_t *p, size_t l) {
     const bool ok = phoneApply(rest, S, voiceMHz, err, [&](const char *k, const char *v) { pr.putString(k, v); });
     pr.end();
     if (!ok) { bleTell('E', err); return; }
-    if (radioState == RADIOLIB_ERR_NONE) { radio.standby(); radioState = radioListen(S); }
+    if (radioState == RADIOLIB_ERR_NONE) { if (voiceOn) voiceRadio(); else { radio.standby(); radioState = radioListen(S); } }
     bleTell('C', phoneText(S, voiceMHz)); wake(); normal();
   } else if (p[0] == 'G') bleTell('C', phoneText(S, voiceMHz));
 }
@@ -179,6 +186,7 @@ void loop() {
   bleTick();
   pairing();
   sendWaiting();
+  voiceTick(S);
   const uint32_t now = millis();
   if (card && now - cardAt >= CARD_MS) normal();
   if (!card && now - drawnAt >= 5000) { volts = volts * 0.8f + battVolts() * 0.2f; normal(); }
