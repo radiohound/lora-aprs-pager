@@ -86,6 +86,14 @@ inline Parsed parse(const char *t, size_t n) {
   memcpy(p.from, t, gt - t);
   { const char *comma = (const char *)memchr(gt, ',', colon - gt); if (comma) p.mayRepeat = pathMayRepeat(comma + 1, colon - comma - 1); }
   const char *info = colon + 1; size_t m = n - (info - t);
+  // "}SRC>DST,PATH::ADDRESSEE:text": a message an iGate has put on the air. The sender is inside; whether a digipeater may repeat it
+  // is for the path it was heard with. Once only, and no voice call control: nobody on the internet rings this radio.
+  if (m > 1 && info[0] == '}' && info[1] != '}') {
+    Parsed in = parse(info + 1, m - 1);
+    if (in.kind == K_NONE || in.text.compare(0, 6, "VOICE ") == 0 || in.text.compare(0, 6, "VOICE?") == 0) return p;
+    in.mayRepeat = p.mayRepeat;
+    return in;
+  }
   if (m < 11 || info[0] != ':' || info[10] != ':') return p;
   std::string to = upperStr(trimSpaces(info + 1, 9));
   if (to.empty()) return p;

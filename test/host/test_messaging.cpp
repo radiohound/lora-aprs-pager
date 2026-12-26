@@ -214,6 +214,10 @@ int main() {
     Messenger N = mk(); N.send("K6ATV-4", "hello", t, 0, &err); expect(N.nextTx(t, it) && !it.direct, "an ordinary message does not");
     Messenger R = mk(); R.onRx(P("K6ATV-4>X::K6ATV-6  :VOICE? 433.200 SF7 2400{7"), t, 0, -90); expect(R.nextTx(t + 400, it) && it.isAck && it.direct, "the ack of a voice message goes direct");
     Messenger R2 = mk(); R2.onRx(P("K6ATV-4>X::K6ATV-6  :hello{8"), t, 0, -90); expect(R2.nextTx(t + 1500, it) && it.isAck && !it.direct, "the ack of an ordinary message does not"); }
+  { Parsed g = P("K1IG>APRS,WIDE1-1:}W1AW>APRS,TCPIP,K1IG*::K6ATV-4  :hi{7"); expect(g.kind == K_MESSAGE && !strcmp(g.from, "W1AW") && !strcmp(g.to, "K6ATV-4") && g.text == "hi" && !strcmp(g.id, "7") && g.mayRepeat, "a message an iGate put on the air");
+    Parsed a = P("K1IG>APRS:}W1AW>APRS,TCPIP,K1IG*::K6ATV-4  :ack3"); expect(a.kind == K_ACK && !strcmp(a.from, "W1AW") && !strcmp(a.id, "3"), "and its ack");
+    expect(P("K1IG>APRS:}W1AW>APRS,TCPIP,K1IG*::K6ATV-4  :VOICE? 433.2{1").kind == K_NONE, "no voice calls from the internet");
+    expect(P("K1IG>APRS:}}A1A>APRS::K6ATV-4  :x{1").kind == K_NONE && P("K1IG>APRS:}").kind == K_NONE && P("K1IG>APRS:}junk").kind == K_NONE, "nothing inside, or wrapped twice"); }
   printf(fails ? "%d FAILED\n" : "all passed\n", fails);
   return fails != 0;
 }
