@@ -8,6 +8,7 @@
 //                    'K' peer\tnumber\t1|0    its ack (1) or rej (0) came over the internet
 //                    'O' peer                 read
 //                    'D' peer                 delete the conversation
+//                    'X' seq                  delete that one; if it was still being sent, stop
 //   radio -> phone:  'I' seq\tstate\tflags\tepoch\tnumber\tpeer\ttext     a message, new or changed (flags: 1 mine, 2 read)
 //                    'I'                      that was all of them
 //                    'N' ref\tseq\twhy        seq 0: not taken, and why
@@ -59,7 +60,7 @@ private:
   uint32_t seq = 0, value = 0; bool end = false, ended = false;
 };
 
-inline bool isCommand(uint8_t c) { return c == 'I' || c == 'N' || c == 'A' || c == 'K' || c == 'O' || c == 'D'; }
+inline bool isCommand(uint8_t c) { return c == 'I' || c == 'N' || c == 'A' || c == 'K' || c == 'O' || c == 'D' || c == 'X'; }
 
 // A frame from the phone. `maySend`: apps may transmit. Returns the answer to 'N' (without its letter), else "".
 inline std::string command(msg::Messenger &M, Feed &feed, const uint8_t *p, size_t l, uint32_t now, uint32_t epoch, bool maySend) {
@@ -77,6 +78,7 @@ inline std::string command(msg::Messenger &M, Feed &feed, const uint8_t *p, size
   else if (p[0] == 'K' && f.size() == 3) M.netAck(f[0].c_str(), f[1].c_str(), f[2] != "1");
   else if (p[0] == 'O') M.markRead(f[0]);
   else if (p[0] == 'D') M.removeConversation(f[0], now);
+  else if (p[0] == 'X') M.removeMessage((uint32_t)strtoul(f[0].c_str(), nullptr, 10), now);
   return std::string();
 }
 
