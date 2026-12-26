@@ -341,6 +341,11 @@ static void beaconTick() {
   }
 }
 static void phoneSettings(const uint8_t *p, size_t l) {
+  if (p[0] == 'L') {                                  // the battery, for the phone's top line
+    updateView();
+    if (view.battPct >= 0) bleTell('L', std::to_string(view.battPct));
+    return;
+  }
   if (p[0] == 'B') {
     static uint32_t asked = 0; static bool ever = false;
     if (S.bleTx == ax::TX_OFF) bleTell('M', "Not sent: Apps may transmit is Nothing");

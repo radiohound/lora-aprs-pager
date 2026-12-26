@@ -186,7 +186,24 @@ static void bleTell(char what, const std::string &text) {
 static void pvCommand(const uint8_t *p, size_t l);
 static void bleSettingsFrame(const uint8_t *p, size_t l) {
   if (l >= 1 && (p[0] == 'V' || p[0] == 'T')) { pvCommand(p, l); return; }
-  if (l < 1 || (p[0] != 'G' && p[0] != 'P')) return;                       // anything else (the T-Beam's beacon): not here
+  if (l >= 1 && p[0] == 'L') {                                             // the battery, for the phone's top line: "82", "82+" charging
+    if (batPct >= 0) bleTell('L', std::to_string(batPct) + (batCharging ? "+" : ""));
+    return;
+  }
+  if (l >= 1 && p[0] == 'B') {                                             // "send your beacon", with this radio's call sign and position
+    static uint32_t asked = 0; static bool ever = false;
+    if (S.bleTx == ax::TX_OFF) bleTell('M', "Not sent: Apps may transmit is Nothing");
+    else if (ever && millis() - asked < 10000) bleTell('M', "Not sent: wait 10 seconds between beacons");
+    else if (pvOn || vcOnVoice || vcCall.state() != vc::IDLE || setupMode) bleTell('M', "Not sent: the radio is busy");
+    else {
+      asked = millis(); ever = true;
+      if (sendBeacon(false)) bleTell('M', "Beacon sent");
+      else bleTell('M', !strcmp(S.call, "N0CALL") ? "Not sent: the radio has no call sign" : !gps.fix.valid ? "Not sent: the radio has no GPS fix yet" : "Not sent: see the radio's screen");
+      dirty = true;
+    }
+    return;
+  }
+  if (l < 1 || (p[0] != 'G' && p[0] != 'P')) return;
   if (p[0] == 'P') {
     PagerSettings n; std::string err;
     if (!bleSettingsApply(std::string((const char *)p + 1, l - 1), S, n, err)) { bleTell('E', err); Serial.printf("ble: settings refused: %s\n", err.c_str()); return; }

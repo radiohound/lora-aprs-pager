@@ -107,7 +107,7 @@ static void bleVoice(const uint8_t *p, size_t l) {
     uint8_t r[16] = {'S', (uint8_t)voiceOn, (uint8_t)why}, k[36];          // then this radio's call sign: the phone's must match
     const size_t cl = strnlen(S.call, 9); memcpy(r + 3, S.call, cl);
     const size_t kn = vm::frame(r, 3 + cl, k, sizeof k); if (kn) bleOut.push(k, kn);
-  } else if (l >= 1 && (p[0] == 'G' || p[0] == 'P' || p[0] == 'B')) {
+  } else if (l >= 1 && (p[0] == 'G' || p[0] == 'P' || p[0] == 'B' || p[0] == 'L')) {
     phoneSettings(p, l);
   } else if (l > 1 && p[0] == 'T' && voiceOn) {
     if (!voiceGate.allow(p + 1, l - 1, S.call, millis()) || !voiceQ.push(p + 1, l - 1)) voiceRefused++;
