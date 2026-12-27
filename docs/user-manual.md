@@ -1,6 +1,6 @@
 # User manual: questions and answers
 
-First version (December 2026, for release v0.1.0-alpha.14). It starts with **what you must set up first** and goes on to the deeper topics, so read from the top until
+First version (December 2026, for release v0.1.0-alpha.15). It starts with **what you must set up first** and goes on to the deeper topics, so read from the top until
 you have what you need. Each heading is a question in the words people use; use your browser's find (Ctrl+F) or the keyword list below. It applies to the **T-LoRa
 Pager and the T-Deck Plus** unless it says otherwise, and the menu wording is the same on both. For how things work and what was measured, follow the links to the
 detailed pages.

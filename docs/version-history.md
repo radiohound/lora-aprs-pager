@@ -2,10 +2,15 @@
 
 Newest first. All releases are testing releases; what has and has not been tried is said in the [full feature list](full-readme.md#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
-### Not yet in a release
+### v0.1.0-alpha.15 (2026-12-27): screen-off turn beacons, a phone as the second screen, voice with error correction, both devices
 
+- 2026-12-27 **Pager gyro wake:** the GPS stays on for up to 30 seconds after the fix, so a second turn right after the first is still seen
 - 2026-12-26 **Screen-off tracking:** on the pager the gyro wakes the GPS after a turn, and motion wake is on by default (also for settings saved
-  with it off); the T-Deck stays awake while moving; the T-Beam wakes its GPS every minute when parked
+  with it off); the T-Deck stays awake while moving
+- 2026-12-22 to 27 **Bluetooth:** on for 5 minutes at start by default (or always On or Off, saved); settings, beacon, battery, voice and a shared
+  message inbox for a paired phone; "Phone may send" gains iGate; a version query ([protocol](ble-protocol.md))
+- **Defaults:** transmit power 22 dBm and new messages read aloud (saved settings are kept)
+- **LoRa Voice:** 2400 EC (error correction, SF7) and fixes to the pager's microphone, the first transmission of a call and the receiver ([voice](voice.md))
 
 ### v0.1.0-alpha.14 (2026-12-14): Bluetooth LE TNC, the project's own ESP-IDF settings, both devices
 
