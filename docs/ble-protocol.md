@@ -26,7 +26,7 @@ Advertised name (XXXX = four hex digits of the address):
 | `LoRa APRS T3 XXXX` | T3 |
 | `LoRa APRS Pi XXXX` | Raspberry Pi |
 
-There is no version or capability query. The app decides what a radio can do from its name. See section 9.
+Ask with `Q` (section 5) what the radio is and can do. Firmware from before 2026-12-27 does not answer; fall back to the name then.
 
 ## 2. Connecting and pairing
 
@@ -95,6 +95,7 @@ The first data byte is a letter. Text is ASCII or UTF-8 with no terminator. `⇥
 
 | Letter | Data after it | Meaning | Answer | Radios |
 |---|---|---|---|---|
+| `Q` | | what are you? | `Q` | all |
 | `G` | | send the settings | `C` | all |
 | `P` | `name=value` lines | change these settings | `C` or `E` | all (the Pi always answers `E`) |
 | `B` | | send a position beacon now | `M` | all |
@@ -116,6 +117,7 @@ A radio that does not know a letter ignores it, so give up on an answer after a 
 
 | Letter | Data after it |
 |---|---|
+| `Q` | version and abilities, `name=value` lines (below) |
 | `C` | the settings, `name=value` lines |
 | `E` | why a `P` was refused; nothing was changed |
 | `M` | what became of a `B`, as text to show |
@@ -125,6 +127,31 @@ A radio that does not know a letter ignores it, so give up on an answer after a 
 | `D` | as `R`, but the packet failed its checksum; for the phone's error correction |
 | `I` | one message line, or nothing at all, meaning "that was all of them" |
 | `N` | `ref⇥seq⇥why`; `seq` 0 means not taken |
+
+### The version query
+
+Send `Q` once the link is ready. The answer:
+
+| Line | Meaning |
+|---|---|
+| `proto=1` | protocol version. It goes up only if something here changes its meaning |
+| `radio=` | `pager`, `tdeck`, `tbeam`, `t3` or `pi` |
+| `fw=` | the firmware or software version, for showing only; may be empty |
+| `caps=` | what this radio can do, comma separated |
+
+| Cap | Meaning | Pager, T-Deck | T-Beam | T3 | Pi |
+|---|---|:-:|:-:|:-:|:-:|
+| `get` | answers `G` | ✓ | ✓ | ✓ | ✓ |
+| `set` | takes `P` | ✓ | ✓ | ✓ | |
+| `beacon` | takes `B` | ✓ | ✓ | ✓ | ✓ |
+| `voice` | takes `V` and `T` | ✓ | ✓ | ✓ | ✓ |
+| `gate` | `bletx` 3, internet messages to RF | ✓ | ✓ | ✓ | |
+| `inbox` | shared messages (section 7) | ✓ | ✓ | | |
+| `battery` | answers `L` | ✓ | ✓ | ✓ | |
+| `position` | wants the phone's position (`F`) | | | ✓ | |
+| `station` | fixed station settings | | | ✓ | |
+
+Ignore lines and caps you do not know. A cap says the radio has the ability, not that it will work now: `V` can still answer "not available".
 
 ### How often the iPhone app asks
 
@@ -230,14 +257,12 @@ Anything else is dropped without an answer. The inside of the voice packets (mod
 
 ## 9. Gaps to settle before a second app
 
-1. **No version or capability query.** Apps guess from the advertised name, so a renamed radio or an older firmware looks the same as a new
-   one. A command that returns the protocol version and what the radio supports would fix this.
-2. **Refusals are silent** for packets and voice packets.
-3. **Notifications are not protected the same way everywhere.** The T3 requires the passkey pairing to read. The T-Beam, pager, T-Deck and Pi
+1. **Refusals are silent** for packets and voice packets.
+2. **Notifications are not protected the same way everywhere.** The T3 requires the passkey pairing to read. The T-Beam, pager, T-Deck and Pi
    code does not require it to subscribe, so an unpaired device could receive the forwarded packets. Writes are protected on all of them. Not
    tried with a device.
-4. **The Pi has no iGate mode** (`bletx` 3), and no `L` or shared inbox.
-5. **Settings names differ** between radios (`txdbm` / `tbpwr`, `vkhz` / `vfreq`).
+3. **The Pi has no iGate mode** (`bletx` 3), and no `L` or shared inbox.
+4. **Settings names differ** between radios (`txdbm` / `tbpwr`, `vkhz` / `vfreq`).
 
 ## 10. Notes for Android
 
@@ -259,5 +284,6 @@ Not tried: there is no Android app yet.
 | T-Beam | `src/tbeam/tnc.h`, `src/tbeam/voicemodem.h`, `src/tbeam/webform.h` |
 | T3 | `src/t3/link.h`, `src/t3/phone.h`, `src/t3/station.h`, `src/t3/voice.h` |
 | Shared inbox | `src/inbox.h` |
+| Version query | `src/bleversion.h` |
 | Setting ranges | `src/settings_core.h` |
 | Pi | lora-aprs-pi: `ble_tnc.py`, `phonelink.py`, `ax25kiss.py` |

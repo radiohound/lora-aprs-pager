@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <string>
+#include "../bleversion.h"
 #include "../aprs.h"
 #include "../beacontext.h"
 #include "../digipeat.h"
@@ -231,6 +232,7 @@ static std::string settingsNow() {
 static void phoneCommand(const uint8_t *p, size_t l) {
   const std::string rest((const char *)p + 1, l - 1);
   if (p[0] == 'V' || p[0] == 'T') { voicePhone(p, l, S, radioState == RADIOLIB_ERR_NONE); if (p[0] == 'V' && !voiceOn && card) normal(); }
+  else if (p[0] == 'Q') bleTell('Q', bleVersionText("t3", CAPS_T3, VERSION));
   else if (p[0] == 'F') {
     double la, lo;
     if (sscanf(rest.c_str(), "%lf\t%lf", &la, &lo) == 2 && la >= -90 && la <= 90 && lo >= -180 && lo <= 180) { myLat = la; myLon = lo; myPos = true; posAt = millis(); }

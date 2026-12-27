@@ -18,6 +18,7 @@
 #undef private
 #include "../blelink.h"
 #include "../inbox.h"
+#include "../bleversion.h"
 #include "btrules.h"
 #include "voice.h"
 
@@ -99,7 +100,8 @@ static void bleTell(char what, const std::string &text) {
 }
 // A command-6 frame from the phone: the voice modem (voicemodem.h) and the settings.
 static void bleVoice(const uint8_t *p, size_t l) {
-  if (l >= 3 && p[0] == 'V') {
+  if (l >= 1 && p[0] == 'Q') bleTell('Q', bleVersionText("tbeam", CAPS_TBEAM));
+  else if (l >= 3 && p[0] == 'V') {
     vm::Why why = vm::OK;
     if (radioState != RADIOLIB_ERR_NONE) why = vm::NO_RADIO;
     else if (!strcmp(S.call, "N0CALL")) why = vm::NO_CALL;

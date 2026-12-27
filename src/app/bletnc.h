@@ -23,6 +23,7 @@
 #include "../ax25kiss.h"
 #include "../blelink.h"
 #include "../blesettings.h"
+#include "../bleversion.h"
 #include "../tbeam/voicemodem.h"
 
 static const char *const BLE_SVC = "00000001-ba2a-46c9-ae49-01b0961f68bb", *const BLE_RX = "00000003-ba2a-46c9-ae49-01b0961f68bb", *const BLE_TX = "00000002-ba2a-46c9-ae49-01b0961f68bb";
@@ -186,6 +187,7 @@ static void bleTell(char what, const std::string &text) {
 static void pvCommand(const uint8_t *p, size_t l);
 static void bleSettingsFrame(const uint8_t *p, size_t l) {
   if (l >= 1 && (p[0] == 'V' || p[0] == 'T')) { pvCommand(p, l); return; }
+  if (l >= 1 && p[0] == 'Q') { bleTell('Q', bleVersionText(SCREEN_NARROW ? "tdeck" : "pager", CAPS_PAGER)); return; }
   if (l >= 1 && ibx::isCommand(p[0])) {
     M.setCall(S.call);
     const std::string r = ibx::command(M, bleInbox, p, l, millis(), epochNow(), S.bleTx != ax::TX_OFF);
