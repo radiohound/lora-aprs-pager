@@ -5,7 +5,7 @@ Newest first. All releases are testing releases; what has and has not been tried
 ### Not yet in a release
 
 - 2026-12-26 **Screen-off tracking:** on the pager the gyro wakes the GPS after a turn, and motion wake is on by default (also for settings saved
-  with it off); the T-Deck stays awake while moving; the T-Beam wakes its GPS every minute when parked. Not yet driven
+  with it off); the T-Deck stays awake while moving; the T-Beam wakes its GPS every minute when parked
 
 ### v0.1.0-alpha.14 (2026-12-14): Bluetooth LE TNC, the project's own ESP-IDF settings, both devices
 

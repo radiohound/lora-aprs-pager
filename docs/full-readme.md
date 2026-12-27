@@ -220,7 +220,7 @@ What each version added is in the **[version history](version-history.md)**.
   are ignored. Doubtful positions give neither speed nor turns. **With the screen off** the GPS still sleeps between fixes, and the speed used is the last one read. To catch turns,
   the **gyro** runs while you are moving (auto beacon and smart beaconing on): a turn of the size above that has settled, 35 s or more after a
   beacon, wakes the GPS, and the GPS course then decides whether a beacon goes out. The gyro alone never sends one, so the beacon goes out a
-  little after the corner. Parked, the gyro is off.  The T-Deck has no gyro and instead keeps its GPS on while moving. **Tried:** one drive of about 8 minutes with this version (one pager, screen on): its log shows seven turn beacons, for turns of 74 to
+  little after the corner. Parked, the gyro is off. The T-Deck has no gyro and instead keeps its GPS on while moving. **Tried:** one drive of about 8 minutes with this version (one pager, screen on): its log shows seven turn beacons, for turns of 74 to
   107 degrees, each at least 47 s after the beacon before, none failed or finding the channel busy, and no restarts. Whether they were
   received has not been checked. A second short drive gave five more turn beacons (turns of 50 to 156 degrees, about 48 s apart), all received. In both drives a turn came
   before any timed beacon was due, so **the speed timing has not been tried on the road**; it is tested on a computer.
