@@ -137,6 +137,63 @@ touch screen (drag to move the map, pinch to zoom), and a pocket lock wakes on a
 motion wake. Full notes: **[T-Deck Plus section](docs/full-readme.md#lilygo-t-deck-plus-alpha)**, [touch](docs/tdeck-touch.md),
 [keyboard firmware](docs/tdeck-keyboard.md).
 
+## The LilyGO T3 v1.6.1 (early)
+
+The popular T3 (TTGO LoRa32) 433 MHz board, with an ESP32-PICO-D4, an SX1278 and a small OLED. It works two ways: **on its own** as a
+digipeater and iGate on a hill or a rooftop, or **with the LAPRS iPhone app** as a full LoRa APRS station with voice. New, and tried on one board.
+
+**On its own**, carrying on after a power cut:
+
+- **Fixed beacon:** from a position you set, at the interval you choose.
+- **Digipeater:** off, fill-in (WIDE1-1) or wide (WIDE2-N), for all stations or only moving ones. Not tried on the air yet.
+- **iGate:** over Wi-Fi, stations heard are passed to APRS-IS. Messages from the internet to a station heard here can be sent on the air
+  (off unless you turn it on; not tried yet).
+- **Screen:** each station as it is heard, with distance and direction, and messages to its call sign. On its own it does not keep or
+  acknowledge messages.
+
+**Setting it up without the app:** for 5 minutes after power-on the T3 makes its own Wi-Fi network. Its name and password are on the
+screen; join it and open `http://192.168.4.1`. The page sets the call sign, comment, frequency, spreading factor, fixed beacon, digipeater,
+Wi-Fi and iGate, but not power, path, symbol or bandwidth. (It has not been tried yet.)
+
+**With the app**, the phone supplies the screen, keyboard, GPS, microphone and speaker:
+
+- **Map and stations**, **messages** with acknowledgements (the phone sends them, so the app must be connected), and **beacons** at the
+  phone's position, or at the fixed one when the phone's is not known.
+- **LoRa Voice:** push to talk, both ways. While voice is on, the T3 does not hear or send APRS, so digipeating, iGate and beacons pause.
+- **Settings:** everything above, including the fixed station. A **Bluetooth only** choice keeps Wi-Fi off altogether.
+- **APRS-IS through the phone:** passing what the T3 hears to the internet, and (Apps may transmit: iGate) messages back to RF. Only
+  while the app is running. Not tried on the T3 yet.
+
+**Not yet:** holding messages for the phone while it is away, weather or telemetry, and updates over Wi-Fi. The T3's own iGate does not
+pass the phone's beacons and messages to APRS-IS, or bring messages for its own call sign from the internet. The app also shows some
+settings the T3 does not use (automatic and smart beaconing, screen and clock).
+
+**Memory** is tight on this board (no PSRAM), so it uses the NimBLE library for Bluetooth. With a phone connected and the iGate running,
+about 80 KB was free.
+
+**Power:** up to 20 dBm (100 mW). Packets and voice both start at 17 dBm (50 mW). The radio chip is rated for 20 dBm only 1% of the time
+(about 36 seconds an hour), so long or frequent transmitting there may overheat or wear it.
+
+Build and upload with PlatformIO: `pio run -e t3 -t upload`. Attach a 433 MHz antenna before it transmits.
+
+## The iPhone app (under development)
+
+**LAPRS** is an iPhone app for LoRa APRS. It connects over Bluetooth to a pager, T-Deck Plus, T-Beam or T3 running this firmware, or to a
+Raspberry Pi running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi). It is **under development** and cannot be downloaded yet.
+
+- **Map:** the stations heard, with their APRS symbols, and red dots showing where you were heard. Works without cell service with maps you
+  download by area or state, down to street level; uses Apple Maps when there is a connection.
+- **Stations:** a list with distance and direction, and filters for weather, moving and fixed stations.
+- **Messages:** conversations like a phone's texting, with delivery status, retries, and hold to cancel or delete. A pager, T-Deck or
+  T-Beam shares them, so the radio and the phone show the same ones.
+- **Beacons:** your own position and symbol, sent by hand or automatically, standing still or moving.
+- **LoRa Voice:** hold to talk, with the phone's microphone and speaker and noise removal. It picks the best codec both ends can play,
+  including neural voices with error correction, which a pager or T-Deck cannot hear without a phone.
+- **Radio settings:** frequency, spreading factor, bandwidth, power, call sign, beacon and voice settings, set from the phone, including
+  a T3's fixed station (beacon, digipeater, Wi-Fi iGate). A Raspberry Pi is set up on its own web page.
+- **APRS-IS:** see stations from the internet within a distance you choose, and send and receive messages that way. The app can also act
+  as an iGate, and pass messages from the internet to RF.
+
 ## Hardware
 
 **Pager:** ESP32-S3, 16 MB flash, 8 MB PSRAM; 480x222 colour display; SX1262 radio; MIA-M10Q GPS; keyboard, rotary encoder, haptic driver, fuel
