@@ -38,5 +38,5 @@ static void gpsSaveTick(bool allowed) {
   if (!everFix) return;                                                 // never had one: keep searching
   gpsCheckAt = now; gpsRefixing = false;
   const uint32_t next = gpsAdaptiveNext(gpsStill, fresh, lastLat, lastLon, S.gpsMoveSec, S.gpsStillMin, GPS_HOLD_S);
-  if (next > (uint32_t)S.gpsMoveSec * 1000UL) gpsSleep(next);
+  if (gpsStill.still >= gpsStill.need) gpsSleep(next);     // parked: off between checks, even when they are only a minute apart
 }

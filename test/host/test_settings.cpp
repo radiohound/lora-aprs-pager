@@ -37,8 +37,8 @@ int main() {
       PagerSettings d3; expect(!d3.rxDuty, "default: burst receive off");
       PagerSettings d2; expect(!d2.gpsMotion && d2.gpsBackstopMin == 60, "defaults: motion wake off, 60 min backstop"); }
     PagerSettings d;
-#ifdef BOARD_TDECK
-    expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 1, "defaults (T-Deck): GPS sleeps, 60 s moving, 1 min still");
+#if defined(BOARD_TDECK) || defined(BOARD_TBEAM)
+    expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 1, "defaults (T-Deck, T-Beam): GPS sleeps, 60 s moving, 1 min still");
 #else
     expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 5, "defaults: GPS sleeps, 60 s moving, 5 min still");
 #endif

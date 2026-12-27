@@ -47,8 +47,8 @@ struct PagerSettings {
   bool batIcon = true;             // battery shape in the top right corner
   bool gpsSleep = true;            // while the screen is off the GPS sleeps and wakes now and then for a fix (off: it stays on, which costs battery)
   int gpsMoveSec = 60;             // GPS wake interval while the pager is moving, seconds
-#ifdef BOARD_TDECK
-  int gpsStillMin = 1;             // the T-Deck has no motion sensor to cut a long GPS sleep short, so it wakes every minute even when still (about 17 mA less than GPS sleep off; a saved choice is kept)
+#if defined(BOARD_TDECK) || defined(BOARD_TBEAM)
+  int gpsStillMin = 1;             // the T-Deck and T-Beam have no motion sensor to cut a long GPS sleep short, so it wakes every minute even when still (about 17 mA less than GPS sleep off; a saved choice is kept)
 #else
   int gpsStillMin = 5;             // GPS wake interval once the pager has stayed put, minutes (without the motion sensor)
 #endif
@@ -162,7 +162,7 @@ inline bool settingsValidSymbol(char table, char code) {
 
 // Settings added after the first release. A pager saved by an older version has no such keys; they must read as these defaults, because if a
 // field is missing the whole load fails and the pager silently falls back to factory settings (the call sign would be lost).
-#ifdef BOARD_TDECK
+#if defined(BOARD_TDECK) || defined(BOARD_TBEAM)
 #define SETTINGS_GPSST_DEFAULT "1"      // must equal PagerSettings::gpsStillMin
 #else
 #define SETTINGS_GPSST_DEFAULT "5"

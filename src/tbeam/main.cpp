@@ -83,7 +83,11 @@ static uint32_t lastSentAt = 0, nextTry = 0, turnBeacons = 0; static bool sentAn
 
 // Settings: the same flash namespace and names as the pager, checked by the same rules (settings_core.h).
 static void loadSettings() {
-  Preferences p; p.begin("pgr-aprs", true); std::string err; PagerSettings x;
+  Preferences p;
+  p.begin("pgr-aprs", false);   // once: a saved 5 minute still wake becomes 1 minute, as on the T-Deck; a later choice is kept
+  if (!p.isKey("tbgp1")) { if (p.getString("gpsst", "") == "5") p.putString("gpsst", "1"); p.putString("tbgp1", "1"); }
+  p.end();
+  p.begin("pgr-aprs", true); std::string err; PagerSettings x;
   if (settingsLoad([&](const char *k, std::string &v) { if (!p.isKey(k)) return false; v = p.getString(k, "").c_str(); return true; }, x, err)) S = x;
   else Serial.printf("saved settings not used: %s\n", err.c_str());
   const int power = p.getString("tbpwr", "1").toInt();
