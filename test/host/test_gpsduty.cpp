@@ -41,6 +41,13 @@ int main() {
   // the hold: a stop light must not start the long sleep (GPS_HOLD_S = 240 s)
   expect(gpsStillNeeded(60, 240) == 4 && gpsStillNeeded(30, 240) == 8 && gpsStillNeeded(120, 240) == 2 && gpsStillNeeded(300, 240) == 2, "fixes needed: 4 at 60 s, 8 at 30 s, never fewer than 2");
   expect(gpsStillNeeded(60, 0) == 2, "no hold: two, as before");
+  { GpsAdaptive a; bool on = true; double lat = 37.0;                                    // T-Deck: on while moving, a check a minute
+    for (int k = 0; k < 6; k++) { lat += 0.01; on = on && gpsStayOn(a, lat, -121.0, 60, 1, 240); }
+    expect(on && a.still == 0, "stays on while moving");
+    int held = 0; while (held < 10 && gpsStayOn(a, lat, -121.0, 60, 1, 240)) held++;
+    expect(held == 3 && a.still == 3, "three checks in one place still held, the fourth sleeps it");
+    gpsAdaptiveNext(a, true, lat, -121.0, 60, 1, 240); expect(a.still == 4 && !gpsStayOn(a, lat, -121.0, 60, 1, 240), "parked stays asleep between checks");
+    expect(gpsStayOn(a, lat + 0.01, -121.0, 60, 1, 240) && a.still == 0, "driving off keeps it on at the first check"); }
   { GpsAdaptive h; gpsAdaptiveReset(h, true, lat, lon);
     bool shortUntil3 = true; for (int i = 0; i < 3; i++) if (gpsAdaptiveNext(h, true, lat, lon, MV, ST, GPS_HOLD_S) != SHORT) shortUntil3 = false;
     expect(shortUntil3, "stopped 3 minutes (3 still wake-ups at 60 s): still the short interval");

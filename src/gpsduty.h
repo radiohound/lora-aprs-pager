@@ -69,6 +69,15 @@ inline uint32_t gpsAdaptiveNext(GpsAdaptive &a, bool gotFix, double lat, double 
   return a.still >= a.need ? (uint32_t)stillMin * 60000UL : (uint32_t)moveSec * 1000UL;
 }
 
+// For a board that stays awake while moving (T-Deck): at a check with a fresh fix, is it still on the move? If so the check is counted here and the
+// GPS stays on. If not, nothing is changed, and the caller sleeps it as usual (gpsAdaptiveNext).
+inline bool gpsStayOn(GpsAdaptive &a, double lat, double lon, int moveSec, int stillMin, int holdSec) {
+  GpsAdaptive next = a;
+  gpsAdaptiveNext(next, true, lat, lon, moveSec, stillMin, holdSec);
+  if (next.still >= next.need) return false;
+  a = next; return true;
+}
+
 // The motion sensor reported movement (tilt or significant motion). Returns true if the GPS should wake now: it was in the long sleep and the
 // last movement wake was at least GPS_MOTION_GAP_MS ago. Either way the pager counts as moving, so the short interval applies again.
 inline bool gpsAdaptiveOnMotion(GpsAdaptive &a, uint32_t nowMs) {

@@ -2557,7 +2557,7 @@ static void plogInit() {                                    // at start-up: keep
   plog('R', (int)esp_reset_reason(), (int)plogRtc.stage);
 }
 // Beacon log: 'B' a beacon was tried (a: 0 sent, 1 channel busy, 2 radio failed; b: satellites), 'N' one was due or asked for with no GPS fix
-// (a: 1 = by auto beacon), 'M' a movement woke the GPS from its long sleep (a: 1 tilt, 2 significant motion, 4 step, 8 motion detect, 16 any motion, added), 'F' the first fix since this start (b: satellites). GPS log, one entry per wake window while the screen is off:
+// (a: 1 = by auto beacon), 'G' the gyro saw a turn and woke the GPS (a: degrees), 'X' no turn beacon came of it (a: 1 no fix in time, 0 no turn in the GPS course), 'M' a movement woke the GPS from its long sleep (a: 1 tilt, 2 significant motion, 4 step, 8 motion detect, 16 any motion, added), 'F' the first fix since this start (b: satellites). GPS log, one entry per wake window while the screen is off:
 // 'W' (a: 1 = fresh fix, 0 = gave up; b: seconds awake; third number: characters received from the GPS, 0 = it sent nothing; fourth: extra wake-ups needed; fifth: ms until data arrived, 0 = none seen). Kept apart from the event log so its routine entries cannot push these out.
 static void blogPut(BEv *ring, int size, int &n, char tag, int a, int b) { BEv &e = ring[n % size]; e.ms = millis(); e.utc = utcNow(); e.tag = tag; e.a = (uint8_t)a; e.b = (uint16_t)b; e.c = tag == 'W' ? gpsWinBytes : 0; e.d = 0; e.e = 0; n++; }
 static void blogBeacon(char tag, int a) {
@@ -2599,6 +2599,7 @@ static bool gpsSleeping = false; static uint32_t gpsWakeAt = 0, gpsOnAt = 0, gps
 static uint8_t glGpsState() { return gpsSleeping ? (gps.fix.valid ? 3 : 2) : (gps.fix.valid ? 1 : 0); }
 #endif
 static int gpsMisses = 0;                                              // wake-ups in a row without a fresh fix
+static bool gpsHeld = false;                                           // T-Deck: kept on because it is moving
 static bool gpsAwaiting = false; static uint32_t gpsSentAt = 0;        // woken, no answer yet; when the wake bytes last went out
 static int gpsRewakes = 0; static uint32_t gpsFirstDataMs = 0;         // this wake-up: retries needed, and ms until data arrived (0 = none)
 static GpsAdaptive gpsAd;                                              // adaptive wake interval, see src/gpsduty.h (settings: moving seconds, still minutes)
@@ -2650,6 +2651,8 @@ static void gtPrint() {
   }
 }
 #endif
+static void gpsWake();
+#include "turnwake.h"
 static void gpsBackup(bool gotFix) {
 #ifdef GPS_TIMING
   gtWindowEnd(gotFix && gps.fix.valid);
@@ -2695,10 +2698,11 @@ static void gpsBackup(bool gotFix) {
   gpsSleeping = true; gpsWakeAt = millis() + gpsIntervalMs; plog('b', (int)(gpsIntervalMs / 1000), gpsAd.still);
 }
 static void gpsWake() {
+  turnW.steady = 0; turnW.last = -1;                          // "steady" means readings of this wake-up, not ones from before the sleep
   if (gpsRailOff) gpsPowerRestore();                          // power first, then the serial port
   Serial1.begin(GPS_BAUD, SERIAL_8N1, PIN_GPS_RX, PIN_GPS_TX);
   gpsSendWake();
-  gpsSleeping = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsWinBytes = 0; plog('g');
+  gpsSleeping = false; gpsHeld = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsWinBytes = 0; plog('g');
   gpsAwaiting = true; gpsSentAt = gpsOnAt; gpsRewakes = 0; gpsFirstDataMs = 0;
 #ifdef GPS_TIMING
   gtWakeStart();
@@ -2747,6 +2751,7 @@ static void gpsDuty() {                                     // called every pass
   if (!aGps) return;
   uint32_t now = millis();
   if (gpsSleeping) { if ((int32_t)(now - gpsWakeAt) >= 0) gpsWake(); return; }
+  if (gyroW.active) return;                                  // awake until the turn the gyro saw is confirmed, or not (45 s at most)
   bool fresh = gps.fix.valid && gps.fix.epoch != gpsEpochAtOn;        // a fix from this wake-up, not the one from before
 #ifdef GPS_TIMING
   if (fresh && !gtFixMs) gtFixMs = std::max<uint32_t>(now - gpsOnAt, 1);
@@ -2754,8 +2759,16 @@ static void gpsDuty() {                                     // called every pass
 #ifdef GPS_MODES
   if (fresh && !gmFixMs) gmFixMs = std::max<uint32_t>(now - gpsOnAt, 1);
 #endif
-  if (fresh && now - gpsOnAt > GPS_ON_MIN_MS) gpsBackup(true);
-  else if (now - gpsOnAt > gpsAwakeLimit(gpsEverFix, gpsMisses) && !(fixGate.held && now - gpsOnAt <= gpsAwakeLimit(gpsEverFix, gpsMisses) + 40000)) gpsBackup(false);   // a jump being checked gets time to finish
+  const uint32_t onMin = gpsHeld ? (uint32_t)S.gpsMoveSec * 1000UL : GPS_ON_MIN_MS;      // held on: the next check is one moving interval on
+  const uint32_t limit = gpsAwakeLimit(gpsEverFix, gpsMisses) + (gpsHeld ? onMin : 0);
+  if (fresh && now - gpsOnAt > onMin) {
+#ifdef BOARD_TDECK
+    // No motion sensor to say when a drive starts or turns: while moving, keep the GPS (and so the processor) awake and check once a moving interval
+    if (gpsStayOn(gpsAd, gps.fix.lat, gps.fix.lon, S.gpsMoveSec, S.gpsStillMin, GPS_HOLD_S)) { gpsHeld = true; gpsMisses = 0; gpsOnAt = now; gpsEpochAtOn = gps.fix.epoch; return; }
+#endif
+    gpsBackup(true);
+  }
+  else if (now - gpsOnAt > limit && !(fixGate.held && now - gpsOnAt <= limit + 40000)) { gpsHeld = false; gpsBackup(false); }   // a jump being checked gets time to finish
 }
 // What the screen being off switches off. The SD card's chip-select is floated too: driven high into an unpowered card it leaked about 14 mA.
 // The panel's sleep command saves about 13 mA.
@@ -2772,7 +2785,7 @@ static void powerApply() {
   bool off = screenState == 2 && !setupMode;
   bool wSd = off && pwrSd && !noCard, wPanel = off && pwrPanel, wGps = off && pwrGps && S.gpsSleep && !demoMode;
   if (wSd != aSd || wPanel != aPanel || wGps != aGps) plog(off ? 'O' : 'o', wSd | (wPanel << 1) | (wGps << 2));
-  if (wGps != aGps) { if (wGps) { myFix.restarted(); gpsSleeping = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsMisses = 0; gpsWinBytes = 0; gpsAwaiting = true; gpsSentAt = millis(); gpsRewakes = 0; gpsFirstDataMs = 0; gpsAdaptiveReset(gpsAd, gps.fix.valid, gps.fix.lat, gps.fix.lon); } else if (gpsSleeping) gpsWake(); aGps = wGps; }
+  if (wGps != aGps) { if (wGps) { myFix.restarted(); gpsSleeping = false; gpsHeld = false; gpsOnAt = millis(); gpsEpochAtOn = gps.fix.epoch; gpsMisses = 0; gpsWinBytes = 0; gpsAwaiting = true; gpsSentAt = millis(); gpsRewakes = 0; gpsFirstDataMs = 0; gpsAdaptiveReset(gpsAd, gps.fix.valid, gps.fix.lat, gps.fix.lon); } else if (gpsSleeping) gpsWake(); aGps = wGps; }
   // Waking: the SD card first, then the panel. After light sleep the panel's first sleep-out command, sent straight away, did not take; the same command
   // sent later (after the SD card was back) did. Going to sleep: panel first, then the SD card.
   if (!wSd && aSd) {
@@ -3259,7 +3272,7 @@ static void gpsRestartReceiver() { uint8_t f[12]; Serial1.write(f, ubxColdStart(
 static void gpsHealthTick() {
   if (!demoMode && !gpsSleeping && fixGate.wantsReset(millis())) { gpsRestartReceiver(); say("GPS stuck: restarting it"); }
   static uint32_t at = 0; static double lastTurn = 0; static uint32_t lastRun = 0, lastSteps = 0;
-  if (!gyroOn) { at = 0; return; }
+  if (!gyroOn || screenState == 2) { at = 0; return; }        // the motion record is for the screen on
   if (!at) { at = millis(); lastTurn = gyroT.deg; lastRun = gyroT.run; lastSteps = motionCount[2]; uint16_t a, b, c; motionStats.take(a, b, c); return; }
   if (millis() - at < MREC_MS) return;
   at = millis();
@@ -3282,7 +3295,7 @@ static void gpsRead() {
     if (gc == '\n') { int k = getCpuFrequencyMhz() < 80; if (gps.bad != badBefore) nmeaBad[k]++; else nmeaOk[k]++; }
     { static uint32_t seenVel = 0;                               // a new speed and course reading: turn the map if the direction changed
       if (gps.fix.velSeq != seenVel) { seenVel = gps.fix.velSeq;
-        if (gps.fix.valid && fixGate.beaconOk()) { smartKmh = gps.fix.speedKmh; smartCourse = gps.fix.courseDeg; smartKmhAt = millis(); turnFeed(turnW, gps.fix.speedKmh, gps.fix.courseDeg, millis()); }   // doubtful positions give no speed and no turns
+        if (gps.fix.valid && fixGate.beaconOk()) { smartKmh = gps.fix.speedKmh; smartCourse = gps.fix.courseDeg; smartKmhAt = millis(); turnFeed(turnW, gps.fix.speedKmh, gps.fix.courseDeg, millis()); if (turnW.steady >= TB_STEADY_READINGS) gyroCalibrate(gyroH, gps.fix.speedKmh, gps.fix.courseDeg, millis(), nullptr); }   // doubtful positions give no speed and no turns
         // while transmitting (and just after) the GPS course is spoiled: with the gyro-steadied heading on, it is not used at all
         bool courseOk = !S.gyroHeading || (!txOnAir && (int32_t)(millis() - txGuardUntil) >= 0);
         if (gps.fix.valid && courseOk) {
@@ -3418,6 +3431,7 @@ static bool sendBeacon(bool automatic = false) {
   if (r == 1) { say("Channel busy: beacon skipped"); return false; }
   if (r != 0) { say("TX failed"); if (!automatic || txBack.buzz()) haptic.play(H_ERROR); return false; }   // you asked: always buzz; on its own: once
   txCount++; beacon.sent(millis(), sentLat, sentLon); lastBeaconUtc = utcNow();
+  if (gyroW.active) gyroWakeEnd(gyroW, gyroH, millis()); else gyroRebase(gyroH);       // count turning from this beacon
   turnSent(turnW);
   commentTurn.beaconSent(); statusPlan.beaconSent(millis(), S.status[0] != 0, (uint32_t)S.statusMin * 60000UL);
   pstage(25); haptic.play(H_MESSAGE); pstage(26); say("Beacon sent");
@@ -4461,7 +4475,7 @@ void loop() {
   if (!speechPoll(xp)) chirp();
   msgSoundTick();
   if (setupMode) {   // while the phone setup screen is open, only the battery watch runs besides it (and receiving): nothing is sent
-    gyroTick(false); setupTick();
+    gyroTick(false, false); setupTick();
     static uint32_t batAt = 0;
     if (millis() - batAt > 1000) { batAt = millis(); clockTick(); batteryWatchTick(); }
     return;
@@ -4471,9 +4485,9 @@ void loop() {
   { static FixShow was = FIX_NONE; double la, lo; FixShow now = myFix.show(millis(), la, lo);   // redraw when the marker changes kind or the estimate steps on
     static double wasLat = 0, wasLon = 0; if (now != was || (now != FIX_LIVE && (la != wasLat || lo != wasLon))) { was = now; wasLat = la; wasLon = lo; dirty = true; } }
   { static uint32_t predAt = 0; if (S.predictPos && screenState != 2 && gps.fix.valid && pred.leadMetres(millis(), -1.0) > 0 && millis() - predAt > 250) { predAt = millis(); dirty = true; } }
-  pstage(30); screenTick(); pstage(31); gyroTick(screenState != 2 && !setupMode); pstage(32);
+  pstage(30); screenTick(); pstage(31); gyroTick(screenState != 2 && !setupMode, turnsWanted() && !setupMode); pstage(32);
   if (S.gyroHeading && screenState != 2 && hdgFilter.gyro({gyroTurnReady(gyroT, millis()), gyroT.run, gyroT.deg}, heading.have && !heading.stopped) && fabs(huSigned(hdgFilter.deg, hdgDrawn)) >= HF_REDRAW_DEG) dirty = true;
-  pstage(33); gpsHealthTick(); pstage(34); gpsPosSave(); pstage(35); gpsWakeCheck(); pstage(36); motionDuty(); pstage(37); gpsDuty(); pstage(38); chaseTick(); pstage(39); haptic.idle(); pstage(40); gpsScreenTick(); pstage(41); creditsTick(screenState != 2); pstage(42);
+  pstage(33); gpsHealthTick(); pstage(34); gpsPosSave(); pstage(35); gpsWakeCheck(); pstage(36); motionDuty(); turnWakeTick(); pstage(37); gpsDuty(); pstage(38); chaseTick(); pstage(39); haptic.idle(); pstage(40); gpsScreenTick(); pstage(41); creditsTick(screenState != 2); pstage(42);
   { static uint32_t clkTickAt = 0; static int lastMin = -1, lastPct = -2; static bool lastChg = false;
     if (millis() - clkTickAt > 1000) {
       clkTickAt = millis(); pstage(43); clockTick(); pstage(44); batteryWatchTick(); pstage(45);
