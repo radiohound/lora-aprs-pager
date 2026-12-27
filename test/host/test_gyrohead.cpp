@@ -51,10 +51,10 @@ int main() {
     expect(gyroWakeWanted(w, h, 40, true, 36000, t), "a settled turn, long enough after a beacon: wake");
     gyroWakeStart(w, h, t); expect(w.active && fabs(w.turned - 90) < 0.5 && !gyroWakeWanted(w, h, 40, true, 60000, t), "one at a time");
     expect(gyroWakeStep(w, false, false, t + 20000) == GW_HOLD, "waiting for a fix");
-    expect(gyroWakeStep(w, true, false, t + 25000) == GW_HOLD && gyroWakeStep(w, true, false, t + 36000) == GW_HOLD, "fixed: some readings first");
+    expect(gyroWakeStep(w, true, false, t + 25000) == GW_HOLD && gyroWakeStep(w, true, false, t + 54000) == GW_HOLD, "fixed: kept awake 30 s for a turn still to come");
     expect(gyroWakeStep(w, true, true, t + 40000) == GW_HOLD, "a turn seen by the GPS is held for the beacon");
-    expect(gyroWakeStep(w, true, false, t + 37500) == GW_NO_TURN, "12 s of fix without a turn: give up");
-    expect(gyroWakeStep(w, false, false, t + 45000) == GW_TIMEOUT, "45 s: give up");
+    expect(gyroWakeStep(w, true, false, t + 55000) == GW_NO_TURN, "30 s of fix without a turn: give up");
+    expect(gyroWakeStep(w, false, false, t + 60000) == GW_TIMEOUT, "60 s: give up");
     gyroWakeEnd(w, h, t); expect(!w.active && fabs(gyroSinceBase(h)) < 0.01, "counting starts again");
     run(3, 30); run(4, 0); expect(!gyroWakeWanted(w, h, 40, true, 60000, w.lastEnd + 10000), "not again straight away");
     run(25, 0); expect(gyroWakeWanted(w, h, 40, true, 60000, t), "after 30 s a new turn may wake again"); }

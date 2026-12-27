@@ -2751,7 +2751,7 @@ static void gpsDuty() {                                     // called every pass
   if (!aGps) return;
   uint32_t now = millis();
   if (gpsSleeping) { if ((int32_t)(now - gpsWakeAt) >= 0) gpsWake(); return; }
-  if (gyroW.active) return;                                  // awake until the turn the gyro saw is confirmed, or not (45 s at most)
+  if (gyroW.active) return;                                  // awake until the turn the gyro saw is confirmed, or not (60 s at most)
   bool fresh = gps.fix.valid && gps.fix.epoch != gpsEpochAtOn;        // a fix from this wake-up, not the one from before
 #ifdef GPS_TIMING
   if (fresh && !gtFixMs) gtFixMs = std::max<uint32_t>(now - gpsOnAt, 1);
@@ -4630,7 +4630,7 @@ void loop() {
   static bool noFixNoted = false, firstFixNoted = false;
   if (gps.fix.valid && !firstFixNoted && !demoMode) { firstFixNoted = true; blogBeacon('F', 0); }
   if (!autoBeacon || gps.fix.valid) noFixNoted = false;
-  else if (!noFixNoted && beacon.due(millis(), true, gps.fix.lat, gps.fix.lon)) { noFixNoted = true; blogBeacon('N', 1); }   // would be due if there were a fix
+  else if (!noFixNoted && !gyroW.active && beacon.due(millis(), true, gps.fix.lat, gps.fix.lon)) { noFixNoted = true; blogBeacon('N', 1); }   // would be due if there were a fix (not while a gyro wake is still getting one)
   // a speed is relied on for as long as the GPS may sleep while moving, and half a minute more
   beacon.speedKmh = (smartKmh >= 0 && millis() - smartKmhAt <= (uint32_t)S.gpsMoveSec * 1000UL + 30000UL) ? smartKmh : -1;
   if (autoBeacon && (int32_t)(millis() - nextTry) >= 0 && txBack.allowed(millis()) && !vcOnVoice && vcCall.state() == vc::IDLE) {     // no beacon from the first ring to the end of a call: it takes the channel the call's own messages need

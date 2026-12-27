@@ -81,8 +81,8 @@ inline double gyroHeading(const GyroHead &h) { return huWrap(h.g + h.offset); } 
 // ---- the early GPS wake: when, how long, and when to give up ----
 static const uint32_t GW_MIN_SINCE_BEACON_MS = 35000;   // a turn beacon needs 45 s since the last beacon: waking sooner is no use
 static const uint32_t GW_RETRY_MS = 30000;              // after a wake that sent nothing
-static const uint32_t GW_LIMIT_MS = 45000;              // give up (a fix takes 7 to 30 s with the GPS supply off, then 3 readings)
-static const uint32_t GW_AFTER_FIX_MS = 12000;          // fixed this long and the course shows no turn: give up
+static const uint32_t GW_LIMIT_MS = 60000;              // give up (a fix takes 7 to 30 s with the GPS supply off, then GW_AFTER_FIX_MS)
+static const uint32_t GW_AFTER_FIX_MS = 30000;          // fixed this long and the course shows no turn: give up. Long enough for the second half of an S-bend
 
 struct GyroWake {
   bool active = false; uint32_t start = 0, fixAt = 0; bool haveFix = false;
