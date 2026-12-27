@@ -5,7 +5,7 @@ analyser on the battery connector at 3.95 V, on 2026-12-05. The pager has [its o
 
 ## What we ended up with
 
-**The averages below are with "GPS sleeps (screen off)" switched on, which is the default again (from the release after alpha.12, waking every minute even when still).** With it off, count on about 42 mA (our keyboard firmware) or 53 mA (LilyGO's) with the screen off. A unit that saved a choice earlier keeps it.
+**The averages below are with "GPS sleeps (screen off)" switched on, which is the default again (from the release after alpha.12, waking every minute even when still).** **They are for a T-Deck that is standing still.** While it is moving it now stays awake with the GPS on (it has no motion sensor to tell it about turns), so count on about 42 mA (our keyboard firmware) or 53 mA (LilyGO's) then, and the same all the time with GPS sleep off. A unit that saved a choice earlier keeps it.
 
 | Screen off, still listening | With our keyboard firmware | With LilyGO's keyboard firmware |
 |---|---|---|
@@ -63,7 +63,7 @@ dimmed**, about 55 mA more; **screen full**, about 80 to 85 mA more. Transmissio
 
 | Change | Effect measured |
 |---|---|
-| **GPS sleeps** while the screen is off, waking every minute while moving and every few minutes when still | awake it costs about 7 to 9 mA more |
+| **GPS sleeps** while the screen is off and the T-Deck is still, waking every minute | awake it costs about 7 to 9 mA more |
 | **Time and position told to the GPS after every wake** (this board gives it no clock of its own) | by a window: wakes of 13 to 180 s, some with no fix, became 6 s in a short test |
 | **40 MHz** processor with the screen dark | 7.5 mA |
 | **Light sleep** between events: wakes for a packet, the trackball press, and twice a second for the keyboard | from about 44 mA to 32.5 mA |

@@ -2,6 +2,11 @@
 
 Newest first. All releases are testing releases; what has and has not been tried is said in the [full feature list](full-readme.md#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### Not yet in a release
+
+- 2026-12-26 **Screen-off tracking:** on the pager the gyro wakes the GPS after a turn, and motion wake is on by default (also for settings saved
+  with it off); the T-Deck stays awake while moving; the T-Beam wakes its GPS every minute when parked. Not yet driven
+
 ### v0.1.0-alpha.14 (2026-12-14): Bluetooth LE TNC, the project's own ESP-IDF settings, both devices
 
 - 2026-12-14 **Bluetooth pairing:** a random 6 digit passkey for every pairing, shown big (spoken on the pager), then PHONE PAIRED or PAIRING FAILED; only a phone paired with the passkey may send; a failed pairing hangs up on the phone; the T-Deck does not speak the pairing

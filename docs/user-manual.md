@@ -144,6 +144,8 @@ A **beacon** sends your position with your symbol and comment. It listens first 
 
 * With the **screen on**, the GPS runs all the time. With the screen **off** it sleeps and wakes at intervals to save power. **Menu, Settings, GPS, power and clock**: *GPS sleeps (screen off)*,
   *GPS wake, moving*, *GPS wake, still*, *Motion wakes GPS*, *GPS power off between*.
+* **Pager, moving:** it wakes the GPS every minute. With *Motion wakes GPS* (on by default) it notices a start sooner, and with auto beacon and smart beaconing on, the gyro wakes the GPS after a turn.
+* **T-Deck, moving:** it has no motion sensor, so the GPS stays on while you move, and sleeps once you have been still for about 4 minutes.
 * A beacon sent while the screen is off uses the **last trusted fix**, so it can be a little old. If the last search found no usable position, no beacon goes out.
 * **Time zone and clock:** *Time zone, hours from UTC* (California is -8) and *US daylight saving*. The time comes from the GPS and is kept in the clock chip.
 * **The device always uses its own GPS.** It does not take its position from a phone (see [Phone apps and beacons](#phone-apps-and-beacons)).

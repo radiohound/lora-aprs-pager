@@ -68,7 +68,8 @@ for LoRa HATs and SX1302 concentrators that also speaks LoRa Voice with this fir
   channel is 433.775 MHz, SF12 or SF7, 125 kHz.
 - **Setup from a phone.** Press Enter, join the device's own Wi-Fi hotspot and open the setup page at `http://192.168.4.1`. Everything
   is also on the device's menus.
-- **Low power with the screen off.** The processor light-sleeps and still hears every packet; the GPS sleeps and wakes for a fix.
+- **Low power with the screen off.** The processor light-sleeps and still hears every packet; the GPS sleeps and wakes for a fix. While you move,
+  the pager's gyro wakes it after a turn, and the T-Deck (no motion sensor) keeps it on.
   Warnings for a low battery. [Figures below](#power)
 
 The full list, with what was tried, how and when, is in **[the full feature list](docs/full-readme.md#what-it-does)**. Keys and knob actions

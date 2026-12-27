@@ -176,7 +176,7 @@ saved. The conditions of each test are in the history below.
 | SPI pull-up supply driven high / low | 0.87 mA more / no change | A |
 | NFC chip powered | **20.2 mA more** | A |
 | Haptic driver left enabled | 0.47 mA | A |
-| **Gyroscope** on, 25 readings a second, asleep (the app runs it only while the screen is on) | **1.47 to 1.48 mA more** | A |
+| **Gyroscope** on, 25 readings a second, asleep (with the screen off the app runs it only while moving) | **1.47 to 1.48 mA more** | A |
 | Motion sensor's tilt and movement detectors | about 0.07 mA | data sheet only |
 | Motion chip without its firmware, against running it | 0.27 to 0.28 mA **more** | A |
 | Keyboard connected, against disconnected | **0.39 mA less** (cause unknown) | A |
@@ -365,7 +365,7 @@ Measured with the fuel gauge in the earlier work, no change beyond noise (the la
   supply keeps satellite data through normal operation, so this mostly helps after the pager has been fully off.
 * **Motion wake** (setting "Wake the GPS when the pager moves"): the BHI260AP's tilt, significant-motion and step reports cut the long sleep
   short. Tested walking: the GPS woke as the pager was picked up. While the sensor is quiet, a GPS position change under 150 m counts as wander,
-  not movement (an indoor position moved 40 to 48 m with the pager lying still). Driving with motion wake is not yet tested, so the 5 minute check while still stays. While walking the step reports arrived about twice
+  not movement (an indoor position moved 40 to 48 m with the pager lying still). Motion wake is on by default. Driving with it is not yet tested, so the 5 minute check while still stays. While walking the step reports arrived about twice
   a second, so the sensor wakes the processor from light sleep only during the long GPS sleep; otherwise the one-second timer wake reads it.
 * **A wake-up can go unheard.** Waking with `0xFF` bytes (the line low for one bit time) often failed: in one run 12 of 16 searches got no
   data until the wake bytes had been sent again 2 to 12 times, and 2 got none at all. With `0x00` bytes (low for nine bit times) 7 of 7 and
@@ -608,9 +608,12 @@ In the first run the scroll wheel was turned early in the last off block, leavin
 figures before this day were taken with the keyboard disconnected; whether the same difference applies to the normal firmware has not been
 checked, so they have not been corrected.
 
-The application now runs the gyroscope only while the screen is on or dimmed, to check the direction arrow after a stop, together with an
-acceleration sensor for the motion record (USB `I`). Neither runs with the screen off. Their cost with the screen on has not been measured.
-Using the gyroscope while the GPS sleeps, to notice turns for turn beacons, has been tried in test builds only.
+The application runs the gyroscope while the screen is on or dimmed, to check the direction arrow after a stop, together with an
+acceleration sensor for the motion record (USB `I`). Their cost with the screen on has not been measured. With the screen off it runs the
+gyroscope alone, and only while moving with auto beacon and smart beaconing on, to notice turns for turn beacons while the GPS sleeps
+(`src/app/turnwake.h`, `src/gyrohead.h`). The about 1.5 mA above is what that should add while moving; the extra GPS searches it causes
+have not been measured, and it has not been driven with the screen off. In the `PW` beacon log `G` is a wake after a turn and `X` a wake
+that led to no beacon.
 
 ## Leak test, round 3 (2026-11-28)
 
