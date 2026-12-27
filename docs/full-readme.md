@@ -160,7 +160,7 @@ What each version added is in the **[version history](version-history.md)**.
   wakes it at once, showing what was there. After the backlight was fully off, that first touch only wakes it. A new message also wakes it.
 - **Low power with the screen off.** The processor light-sleeps between events and still hears every packet; the SD card and the display panel are
   powered down; the GPS sleeps and wakes now and then for a fix, **adaptively**: every minute while you are moving, and every few minutes once two fixes in a row
-  show you have not moved. With no fix it tries twice more a minute apart, then every 5 minutes or more. Both times, and an off switch, are in the phone setup ("Battery, screen off"). With **motion wake** (off by default, a checkbox in the phone setup) the motion sensor cuts the long GPS sleep short when you start moving
+  show you have not moved. With no fix it tries twice more a minute apart, then every 5 minutes or more. Both times, and an off switch, are in the phone setup ("Battery, screen off"). With **motion wake** (on by default, a checkbox in the phone setup) the motion sensor cuts the long GPS sleep short when you start moving
   (tested walking, not yet driving). A beacon sent while
   the screen is off uses the last trusted fix, so it can be a little old; if the last search ended with no usable position, no beacon goes
   out until there is one. See [Battery life](#battery-life). USB disables the sleep, so the serial

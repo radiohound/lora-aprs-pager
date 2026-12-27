@@ -2242,7 +2242,7 @@ static void saveSettings(const PagerSettings &x) {
 #ifdef BOARD_TDECK
   p.putString("tdgps", "1"); p.putString("tdlp", "1"); p.putString("tdgp1", "1");
 #endif
-  p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
+  p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("mot1", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
   p.putString("digimov", x.digiMoving ? "1" : "0"); p.putString("bletx", String(x.bleTx)); p.putString("blest", String(x.bleStart)); p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
@@ -2258,7 +2258,7 @@ static PagerSettings loadSettings() {
   bool ok = settingsLoad([&](const char *k, std::string &v) {       // any field may be missing (settings_core.h)
     if (!p.isKey(k)) return false;
     v = p.getString(k, "").c_str(); return true; }, x, err);
-  if (ok) { settingsUpgradeMove(x, p.isKey("move200")); settingsUpgradePower(x, p.isKey("pwron")); }
+  if (ok) { settingsUpgradeMove(x, p.isKey("move200")); settingsUpgradePower(x, p.isKey("pwron")); settingsUpgradeMotion(x, p.isKey("mot1")); }
 #ifdef BOARD_TDECK
   if (ok && !p.isKey("tdgps")) x.gpsSleep = true;           // saved while the T-Deck could not command its GPS, and so with this off: on, once
   if (ok) settingsUpgradeGpsWake(x, p.isKey("tdgp1"));     // once: the old defaults (sleep off, 5 min still) become sleep on, 1 min
@@ -3681,6 +3681,7 @@ static void groupPress(int row) {
     p.begin("pgr-aprs", false); p.putString(o.key, v.c_str());                 // this one only: S may hold values a test build forced
     if (!strcmp(o.key, "movem")) p.putString("move200", "1");                  // chosen by hand: the old-default upgrades leave it alone
     if (!strcmp(o.key, "slow40") || !strcmp(o.key, "gpsoff")) p.putString("pwron", "1");
+    if (!strcmp(o.key, "gpsmo")) p.putString("mot1", "1");
     if (!strcmp(o.key, "gpssl") || !strcmp(o.key, "gpsst")) p.putString("tdgp1", "1");        // chosen by hand: the GPS wake upgrade leaves it alone
     p.end();
     if (!strcmp(o.key, "comev")) commentTurn.restart();

@@ -35,7 +35,9 @@ int main() {
       std::string j2 = settingsToJson(u); expect(j2.find("\"gpsmo\":1") != std::string::npos && j2.find("\"gpsbk\":240") != std::string::npos, "JSON carries the motion wake settings");
       M m3 = good(); m3["rxd"] = "1"; PagerSettings r; std::string e3; expect(parse(m3, r, e3) && r.rxDuty && settingsToJson(r).find("\"rxd\":1") != std::string::npos, "burst receive setting parsed and in the JSON");
       PagerSettings d3; expect(!d3.rxDuty, "default: burst receive off");
-      PagerSettings d2; expect(!d2.gpsMotion && d2.gpsBackstopMin == 60, "defaults: motion wake off, 60 min backstop"); }
+      PagerSettings d2; expect(d2.gpsMotion && d2.gpsBackstopMin == 60, "defaults: motion wake on, 60 min backstop");
+      PagerSettings mw; mw.gpsMotion = false; settingsUpgradeMotion(mw, false); expect(mw.gpsMotion, "motion wake upgrade: a saved off becomes on, once");
+      mw.gpsMotion = false; settingsUpgradeMotion(mw, true); expect(!mw.gpsMotion, "motion wake upgrade: a later off is kept"); }
     PagerSettings d;
 #if defined(BOARD_TDECK) || defined(BOARD_TBEAM)
     expect(d.gpsSleep && d.gpsMoveSec == 60 && d.gpsStillMin == 1, "defaults (T-Deck, T-Beam): GPS sleeps, 60 s moving, 1 min still");

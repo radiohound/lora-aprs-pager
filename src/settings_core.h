@@ -52,7 +52,7 @@ struct PagerSettings {
 #else
   int gpsStillMin = 5;             // GPS wake interval once the pager has stayed put, minutes (without the motion sensor)
 #endif
-  bool gpsMotion = false;          // the motion sensor (Bosch BHI260AP) wakes the GPS when the pager moves; off until the sensor wake is proven on the pager
+  bool gpsMotion = true;           // the motion sensor (Bosch BHI260AP) wakes the GPS when the pager moves (the other boards have none and ignore it)
   int sf = 12;                      // LoRa spreading factor, 5 to 12; the stations to be heard must use the same one (loraparams.h)
   float bwKHz = 125.0f;             // LoRa bandwidth: 31.25, 62.5, 125, 250 or 500 kHz
   double freqMHz = 433.775;         // LoRa frequency, 420 to 450 MHz in 2.5 kHz steps
@@ -169,7 +169,7 @@ inline bool settingsValidSymbol(char table, char code) {
 #endif
 inline bool settingsLaterDefault(const char *k, std::string &v) {
   struct D { const char *k, *v; };
-  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", SETTINGS_GPSST_DEFAULT}, {"gpsmo", "0"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "5"}, {"vol", "4"}, {"comev", "10"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "1"}, {"balt", "1"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}, {"startsnd", "1"}};
+  static const D defs[] = {{"tz", "-8"}, {"dst", "1"}, {"baticon", "1"}, {"dim", "60"}, {"off", "300"}, {"gpssl", "1"}, {"gpsmv", "60"}, {"gpsst", SETTINGS_GPSST_DEFAULT}, {"gpsmo", "1"}, {"gpsbk", "60"}, {"rxd", "0"}, {"slow40", "1"}, {"gpsoff", "1"}, {"headup", "1"}, {"mapterr", "0"}, {"tedge", "0"}, {"batsnd", "1"}, {"msgsnd", "5"}, {"vol", "4"}, {"comev", "10"}, {"status", ""}, {"stmin", "60"}, {"smart", "1"}, {"bfmt", "1"}, {"balt", "1"}, {"sf", "12"}, {"bw", "125"}, {"freq", "433.775"}, {"hgyro", "1"}, {"ppos", "1"}, {"startsnd", "1"}};
   for (const D &d : defs) if (!strcmp(k, d.k)) { v = d.v; return true; }
   return false;
 }
@@ -187,6 +187,10 @@ inline void settingsUpgradeGpsWake(PagerSettings &s, bool chosen) { if (!chosen 
 // values. Once: both are switched on. `savedSincePowerOn` is true when the settings were saved by a version with the new defaults, so a setting
 // switched off after that stays off.
 inline void settingsUpgradePower(PagerSettings &s, bool savedSincePowerOn) { if (!savedSincePowerOn) { s.slow40 = true; s.gpsPowerOff = true; } }
+
+// Motion wake used to be off by default. Once: a saved set gets it on. `chosen` is true once settings were saved by a version with the new default,
+// so switching it off after that is kept.
+inline void settingsUpgradeMotion(PagerSettings &s, bool chosen) { if (!chosen) s.gpsMotion = true; }
 
 // Read all fields through get(name, value). Returns true and fills `out` only if EVERY field is valid; otherwise `err` says
 // which one is wrong and `out` is left untouched. Fields: call path table sym comment txdbm moving stationary movem auto haptic batsnd msgsnd vol bright tz dst baticon dim off gpssl gpsmv gpsst gpsmo gpsbk rxd slow40 gpsoff headup mapterr tedge comev status stmin smart bfmt balt sf bw freq hgyro ppos startsnd
