@@ -13,7 +13,7 @@
 static const char *const BLE_SVC = "00000001-ba2a-46c9-ae49-01b0961f68bb", *const BLE_NOTIFY = "00000003-ba2a-46c9-ae49-01b0961f68bb",
                   *const BLE_WRITE = "00000002-ba2a-46c9-ae49-01b0961f68bb";
 static NimBLEServer *bleSrv = nullptr; static NimBLECharacteristic *bleOutCh = nullptr;
-static volatile bool bleSubscribed = false, bleSecure = false; static volatile uint16_t bleConn = 0;
+static volatile bool bleSecure = false; static volatile uint16_t bleConn = 0;
 static bl::ByteRing<2048> bleIn, bleOut;
 static ax::KissDecoder bleDec;
 static volatile uint32_t blePass = 0; static volatile bool blePairing = false; static volatile int blePairResult = 0;
@@ -33,11 +33,11 @@ struct BleWriteCb : NimBLECharacteristicCallbacks {
   }
 };
 struct BleNotifyCb : NimBLECharacteristicCallbacks {
-  void onSubscribe(NimBLECharacteristic *, NimBLEConnInfo &who, uint16_t sub) override { bleSubscribed = (sub & 1) != 0; if (bleTrusted(who)) bleSecure = true; }
+  void onSubscribe(NimBLECharacteristic *, NimBLEConnInfo &who, uint16_t sub) override { (void)sub; if (bleTrusted(who)) bleSecure = true; }
 };
 struct BleServerCb : NimBLEServerCallbacks {
-  void onConnect(NimBLEServer *, NimBLEConnInfo &who) override { bleConn = who.getConnHandle(); bleSecure = bleSubscribed = false; }
-  void onDisconnect(NimBLEServer *, NimBLEConnInfo &, int) override { bleSecure = bleSubscribed = false; }
+  void onConnect(NimBLEServer *, NimBLEConnInfo &who) override { bleConn = who.getConnHandle(); bleSecure = false; }
+  void onDisconnect(NimBLEServer *, NimBLEConnInfo &, int) override { bleSecure = false; }
   uint32_t onPassKeyDisplay() override { blePass = esp_random() % 1000000; blePairing = true; return blePass; }     // new for every attempt
   void onAuthenticationComplete(NimBLEConnInfo &who) override {
     bleSecure = bleTrusted(who);
@@ -66,7 +66,9 @@ static void bleStart() {
   Serial.printf("ble: %s as %s\n", on ? "advertising" : "ADVERTISING FAILED", bleName);
 }
 static bool blePhone() { return bleSrv && bleSrv->getConnectedCount() > 0; }
-static bool bleListening() { return blePhone() && bleSubscribed && bleSecure; }
+// Not "has subscribed": a paired phone that reconnects after the T3 restarts keeps its subscription and does not send it again, so no
+// callback comes and every answer was thrown away. A notification to a phone that has not subscribed is simply ignored by it.
+static bool bleListening() { return blePhone() && bleSecure; }
 static void bleHangUp() { if (blePhone()) bleSrv->disconnect(bleConn); }
 // A packet heard, to the phone. f: the LoRa frame (3C FF 01 + text) or the text alone.
 static void bleForward(const uint8_t *f, size_t n) {
