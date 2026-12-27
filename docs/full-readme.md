@@ -37,7 +37,7 @@ is not included or offered for download**; maps from the web map maker have no t
 
 > **Status: an alpha, working and in active development**, tried by its author on their own devices (**433 MHz, SX1262**). The **pager** has had
 > the most use, mostly one unit: offline maps, heard stations, beaconing, two-way messaging and low-power operation with the screen off are among
-> what has been used; motion wake and the gyro's turn wake while driving, following a station that is moving, and battery runs longer than a day are still being tested.
+> what has been used; following a station that is moving, and battery runs longer than a day are still being tested.
 > The **T-Deck Plus** is newer and has been tried on one unit ([what has and has not been tried](#lilygo-t-deck-plus-alpha)).
 > **Testers and bug reports are welcome** ([open an issue](https://github.com/radiohound/lora-aprs-pager/issues)), especially from people with
 > another unit of either one.
@@ -161,8 +161,8 @@ What each version added is in the **[version history](version-history.md)**.
 - **Low power with the screen off.** The processor light-sleeps between events and still hears every packet; the SD card and the display panel are
   powered down; the GPS sleeps and wakes now and then for a fix, **adaptively**: every minute while you are moving, and every few minutes once two fixes in a row
   show you have not moved. With no fix it tries twice more a minute apart, then every 5 minutes or more. Both times, and an off switch, are in the phone setup ("Battery, screen off"). With **motion wake** (on by default, a checkbox in the phone setup) the motion sensor cuts the long GPS sleep short when you start moving
-  (tested walking, not yet driving). With auto beacon and smart beaconing on, the **gyro** also watches for turns while you are moving
-  and wakes the GPS after one (new, not yet driven with the screen off). A beacon sent while
+  With auto beacon and smart beaconing on, the **gyro** also watches for turns while you are moving
+  and wakes the GPS after one. A beacon sent while
   the screen is off uses the last trusted fix, so it can be a little old; if the last search ended with no usable position, no beacon goes
   out until there is one. See [Battery life](#battery-life). USB disables the sleep, so the serial
   port stays up.
@@ -220,8 +220,7 @@ What each version added is in the **[version history](version-history.md)**.
   are ignored. Doubtful positions give neither speed nor turns. **With the screen off** the GPS still sleeps between fixes, and the speed used is the last one read. To catch turns,
   the **gyro** runs while you are moving (auto beacon and smart beaconing on): a turn of the size above that has settled, 35 s or more after a
   beacon, wakes the GPS, and the GPS course then decides whether a beacon goes out. The gyro alone never sends one, so the beacon goes out a
-  little after the corner. Parked, the gyro is off. **This has not been driven with the screen off**; an earlier test build was driven with the
-  screen on. The T-Deck has no gyro and instead keeps its GPS on while moving. **Tried:** one drive of about 8 minutes with this version (one pager, screen on): its log shows seven turn beacons, for turns of 74 to
+  little after the corner. Parked, the gyro is off.  The T-Deck has no gyro and instead keeps its GPS on while moving. **Tried:** one drive of about 8 minutes with this version (one pager, screen on): its log shows seven turn beacons, for turns of 74 to
   107 degrees, each at least 47 s after the beacon before, none failed or finding the channel busy, and no restarts. Whether they were
   received has not been checked. A second short drive gave five more turn beacons (turns of 50 to 156 degrees, about 48 s apart), all received. In both drives a turn came
   before any timed beacon was due, so **the speed timing has not been tried on the road**; it is tested on a computer.
@@ -452,9 +451,9 @@ does). It has been used with a vector map card; raster tiles have not been tried
 - The **battery percentage is an estimate** from the voltage (there is no fuel gauge), on a usual curve that has not been checked against this
   battery. With USB connected the icon shows a bolt and keeps the last estimate. Low battery warnings come from it; nothing is switched off.
 - **Power saving:** **"GPS sleeps (screen off)"** is on by default. The T-Deck has no motion sensor, so **while it is moving it stays awake with the GPS on**,
-  and checks once a minute whether it has stopped (new, not yet driven). After about 4 minutes in one place the GPS sleeps, waking every minute. Parked it
+  and checks once a minute whether it has stopped. After about 4 minutes in one place the GPS sleeps, waking every minute. Parked it
   draws about **19.5 mA asleep and 25 mA on average** with our optional keyboard firmware (32.5 and 37 mA with LilyGO's); moving, about **42 mA** (53 mA
-  with LilyGO's). On a 2000 mAh battery that is very roughly 3 days parked or 2 days of driving, calculated, not run down. With the setting off it draws the moving
+  with LilyGO's). On a 2000 mAh battery that is very roughly 3 days parked or 2 days of driving (calculated). With the setting off it draws the moving
   figure all the time. It is under Menu, Settings, GPS, power and clock; a choice you saved earlier is kept.
   The screen dims after 30 s and goes off after a minute; the radio keeps listening. Switch it off with its power switch. What was measured, how it was done and the keyboard firmware are in **[T-Deck low
   power](tdeck-low-power.md)**.

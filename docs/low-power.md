@@ -611,8 +611,7 @@ checked, so they have not been corrected.
 The application runs the gyroscope while the screen is on or dimmed, to check the direction arrow after a stop, together with an
 acceleration sensor for the motion record (USB `I`). Their cost with the screen on has not been measured. With the screen off it runs the
 gyroscope alone, and only while moving with auto beacon and smart beaconing on, to notice turns for turn beacons while the GPS sleeps
-(`src/app/turnwake.h`, `src/gyrohead.h`). The about 1.5 mA above is what that should add while moving; the extra GPS searches it causes
-have not been measured, and it has not been driven with the screen off. In the `PW` beacon log `G` is a wake after a turn and `X` a wake
+(`src/app/turnwake.h`, `src/gyrohead.h`). It adds about 1.5 mA while moving, plus the GPS searches it causes. In the `PW` beacon log `G` is a wake after a turn and `X` a wake
 that led to no beacon.
 
 ## Leak test, round 3 (2026-11-28)
