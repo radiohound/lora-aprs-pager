@@ -211,10 +211,12 @@ Raspberry Pi running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi).
 - **Messages:** conversations like a phone's texting, with delivery status, retries, and hold to cancel or delete. A pager, T-Deck or
   T-Beam shares them, so the radio and the phone show the same ones.
 - **Beacons:** your own position and symbol, sent by hand or automatically, standing still or moving.
+- **Voice calls:** call one station and be called, with recently called stations one tap away.
 - **LoRa Voice:** hold to talk, with the phone's microphone and speaker and noise removal. It picks the best codec both ends can play,
   including neural voices with error correction, which a pager or T-Deck cannot hear without a phone.
 - **Radio settings:** frequency, spreading factor, bandwidth, power, call sign, beacon and voice settings, set from the phone, including
-  a T3's fixed station (beacon, digipeater, Wi-Fi iGate). A Raspberry Pi is set up on its own web page.
+  a T3's fixed station (beacon, digipeater, Wi-Fi iGate). A new radio with no call sign can be set up this way: connect over Bluetooth and
+  enter it. Nothing is transmitted until then. A Raspberry Pi is set up on its own web page.
 - **APRS-IS:** see stations from the internet within a distance you choose, and send and receive messages that way. The app can also act
   as an iGate, and pass messages from the internet to RF.
 

@@ -37,7 +37,11 @@ The [LAPRS iPhone app](../README.md#the-iphone-app-under-development) (under dev
 microphone, the speaker and the screen. It works through a **pager, T-Deck Plus, T-Beam 1W or T3** running this firmware, or a Raspberry Pi
 running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi).
 
-* **Push to talk on the voice channel**, up to 30 seconds at a time. There is no ringing and no call to set up.
+* **Push to talk on the voice channel**, up to 30 seconds at a time, heard by anyone listening there. No call needs to be set up.
+* **Call one station:** tap **CALL** on the Talk screen and pick a station heard lately, one you called recently, or type a call sign. The request
+  goes out on the normal APRS channel, as between a pager and a T-Deck, so the two stations must hear each other there. A pager or T-Deck being
+  called without a phone needs **Voice calls** on.
+* **Being called:** the app rings and you answer or decline there. The connected radio stays quiet while the app is answering calls.
 * **To use it:** connect the app to the radio over Bluetooth, tap **TALK** on the app's Radio page, and hold to talk. For neural speech, leave the
   codec on **Auto** or choose a Neural one. **Phone may send** on the radio must not be Nothing. **Voice calls** in the pager's or T-Deck's menu
   does not need to be on.

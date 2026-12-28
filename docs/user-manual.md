@@ -183,7 +183,7 @@ Bluetooth**, so in the app choose "Bluetooth LE" or "BLE TNC". It is **experimen
 
 * **5 min at start:** Bluetooth is on for 5 minutes after power-on, so a phone can connect without a visit to the menu. If none does, it goes off. Once a phone has connected it stays on until the phone has been gone for 30 minutes.
 * **On** keeps it on, also after a restart. **Off** keeps it off. The choice is saved.
-* It needs **your call sign** saved. With the factory `N0CALL` it will not start.
+* It starts without a call sign too, so a new device can be set up from a phone. Nothing is transmitted until a call sign is saved.
 * It does not run during a **voice call**, in demo or setup mode, or when the battery is at **10 % or less** (unless charging). It starts again by itself above 15 % or when charging.
 * A **Bluetooth icon** shows in the icon column: **grey with a clock** while it waits for a phone, **blue** when a phone is connected.
 
