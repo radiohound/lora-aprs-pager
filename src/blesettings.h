@@ -17,6 +17,7 @@ static const char *const BLE_SETTING_KEYS[] = {"call", "comment", "status", "pat
                                                "sf", "bw", "freq", "txdbm",                                          // APRS radio
                                                "auto", "smart", "moving", "stationary", "movem", "comev", "stmin", "bfmt", "balt",    // Beacon
                                                "bletx",                                                              // Bluetooth
+                                               "txlacf",                                                             // LACF (experimental)
                                                "vkhz", "vdbm"};                                                      // voice from the phone
 
 inline std::string bleSettingsText(const PagerSettings &s) {

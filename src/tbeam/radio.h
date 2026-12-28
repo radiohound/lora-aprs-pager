@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <RadioLib.h>
+#include "../lacfrx.h"
 #include "../loraparams.h"
 #include "../rxduty.h"
 #include "../settings_core.h"
@@ -67,5 +68,14 @@ static int radioSend(const uint8_t *d, size_t n, int chipDbm, int maxTries = 5) 
   if (st == 0) st = radio.transmit((uint8_t *)d, n);                            // switches the antenna and the LNA (GPIO21) itself
   rxFlag = false;                                                               // the scan and the send raised the same line
   radioRx();
+  return st;
+}
+
+static lacfrx::Sender lacfTx;                            // our own packets as LACF when that is switched on (lacfrx.h)
+// One of our own 3C FF 01 packets, as radioSend.
+static int radioSendAprs(const uint8_t *d, size_t n, int chipDbm, int maxTries = 5) {
+  static uint8_t out[256]; const size_t l = lacfTx.wrap(d, n, out, sizeof out, millis());
+  const int st = l ? radioSend(out, l, chipDbm, maxTries) : radioSend(d, n, chipDbm, maxTries);
+  if (st == 0) lacfTx.sent(millis());
   return st;
 }

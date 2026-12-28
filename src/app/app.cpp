@@ -3386,6 +3386,7 @@ static int radioSend(const unsigned char *f, size_t len) {
   return st;
 }
 
+static lacfrx::Sender lacfTx;            // our own packets as LACF when that is switched on (lacfrx.h)
 // Put one frame on the air after listening first (channel activity detection, up to 3 tries with a random wait).
 // Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12, far less at a lower spreading factor.
 // asIs: a digipeater's repeat goes out in the format it arrived in. Anything else of ours is sent as LACF when that is switched on.
@@ -3408,8 +3409,10 @@ static int txFrame(const unsigned char *f, size_t len, bool asIs = false) {
   // quicker than a full redraw), on the map only and never with the screen off; the next redraw puts the normal icon back.
   if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode && !tcalOn()) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, IY_TX); dirty = true; }
   static uint8_t lacfOut[256]; const unsigned char *air = f; size_t airN = len;
-  if (S.txLacf && !asIs) { const size_t n = lacfrx::fromText(f, len, lacfOut, sizeof lacfOut); if (n) { air = lacfOut; airN = n; Serial.printf("lacf: sending %u bytes (%u as text)\n", (unsigned)n, (unsigned)len); } }
+  lacfTx.station(S.txLacf, S.digiMode == dg::OFF ? 1 : 2, S.sf, S.bwKHz, S.txDbm, S.freqMHz);
+  if (!asIs) { const size_t n = lacfTx.wrap(f, len, lacfOut, sizeof lacfOut, millis()); if (n) { air = lacfOut; airN = n; Serial.printf("lacf: sending %u bytes (%u as text)\n", (unsigned)n, (unsigned)len); } }
   pstage(22); int st = radioSend(air, airN); pstage(23);
+  if (st == 0 && !asIs) lacfTx.sent(millis());
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
 #ifdef BOARD_TDECK
@@ -3478,12 +3481,20 @@ static bool bleOn() { return false; } static bool bleConnected() { return false;
 #endif
 // The digipeater (digipeat.h): the repeat that is due goes out after listening first (txFrame). Nothing wakes the screen, plays a sound or buzzes; the notice
 // shows only if the screen is on already.
+static const char *digiCall() { static char me[10]; for (size_t i = 0; i < sizeof me; i++) me[i] = S.call[i] >= 'a' && S.call[i] <= 'z' ? S.call[i] - 32 : S.call[i]; return me; }
 static void digiTick() {
   if (S.digiMode == dg::OFF) return;
   if (!radioOk || demoMode || vcOnVoice || vcCall.state() != vc::IDLE || strcmp(S.call, "N0CALL") == 0 || (batPct >= 0 && batPct <= 10 && !batCharging)) { digi.clear(); return; }
   if (!txBack.allowed(millis())) return;
   dg::Job *j = digi.due(millis()); if (!j) return;
-  const int r = txFrame((const unsigned char *)j->text, j->len, true);
+  static uint8_t lacfRep[256]; const unsigned char *air = (const unsigned char *)j->text; size_t airN = j->len;
+  if (j->originN) {                                        // it came as LACF: it is repeated as LACF, or not at all
+    const uint32_t held = millis() - j->heardAt + radio->getTimeOnAir(j->originN + 9) / 1000;
+    airN = lacfrx::repeat(j->origin, j->originN, (const uint8_t *)j->text, j->len, digiCall(), {j->rssi, j->snr, j->offsetHz, j->heardAt}, held, S.sf, S.bwKHz, lacfRep, sizeof lacfRep);
+    if (!airN) { Serial.println("digi: this LACF frame cannot be repeated"); digi.drop(j); return; }
+    air = lacfRep;
+  }
+  const int r = txFrame(air, airN, true);
   Serial.printf("digi: %s (%u bytes): %s\n", r == 0 ? "repeated" : (r == 1 ? "BUSY" : "FAILED"), (unsigned)j->len, j->text + 3);
   if (r == 0) {
     digi.sent(j, millis()); txCount++;
@@ -4451,7 +4462,7 @@ void loop() {
     // read as bytes: a LACF frame holds zero bytes, which would end a text read early
     static uint8_t raw[256]; size_t rawN = radio->getPacketLength(); if (rawN > 255) rawN = 255;
     String f; int st = radio->readData(raw, rawN); raw[rawN] = 0;
-    bool lacfIn = false;                                                  // LACF (receive only): handled below as the text it decodes to
+    bool lacfIn = false;                                                  // LACF: handled below as the text it decodes to
     if (st == RADIOLIB_ERR_NONE && lacfrx::isLacf(raw, rawN)) {
       static char text[600]; hb3_info_t in; const int n = lacfrx::toText(raw, rawN, text, sizeof text, &in);
       if (n > 0) { lacfIn = true; f = text; Serial.printf("lacf: %u bytes as received, %d as text, %d RXT tuple(s)\n", (unsigned)rawN, n, in.has_rxt ? in.rxt.n : 0); }
@@ -4479,10 +4490,11 @@ void loop() {
       if (S.digiMode != dg::OFF && !demoMode) {             // the digipeater: a repeat of a packet we hold cancels ours; a new one is queued (3.5 s later)
         digi.heard((const uint8_t *)f.c_str(), f.length());
       }
-      if (S.digiMode != dg::OFF && !demoMode && !lacfIn) {   // a LACF frame is not repeated yet: it would go out as plain text
+      if (S.digiMode != dg::OFF && !demoMode) {
         AprsPos dp; const bool hasPos = aprsParse((const unsigned char *)f.c_str(), f.length(), dp);
         char me[10]; for (size_t i = 0; i < sizeof me; i++) me[i] = S.call[i] >= 'a' && S.call[i] <= 'z' ? S.call[i] - 32 : S.call[i];
         const dg::Why w = digi.consider((const uint8_t *)f.c_str(), f.length(), me, (dg::Mode)S.digiMode, S.digiMoving, S.moveMetres, hasPos, hasPos ? dp.lat : 0, hasPos ? dp.lon : 0, millis(), esp_random() & 0xFFFF);
+        if (w == dg::OK && lacfIn) digi.keepOrigin(raw, rawN, radio->getRSSI(), radio->getSNR(), radio->getFrequencyError(), millis());
         if (w == dg::OK) Serial.printf("digi: queued, repeat in about 3.5 s\n"); else if (w != dg::W_OFF) Serial.printf("digi: not repeated: %s\n", dg::whyText(w));
       }
       AprsPos pos;

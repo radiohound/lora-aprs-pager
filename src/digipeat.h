@@ -217,7 +217,9 @@ class Dedupe {
 };
 
 // ---- the digipeater: the queue of repeats waiting, and the counters
-struct Job { bool used = false; uint32_t key = 0, due = 0; int usedHops = 0; uint8_t tries = 0; uint16_t len = 0; char text[256]; };
+struct Job { bool used = false; uint32_t key = 0, due = 0; int usedHops = 0; uint8_t tries = 0; uint16_t len = 0; char text[256];
+  // a repeat of a frame that did not arrive as text (LACF): the frame as received and what was measured, or originN = 0
+  uint8_t origin[255]; uint8_t originN = 0; float rssi = 0, snr = 0, offsetHz = 0; uint32_t heardAt = 0; };
 
 class Digi {
  public:
@@ -240,11 +242,19 @@ class Digi {
     Job *j = nullptr; for (auto &q : q_) if (!q.used) { j = &q; break; }
     if (!j) return count(W_QUEUE_FULL);
     Parts h; split((const char *)frame + 3, n - 3, h);                // the heard path (not ours) says how many hops were used
+    last_ = j; j->originN = 0;
     j->used = true; j->key = key; j->tries = 0; j->usedHops = usedHops(h.path, h.pathN);
     j->due = now + WAIT_MS + (rnd % (JITTER_MS + 1));
     j->text[0] = 0x3C; j->text[1] = (char)0xFF; j->text[2] = 0x01; j->len = (uint16_t)(3 + strlen(text)); memcpy(j->text + 3, text, strlen(text) + 1);
     return OK;
   }
+
+  // Right after consider() answered OK: the frame this repeat came from was not text.
+  void keepOrigin(const uint8_t *f, size_t n, float rssi, float snr, float offsetHz, uint32_t now) {
+    if (!last_ || !last_->used || n > sizeof last_->origin) return;
+    memcpy(last_->origin, f, n); last_->originN = (uint8_t)n; last_->rssi = rssi; last_->snr = snr; last_->offsetHz = offsetHz; last_->heardAt = now;
+  }
+  void drop(Job *j) { j->used = false; }
 
   // Any received packet: if it is a repeat (one more hop used) of a packet we have waiting, ours is cancelled.
   void heard(const uint8_t *frame, size_t n) {
@@ -271,6 +281,7 @@ class Digi {
   void clear() { for (auto &q : q_) q.used = false; }               // when it is switched off or a call starts
 
  private:
+  Job *last_ = nullptr;
   Job q_[QN]; Dedupe seen_; MoveTable moves_; uint32_t sends_[MAX_PER_MINUTE] = {0}; uint32_t si_ = 0;
   Why count(Why w) { reason[w]++; if (w != OK) skipped++; return w; }
   int sentRecently(uint32_t now) const { int n = 0; for (uint32_t t : sends_) if (t && (uint32_t)(now - t) < 60000) n++; return n; }

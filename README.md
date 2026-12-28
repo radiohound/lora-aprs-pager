@@ -1,3 +1,14 @@
+> **This is the `lacf3-dev2` test branch, not the release.** It adds LACF 3.0.0-dev.2, a draft compact frame format being worked
+> out with Fabrice Morel, F4MLV. There are no downloads for it: build it yourself with PlatformIO (`pio run -e app` pager,
+> `-e tdeck_app` T-Deck, `-e tbeam` T-Beam 1W, `-e t3` T3 v1.6.1). For the released firmware use the
+> [main branch](https://github.com/radiohound/lora-aprs-pager). It has not been tried on the air.
+>
+> - **Received LACF is always read.** Stations, messages and the phone app see it as ordinary packets.
+> - **Sending it is off until you turn it on:** pager and T-Deck, the menu item *Send LACF (test)* or the phone setup page;
+>   T-Beam and T3, the setup web page. Radios and iGates without LACF cannot read what you then send.
+> - **The digipeater** (pager, T-Deck, T3) repeats a LACF frame as LACF and adds its signal report; a text frame stays text.
+> - Third-party traffic from the internet is always sent as text.
+
 # lora-aprs-pager
 
 ## A LoRa APRS tracker, station map, messenger, digipeater and iGate for LilyGO boards: T-LoRa Pager, T-Deck Plus, T-Beam 1W and T3 v1.6.1

@@ -91,7 +91,7 @@ static void msgTick() {
         unsigned char f[260]; int r = -1;
         if (t.size() + 3 <= sizeof f) {
           f[0] = 0x3C; f[1] = 0xFF; f[2] = 0x01; memcpy(f + 3, t.data(), t.size());
-          r = radioSend(f, t.size() + 3, POWER_CHIP_DBM[thermalLevel(thermal, menu.val[SET_POWER])], 3);
+          r = radioSendAprs(f, t.size() + 3, POWER_CHIP_DBM[thermalLevel(thermal, menu.val[SET_POWER])], 3);
           if (r == 0) bleForward(f, t.size() + 3); else if (r != RADIO_BUSY) txBack.failed(millis());
         }
         M.txDone(r == 0, millis());

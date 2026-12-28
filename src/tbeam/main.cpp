@@ -172,7 +172,11 @@ static void readRadio() {
   if (!n) return;                                        // a nap ending, not a packet
   if (st == RADIOLIB_ERR_NONE && voiceOn) bleVoiceHeard(d, n, rssi, snr);
   else if (st == RADIOLIB_ERR_CRC_MISMATCH && voiceOn && (n == vm::EC_BYTES || n == vm::EC_BYTES + 1)) bleVoiceHeard(d, n, rssi, snr, true);
-  else if (st == RADIOLIB_ERR_NONE) { rxGood++; d[n] = 0; packet(d, n, rssi, snr); }
+  else if (st == RADIOLIB_ERR_NONE && lacfrx::isLacf(d, n)) {
+    static char text[600]; const int tn = lacfrx::toText(d, n, text, sizeof text);
+    if (tn > 0) { rxGood++; packet((const uint8_t *)text, tn, rssi, snr); }
+    else { rxBad++; Serial.printf("lacf: frame dropped: %s\n", hb3_reason(tn)); }
+  } else if (st == RADIOLIB_ERR_NONE) { rxGood++; d[n] = 0; packet(d, n, rssi, snr); }
   else rxBad++;
 }
 #include "gpssleep.h"
@@ -309,7 +313,7 @@ static bool sendBeacon(bool automatic) {
     }
     const int level = thermalLevel(thermal, menu.val[SET_POWER]);
     static const int OUT[3] = {10, 22, 30};
-    const int st = len ? radioSend(f, len, POWER_CHIP_DBM[level], automatic ? 2 : 5) : -1;
+    const int st = len ? radioSendAprs(f, len, POWER_CHIP_DBM[level], automatic ? 2 : 5) : -1;
     if (st == 0) {
       bleForward(f, len); M.noteTx(millis());
       sent = true; sentAny = true; lastSentAt = millis(); txBack.sent();
@@ -344,7 +348,7 @@ static void beaconTick() {
     uint8_t f[200];
     const size_t len = aprsBuildStatus(f, sizeof f, S.call, TOCALL, S.path, S.status);
     if (!len || !strcmp(S.call, "N0CALL") || radioState != RADIOLIB_ERR_NONE) { statusPlan.cancel(); return; }
-    const int st = radioSend(f, len, POWER_CHIP_DBM[thermalLevel(thermal, menu.val[SET_POWER])], 2);
+    const int st = radioSendAprs(f, len, POWER_CHIP_DBM[thermalLevel(thermal, menu.val[SET_POWER])], 2);
     if (st == 0) statusPlan.sent(millis()); else statusPlan.notSent(millis());
     Serial.printf("status: %u bytes, result %d\n", (unsigned)len, st);
   }
@@ -480,6 +484,8 @@ void loop() {
   setBrightness(menu.sc == SC_VALUE && menu.set == SET_BRIGHT ? menu.pick : menu.val[SET_BRIGHT]);
   bleFollow();
   thermalTick(millis());
+  static const int ANTENNA_DBM[3] = {10, 22, 30};
+  lacfTx.station(S.txLacf, 1, S.sf, S.bwKHz, ANTENNA_DBM[thermalLevel(thermal, menu.val[SET_POWER])], S.freqMHz);
   if (!setupOn) { readRadio(); if (!voiceOn) { beaconTick(); msgTick(); } }
   const bool saving = menu.val[SET_SAVING] == 1 && screenOff && !setupOn;
   gpsSaveTick(saving);

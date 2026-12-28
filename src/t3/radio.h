@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <RadioLib.h>
+#include "../lacfrx.h"
 #include "../loraparams.h"
 #include "../settings_core.h"
 
@@ -35,5 +36,14 @@ static int radioSend(const uint8_t *d, size_t n, int dbm) {
   if (st == 0) st = radio.transmit((uint8_t *)d, n);
   rxFlag = false;
   radio.startReceive();
+  return st;
+}
+
+static lacfrx::Sender lacfTx;                            // our own packets as LACF when that is switched on (lacfrx.h)
+// One of our own 3C FF 01 packets. A repeat goes through radioSend as it is.
+static int radioSendAprs(const uint8_t *d, size_t n, int dbm) {
+  static uint8_t out[256]; const size_t l = lacfTx.wrap(d, n, out, sizeof out, millis());
+  const int st = l ? radioSend(out, l, dbm) : radioSend(d, n, dbm);
+  if (st == 0) lacfTx.sent(millis());
   return st;
 }

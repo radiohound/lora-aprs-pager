@@ -47,6 +47,9 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <label for="movem">Counts as moved after (metres)</label><input type="number" id="movem" min="20" max="5000">
 <label for="bfmt">Position format</label><select id="bfmt"><option value="1">Compressed, with course and speed (the usual)</option><option value="0">Plain text</option></select>
 <div class="chk"><input type="checkbox" id="balt"><label for="balt">Send the altitude</label></div></div>
+<div class="card"><h2>LACF (experimental)</h2>
+<div class="chk"><input type="checkbox" id="txlacf"><label for="txlacf">Send my packets as LACF 3.0.0-dev.2</label></div>
+<small>A draft format under test. Radios and iGates without it cannot read these packets. Received LACF is always read.</small></div>
 <div class="card"><h2>Power saving</h2><div class="chk"><input type="checkbox" id="gpssl"><label for="gpssl">Save power while the screen is off</label></div>
 <small>The GPS is switched off while standing still and checks now and then, and the radio listens in short bursts where the settings allow it.</small></div>
 <div class="card"><h2>Bluetooth</h2>
@@ -61,7 +64,7 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <button type="submit">Save</button><div id="msg"></div></form>
 <script>
 const $=id=>document.getElementById(id);let T=0,tbl='/',code='[';
-const TEXT=['call','comment','comev','status','stmin','path','sf','bw','freq','tbpwr','moving','stationary','movem','bfmt','off','tz','bletx','bright','bton'],TICK=['auto','smart','balt','dst','gpssl'];
+const TEXT=['call','comment','comev','status','stmin','path','sf','bw','freq','tbpwr','moving','stationary','movem','bfmt','off','tz','bletx','bright','bton'],TICK=['auto','smart','balt','dst','gpssl','txlacf'];
 function ic(el,t,c){const i=c.charCodeAt(0)-33;el.style.backgroundImage='url(sym'+t+'.png)';el.style.backgroundPosition='-'+((i%16)*36)+'px -'+(Math.floor(i/16)*36)+'px'}
 function show(){$('curt').textContent='Table '+tbl+'  Symbol '+code;ic($('curi'),tbl=='/'?0:1,code);document.querySelectorAll('#grid i').forEach(e=>e.classList.toggle('sel',e.dataset.c==code&&(T==0?tbl=='/':tbl!='/')))}
 function tab(t){T=t;$('t0').classList.toggle('on',t==0);$('t1').classList.toggle('on',t==1);$('ovl').style.display=t?'block':'none';if(t==0)tbl='/';else if(tbl=='/')tbl='\\';build();show()}

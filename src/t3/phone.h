@@ -7,7 +7,7 @@
 #include "station.h"
 
 static const char *const PHONE_KEYS[] = {"call", "comment", "comev", "status", "stmin", "path", "table", "sym", "sf", "bw", "freq",
-                                         "txdbm", "moving", "stationary", "movem", "bfmt", "balt", "smart", "auto", "off", "tz", "dst", "bletx", "bright", "digimov"};
+                                         "txdbm", "moving", "stationary", "movem", "bfmt", "balt", "smart", "auto", "off", "tz", "dst", "bletx", "bright", "digimov", "txlacf"};
 static const int T3_MOST_DBM = 20;
 
 inline std::string phoneText(const PagerSettings &s, double voiceMHz, const Station &st) {

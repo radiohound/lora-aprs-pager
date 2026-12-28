@@ -19,6 +19,8 @@
 #include "net.h"
 #include "setup.h"
 
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);       // the LACF codec needs about 10 K of stack; the usual 8 K overflows
+
 static const char *const VERSION = FW_VERSION;          // from git (tools/version_flag.py)
 static const int PIN_BATT = 35;                          // the cell through a half divider
 static const uint32_t CARD_MS = 10000, DIM_MS = 60000, START_MS = 2500;
@@ -69,7 +71,8 @@ static bool whereAmI(double &la, double &lo) {
   return false;
 }
 
-static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
+// lacf/lacfN: the frame as received when it came as LACF (d is then the text it decodes to).
+static void packet(const uint8_t *d, size_t n, float rssi, float snr, const uint8_t *lacf = nullptr, size_t lacfN = 0, float offsetHz = 0) {
   const size_t skip = n > 3 && d[0] == 0x3C ? 3 : 0;
   const char *t = (const char *)d + skip; const size_t tn = n - skip;
   char shown[200]; size_t k = 0; for (size_t i = 0; i < tn && k < sizeof shown - 1; i++) shown[k++] = t[i] >= 32 && t[i] < 127 ? t[i] : '.'; shown[k] = 0;
@@ -85,6 +88,7 @@ static void packet(const uint8_t *d, size_t n, float rssi, float snr) {
     AprsPos dp; const bool hasPos = aprsParse(d, n, dp);
     const dg::Why w = digi.consider(d, n, S.call, (dg::Mode)st.digi, S.digiMoving, S.moveMetres, hasPos, hasPos ? dp.lat : 0, hasPos ? dp.lon : 0, millis(), esp_random() & 0xFFFF);
     if (w != dg::OK) Serial.printf("digi: not repeated: %s\n", dg::whyText(w));
+    else if (lacf) digi.keepOrigin(lacf, lacfN, rssi, snr, offsetHz, millis());
   }
   rxGood++; wake(); card = true; cardAt = millis();
   const msg::Parsed pm = msg::parse(t, tn);
@@ -115,7 +119,11 @@ static void readRadio() {
     if (st == RADIOLIB_ERR_NONE || damaged) { wake(); card = true; cardAt = millis(); voicePacket(d, n, rssi, snr, damaged); }
     return;
   }
-  if (st == RADIOLIB_ERR_NONE) { d[n] = 0; packet(d, n, rssi, snr); }
+  if (st == RADIOLIB_ERR_NONE && lacfrx::isLacf(d, n)) {
+    static char text[600]; const float fo = radio.getFrequencyError(); const int tn = lacfrx::toText(d, n, text, sizeof text);
+    if (tn > 0) packet((const uint8_t *)text, tn, rssi, snr, d, n, fo);
+    else { rxBad++; Serial.printf("lacf: frame dropped: %s\n", hb3_reason(tn)); }
+  } else if (st == RADIOLIB_ERR_NONE) { d[n] = 0; packet(d, n, rssi, snr); }
   else if (n) rxBad++;
 }
 static void info() {
@@ -137,7 +145,7 @@ static std::string beaconNow() {
   if (!bleLim.allow(millis())) return "Not sent: too many in a minute";
   uint8_t f[200];
   const size_t len = aprsBuildBeacon(f, sizeof f, S.call, "APZPGR", S.path, la, lo, S.table, S.sym, S.comment);
-  const int st = len ? radioSend(f, len, S.txDbm) : -1;
+  const int st = len ? radioSendAprs(f, len, S.txDbm) : -1;
   Serial.printf("beacon: %u bytes, result %d\n", (unsigned)len, st);
   if (st == RADIO_BUSY) return "Not sent: channel busy";
   if (st != 0) return "Not sent: radio error " + std::to_string(st);
@@ -156,7 +164,7 @@ static void sendWaiting() {
   const char *t; size_t tn;
   if (voiceOn || !blePq.peek(t, tn) || radioState != RADIOLIB_ERR_NONE || !bleLim.allow(millis()) || (busy && millis() - busyAt < 3000)) return;
   static uint8_t f[270]; f[0] = 0x3C; f[1] = 0xFF; f[2] = 0x01; memcpy(f + 3, t, tn);
-  const int st = radioSend(f, tn + 3, S.txDbm);
+  const int st = radioSendAprs(f, tn + 3, S.txDbm);
   if (st == RADIO_BUSY && ++busy < 5) { busyAt = millis(); return; }
   Serial.printf("ble: from the phone, %s: %.*s\n", st == 0 ? "sent" : "NOT sent", (int)tn, t);
   if (st == 0) { bleLim.note(millis()); sentCard(f, tn + 3); }
@@ -170,7 +178,7 @@ static void fixedTick() {
   if (st.fix && st.have && (int32_t)(millis() - beaconAt) >= 0) {
     static uint8_t f[200];
     const size_t len = aprsBuildBeacon(f, sizeof f, S.call, "APZPGR", S.path, st.lat, st.lon, S.table, S.sym, S.comment);
-    const int r = len ? radioSend(f, len, S.txDbm) : -1;
+    const int r = len ? radioSendAprs(f, len, S.txDbm) : -1;
     Serial.printf("fixed beacon: result %d\n", r);
     beaconAt = millis() + (r == RADIO_BUSY ? 10000UL : (uint32_t)st.fixMin * 60000UL);
     if (r == 0) {
@@ -180,7 +188,14 @@ static void fixedTick() {
     }
   }
   if (st.digi) if (dg::Job *j = digi.due(millis())) {
-    const int r = radioSend((const uint8_t *)j->text, j->len, S.txDbm);
+    static uint8_t rep[256]; const uint8_t *air = (const uint8_t *)j->text; size_t airN = j->len;
+    if (j->originN) {                                      // it came as LACF: it is repeated as LACF, or not at all
+      const uint32_t held = millis() - j->heardAt + radio.getTimeOnAir(j->originN + 9) / 1000;
+      airN = lacfrx::repeat(j->origin, j->originN, air, j->len, S.call, {j->rssi, j->snr, j->offsetHz, j->heardAt}, held, S.sf, S.bwKHz, rep, sizeof rep);
+      air = rep;
+    }
+    if (!airN) { Serial.println("digi: this LACF frame cannot be repeated"); digi.drop(j); return; }
+    const int r = radioSend(air, airN, S.txDbm);
     Serial.printf("digi: %s: %s\n", r == 0 ? "repeated" : r == RADIO_BUSY ? "busy" : "FAILED", j->text + 3);
     if (r == 0) { sentCard((const uint8_t *)j->text, j->len); digi.sent(j, millis()); } else digi.busy(j, millis(), esp_random() & 0xFFFF);
   }
@@ -189,7 +204,7 @@ static void fixedTick() {
     std::string out;
     if (gate::toRf(m.line, S.call, "APZPGR", heardRf, millis(), out) && netLim.allow(millis())) {
       static uint8_t f[260]; f[0] = 0x3C; f[1] = 0xFF; f[2] = 0x01; memcpy(f + 3, out.data(), out.size());
-      const int r = radioSend(f, out.size() + 3, S.txDbm);
+      const int r = radioSendAprs(f, out.size() + 3, S.txDbm);
       Serial.printf("igate: to RF, %s: %s\n", r == 0 ? "sent" : "NOT sent", out.c_str());
       if (r == 0) { netLim.note(millis()); sentCard(f, out.size() + 3); }
     }
@@ -279,6 +294,7 @@ void loop() {
   serialIn();
   bleTick();
   pairing();
+  lacfTx.station(S.txLacf, !st.digi ? 1 : st.igate && !st.bleOnly ? 5 : 2, S.sf, S.bwKHz, S.txDbm, S.freqMHz);
   sendWaiting();
   voiceTick(S);
   fixedTick();

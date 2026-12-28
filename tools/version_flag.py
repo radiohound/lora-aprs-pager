@@ -10,5 +10,6 @@ try:
         text = tag + dirty if since == "0" else "%s+%s (%s)%s" % (tag, since, commit, dirty)
 except Exception:
     text = "version not known"
+text += " LACF3"   # this branch: the LACF 3.0.0-dev.2 test firmware
 env.Append(CPPDEFINES=[("FW_VERSION", env.StringifyMacro(text))])
 print("FW_VERSION:", text)

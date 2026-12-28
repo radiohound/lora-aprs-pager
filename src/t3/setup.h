@@ -54,6 +54,8 @@ static void sendPage(const String &says) {
   p += pick("Bandwidth, kHz", "bw", webValue("bw"), bws, 5) + field("Power, dBm (2 to 20)", "txdbm", "number");
   p += F("<small>The radio chip is rated for 20 dBm only 1% of the time.</small>");
   p += pick("Map symbol", "symbol", webValue("table") + webValue("sym"), symVals, 6) + field("Digipeater path for this station's beacons", "path", "text", "WIDE1-1");
+  p += choice("Send as LACF 3.0.0-dev.2 (experimental)", "txlacf", offOn, 2);
+  p += F("<small>A draft format under test: radios and iGates without it cannot read it.</small>");
   p += F("<h2>Fixed beacon</h2>");
   p += choice("Beacon from this place", "fix", offOn, 2) + field("Latitude", "fixlat", "text", "37.0021") + field("Longitude", "fixlon", "text", "-121.5830") + field("Every (minutes)", "fixmin", "number");
   p += F("<h2>Digipeater</h2>");
