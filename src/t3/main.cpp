@@ -267,6 +267,8 @@ static void pairing() {
 // USB: "i" reports; "wifi on" ends Bluetooth only, for when the phone that set it isn't to hand.
 static void command(char *c) {
   if (c[0] == 'i') info();
+  else if (!strcmp(c, "lacf on") || !strcmp(c, "lacf off")) {                   // test branch: the setting without the setup page
+    std::string err; if (applyAll(c[6] == 'n' ? "txlacf=1\n" : "txlacf=0\n", err)) Serial.printf("sending as LACF: %s\n", S.txLacf ? "on" : "off"); else Serial.println(err.c_str()); }
   else if (!strcmp(c, "wifi on")) { std::string err; if (applyAll("bleonly=0\n", err)) { setupStart(); Serial.println("Wi-Fi allowed again"); } else Serial.println(err.c_str()); }
 }
 static void serialIn() {
