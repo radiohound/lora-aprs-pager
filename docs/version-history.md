@@ -2,6 +2,15 @@
 
 Newest first. All releases are testing releases; what has and has not been tried is said in the [full feature list](full-readme.md#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.17 (2026-12-27): voice calls with the phone app, and Bluetooth before the call sign is set
+
+- 2026-12-27 **Fix, pager and T-Deck:** a phone's next transmission is no longer lost when its opening was missed or when the radio was waiting for a
+  report
+- 2026-12-27 **Voice calls from a phone app:** a call's hello and goodbye are let through, and a radio stays quiet while the connected app answers
+  calls ([protocol](ble-protocol.md))
+- 2026-12-27 **Bluetooth, pager and T-Deck:** it starts without a call sign, so a phone can set one; nothing is transmitted until then
+- 2026-12-27 **Web installer:** the T-Beam 1W and the T3 v1.6.1 too
+
 ### v0.1.0-alpha.16 (2026-12-27): the pager and T-Deck restart after phone setup
 
 - 2026-12-27 **Fix, pager and T-Deck:** leaving phone setup restarts the device, so that received voice plays and Bluetooth starts afterwards
