@@ -4,6 +4,8 @@ Push-to-talk **voice over LoRa**, one to one, between a **T-Deck Plus** and a **
 press **V**, the other device rings, and when it is answered you hold **SPACE** to talk and let go to listen. It works like a small walkie-talkie:
 only one side talks at a time.
 
+The pages below describe the pager and T-Deck on their own. A phone can also talk through a radio: see [With a phone](#with-a-phone).
+
 > **Experimental.** It works and has been tested a lot on the bench and around one house, but it is new. Only our own devices can talk to each
 > other this way (it is not a standard and no other LoRa device understands it). It is **off by default**. Read [Before you use it](#before-you-use-it).
 
@@ -28,6 +30,22 @@ only one side talks at a time.
 * **Fit the antenna** before you transmit, as with everything else here.
 * **It is off by default.** Turn it on, **on both devices**: **Menu, LoRa Voice (experimental)..., Voice calls**.
 * **Both devices must hear each other on the normal APRS channel first**, because the call is set up there (see [How it works](#how-it-works)).
+
+## With a phone
+
+The [LAPRS iPhone app](../README.md#the-iphone-app-under-development) (under development) uses the radio as its modem for voice: the phone is the
+microphone, the speaker and the screen. It works through a **pager, T-Deck Plus, T-Beam 1W or T3** running this firmware, or a Raspberry Pi
+running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi).
+
+* **Push to talk on the voice channel**, up to 30 seconds at a time. There is no ringing and no call to set up.
+* **The radio's call sign must match yours.** While voice is on, the radio is on the voice channel and does not hear or send APRS.
+* **Speech:** Codec2 at 1600, 2400, 2400 EC or 3200, or a **neural voice** (with or without error correction) that sounds more natural at the
+  same small size. SF7 or SF8.
+* **Auto** (the default) uses 2400 EC until everyone heard in the last 5 minutes can play neural speech, then neural with error correction.
+  You can also choose the codec yourself.
+* **Neural speech can only be heard by a phone or a Raspberry Pi.** A pager or T-Deck without a phone cannot hear it.
+
+The protocol is in [ble-protocol.md](ble-protocol.md).
 
 ## Settings
 

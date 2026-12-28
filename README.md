@@ -51,7 +51,8 @@ for LoRa HATs and SX1302 concentrators that also speaks LoRa Voice with this fir
   beaconing and turn beacons. It listens first and skips the beacon if the channel is busy. Auto-beacon is off at every power-on.
 - **Messaging.** Conversations per call sign, acknowledgements and retries, quick replies, emoticons shown as pictures. [Messaging design](docs/messaging.md)
 - **It can talk.** Messages can be read aloud (PicoTTS) and the device says why when it cannot do something.
-- **LoRa Voice (experimental).** Push-to-talk voice between a T-Deck Plus and a pager, one to one, over 433.200 MHz with Codec2. The call screen shows who is
+- **LoRa Voice (experimental).** Push-to-talk voice between a T-Deck Plus and a pager, one to one, over 433.200 MHz with Codec2; with a phone, also
+  [from other radios](docs/voice.md#with-a-phone). The call screen shows who is
   talking, how far away they are and in which direction (their position travels with the voice). A **monitor** mode listens to the channel and plays any call, showing who
   is talking to whom. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md). **Listen:** [LoRa Voice encoded sample](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav) (the pager, 3200 bit/s), [the pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav)
 - **Digipeater (experimental).** Repeats other stations' plain LoRa APRS packets (fill-in or wide), off at every power-on, with a 3.5 s wait, cancelled when a higher
@@ -138,6 +139,27 @@ touch screen (drag to move the map, pinch to zoom), and a pocket lock wakes on a
 motion wake. Full notes: **[T-Deck Plus section](docs/full-readme.md#lilygo-t-deck-plus-alpha)**, [touch](docs/tdeck-touch.md),
 [keyboard firmware](docs/tdeck-keyboard.md).
 
+## The LilyGO T-Beam 1W
+
+A tracker with a small screen and two buttons, its own GPS and up to 1 W.
+
+**On its own:**
+
+- **Beacon:** by hand or automatic, with smart and turn beacons, the symbol and comment you choose, and a status text.
+- **Stations and messages:** each station heard is shown as it arrives. Messages addressed to your call sign are kept and acknowledged, and you
+  can answer with a ready-made reply.
+- **Radio:** presets or your own frequency, spreading factor and bandwidth; 10 dBm, 22 dBm or 30 dBm (1 W). A fan cools the board, and if it
+  gets too hot, High is sent as Medium.
+- **Setup:** from the buttons, or from a phone's browser over the T-Beam's own Wi-Fi network (start it in Settings; the screen shows the name
+  and password, then open `http://192.168.4.1`).
+- **Power saving:** with the screen off and the unit standing still, the GPS is switched off between checks.
+
+**With a phone:** a Bluetooth LE TNC for APRS apps, or the [LAPRS app](#the-iphone-app-under-development) for the map, messages, settings and
+LoRa Voice. It has no digipeater or iGate of its own.
+
+Build and upload with PlatformIO: `pio run -e tbeam -t upload`. It is not in the release downloads or the web installer. **Attach the antenna
+before it transmits.**
+
 ## The LilyGO T3 v1.6.1 (early)
 
 The popular T3 (TTGO LoRa32) 433 MHz board, with an ESP32-PICO-D4, an SX1278 and a small OLED. It works two ways: **on its own** as a
@@ -146,7 +168,7 @@ digipeater and iGate on a hill or a rooftop, or **with the LAPRS iPhone app** as
 **On its own**, carrying on after a power cut:
 
 - **Fixed beacon:** from a position you set, at the interval you choose.
-- **Digipeater:** off, fill-in (WIDE1-1) or wide (WIDE2-N), for all stations or only moving ones. Not tried on the air yet.
+- **Digipeater:** off, fill-in (WIDE1-1) or wide (WIDE2-N), for all stations or only moving ones.
 - **iGate:** over Wi-Fi, stations heard are passed to APRS-IS. Messages from the internet to a station heard here can be sent on the air
   (off unless you turn it on; not tried yet).
 - **Screen:** each station as it is heard, with distance and direction, and messages to its call sign. On its own it does not keep or
@@ -206,7 +228,7 @@ needed, but there are [photos and notes](docs/disassembly.md). Pin numbers and t
 
 Other position formats (weather, telemetry) are not decoded; bulletins, group text and meeting-spot objects are designed but not built; speech
 does not yet announce stations; the LilyGO menu cannot be kept alongside this application; the tocall is the experimental `APZPGR`
-(`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed); LoRa Voice calls are one to one only, between these two devices, and the monitor only listens;
+(`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed); LoRa Voice calls between a pager and a T-Deck are one to one only, and the monitor only listens;
 the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the web map
 maker has no shaded terrain (that takes [files you make yourself](docs/map-files.md#making-your-own-terrain)).
 

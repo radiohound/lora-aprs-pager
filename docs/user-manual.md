@@ -251,8 +251,10 @@ per interval from the same call sign. Sending the app's beacons through the devi
 
 ### Can the app change the device's beacons or radio settings?
 
-**No.** KISS has command frames (TX delay, persistence and so on); the device **ignores them all**, as the standard allows. The app can send packets (as far as "Phone may send" allows) and nothing else.
-The device's own beaconing is set only on the device or the setup page ([Beacons](#6-beacons)).
+**An APRS app such as aprs.fi: no.** It can send packets (as far as "Phone may send" allows), and the device ignores the standard KISS settings commands (TX delay, persistence and so on).
+
+**The LAPRS iPhone app (under development): yes.** A paired phone running it can change the Station, APRS radio and Beacon settings, ask for a beacon, share the message inbox and use the radio for LoRa Voice
+([protocol](ble-protocol.md)). The same settings stay available on the device and the setup page ([Beacons](#6-beacons)).
 
 ### Does the device use the phone's position?
 

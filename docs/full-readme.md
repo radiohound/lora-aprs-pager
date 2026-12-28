@@ -121,6 +121,9 @@ What each version added is in the **[version history](version-history.md)**.
   messages transmitted. On for 5 minutes after power-on by default, or always On or Off (Settings, Bluetooth LE TNC); first pairing asks for a passkey shown on the pager. On battery with the screen dark the pager
   sleeps with the link up (about 15 mA measured at the battery for the **whole pager** (radio, GPS asleep with a fix, Bluetooth link), not for Bluetooth alone, and measured on the pager only (the T-Deck draws more), against about 10 mA with Bluetooth off and 56 mA with the stock Bluetooth libraries); on USB it stays awake. A phone may send
   only messages from your call sign unless you change "Phone may send". Needs the pager's own SDK settings build. Tested with aprs.fi on iPhone only; on the pager and on the T-Deck Plus ([details](ble-tnc.md)).
+- **The LAPRS iPhone app (under development).** Over the same Bluetooth link, a paired phone can show the map and stations, share the message
+  inbox, change the Station, APRS radio and Beacon settings, and use the radio for LoRa Voice. It cannot be downloaded yet
+  ([what it does](../README.md#the-iphone-app-under-development), [protocol](ble-protocol.md)).
 - **Repeaters that hear you.** When a digipeater repeats one of your packets and the path shows which one, the pager says so and lists it with
   its signal and when it was heard. It has no map position until the pager hears the digipeater's own position.
 - **Beacon.** Sends your position with your chosen symbol and comment. Listens first (channel activity detection) and skips the beacon if
@@ -138,7 +141,7 @@ What each version added is in the **[version history](version-history.md)**.
   frequency you choose.** Measured so far: no lost packets in the house and about 116 m outdoors to a device behind a window; longer range and
   battery use are untested. Every voice packet also carries **2 bytes of slow data** (call signs, your position, how you heard the other side), so the call
   screen shows who is talking, the distance and the bearing, and a third station on the channel is ignored. A **monitor** (Menu, LoRa Voice, Monitor voice channel)
-  listens to the voice channel, plays any call and shows who is talking to whom; it never transmits. [How to use it, what it costs and what we measured](voice.md).
+  listens to the voice channel, plays any call and shows who is talking to whom; it never transmits. A phone can also [talk through a radio](voice.md#with-a-phone). [How to use it, what it costs and what we measured](voice.md).
 
   | Pager, in a call | T-Deck Plus, in a call |
   |---|---|
@@ -615,7 +618,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; speech does not yet announce stations (with road names: tried only as samples on a computer); the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-LoRa Voice calls are one to one only, between these two devices (the monitor only listens), and there is no menu row for its list of call signs to answer automatically (see [docs/voice.md](voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the [web map maker](https://radiohound.github.io/lora-aprs-pager/) has no shaded terrain (that takes [files you make yourself](map-files.md#making-your-own-terrain)).
+LoRa Voice calls between a pager and a T-Deck are one to one only (the monitor only listens), and there is no menu row for its list of call signs to answer automatically (see [docs/voice.md](voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the [web map maker](https://radiohound.github.io/lora-aprs-pager/) has no shaded terrain (that takes [files you make yourself](map-files.md#making-your-own-terrain)).
 
 
 ## Releases
