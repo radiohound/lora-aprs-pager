@@ -154,6 +154,16 @@ static void vsHandleEc(const uint8_t *p, int len, float rssi, float snr, bool cr
 }
 static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
   if (vsReceiving && vl::isEC(vsRxMode) && len >= vf::PACKET_BYTES) { vsHandleEc(p, len, rssi, snr, true); return; }       // 2400 EC voice packets have no plain header: anything this long during such a transmission is one
+  if (!vsReceiving && (len == vf::PACKET_BYTES || len == vf::PACKET_BYTES + 1) && vsEc.fr) {
+    // The opening packet of a 2400 EC transmission was missed: its voice packets say what they are, so start from one of the first of them
+    // (not from a later one: that would be the tail of a transmission already dealt with).
+    vf::Unpacked u;
+    if (vf::unpackPacket(p, len, u) && u.hdrOk && (u.hdrByte >> 4) == vl::K_VOICE && (u.hdrByte & 15) == vl::MODE_2400EC && u.seq <= 16) {
+      vsRxReset(); vsReceiving = true; vsRxMode = vl::MODE_2400EC; vsRxBackup = false; vsRxSlow = true; vsUi.slowOn = true; vsUi.dataVer++; vsFirstPkt = vsLastPkt = millis(); vs.heard(); vsMode_(2);
+      Serial.printf("voice: the opening packet was missed: starting at packet %d\n", (int)u.seq);
+      vsHandleEc(p, len, rssi, snr, true); return;
+    }
+  }
   vl::Kind k; int mode; uint16_t seq; if (!vl::getHeader(p, len, k, mode, seq)) return;
   const uint32_t now = millis();
   if (k == vl::K_HELLO) { char who[12]; if (vl::unpackHello(p, len, who) && !strcasecmp(who, vsPeer)) vs.heard(); return; }
@@ -476,8 +486,12 @@ static void vsTransmit() {
     vs.service();
     if (!vsFlag) { delay(2); continue; }
     vsFlag = false; uint8_t rb[96]; int rl = vsR->getPacketLength(); if (rl > 95) rl = 95;
-    if (vsR->readData(rb, rl) == RADIOLIB_ERR_NONE) { vl::Kind kk; int md; uint16_t sq; if (vl::getHeader(rb, rl, kk, md, sq) && kk == vl::K_RESULT && rl >= 9) { vs.heard(); vsShowReport(rb, rl); got = true; }
-                                                       else if (kk == vl::K_BYE) { char who[12]; if (vl::unpackBye(rb, rl, who) && !strcasecmp(who, vsPeer)) { vs.heard(); vs.bye(who); } } }
+    if (vsR->readData(rb, rl) == RADIOLIB_ERR_NONE) {
+      vl::Kind kk; int md; uint16_t sq; const bool plain = rl < vf::PACKET_BYTES && vl::getHeader(rb, rl, kk, md, sq);       // (a 2400 EC packet has no plain header)
+      if (plain && kk == vl::K_RESULT && rl >= 9) { vs.heard(); vsShowReport(rb, rl); got = true; }
+      else if (plain && kk == vl::K_BYE) { char who[12]; if (vl::unpackBye(rb, rl, who) && !strcasecmp(who, vsPeer)) { vs.heard(); vs.bye(who); } }
+      else { vsHandle(rb, rl, vsR->getRSSI(), vsR->getSNR()); if (vsReceiving) { Serial.println("voice: the other side talks instead of reporting"); vsR->startReceive(); return; } }      // (a phone sends no report)
+    }
     vsR->startReceive();
   }
   if (!got) vsNote("No report: too far?");
