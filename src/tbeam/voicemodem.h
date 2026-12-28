@@ -41,6 +41,8 @@ struct Gate {
     if (p[0] == 0x3C && p[1] == 0xFF && p[2] == 0x01) return false;            // an APRS frame: its first byte would read as "end"
     const int kind = p[0] >> 4;
     if (open && now - last > OVER_GAP_MS) open = false;
+    // A call's two short notices, outside a transmission: "goodbye" (5) and "I am on the voice channel" (6), with this station's call sign.
+    if ((kind == 5 || kind == 6) && n >= 6 && n <= 12) return strcmp(myCall, "N0CALL") && ax::sameBase((const char *)p + 3, n - 3, myCall);
     if (kind == 1 && n >= 7 && n <= 15) {
       if (!strcmp(myCall, "N0CALL") || !ax::sameBase((const char *)p + 6, n - 6, myCall)) return false;
       open = true; ec = (p[0] & 15) == 4 || (p[0] & 15) == 6; began = last = now; return true;

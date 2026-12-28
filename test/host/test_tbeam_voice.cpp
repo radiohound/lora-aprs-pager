@@ -55,6 +55,11 @@ int main() {
   uint8_t k[64], data[4] = {'S', 1, 0xC0, 0xDB};
   const size_t kn = vm::frame(data, 4, k, sizeof k);
   CHECK(kn == 9 && k[0] == 0xC0 && k[1] == 6 && k[kn - 1] == 0xC0);
+  {   // a call's notices go out by themselves, with our call sign only
+    vm::Gate c; const uint8_t bye[] = {0x50, 0, 0, 'N', '0', 'A', 'B', 'C', '-', '7'}, hello[] = {0x60, 0, 0, 'N', '0', 'A', 'B', 'C'}, other[] = {0x50, 0, 0, 'N', '0', 'X', 'Y', 'Z'};
+    CHECK(c.allow(bye, sizeof bye, "N0ABC-4", 1000)); CHECK(c.allow(hello, sizeof hello, "N0ABC", 1000));
+    CHECK(!c.allow(other, sizeof other, "N0ABC", 1000)); CHECK(!c.allow(bye, sizeof bye, "N0CALL", 1000)); CHECK(!c.open);
+  }
   printf("%d checks, %d failures\n", n, bad);
   return bad != 0;
 }

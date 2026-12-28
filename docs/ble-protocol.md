@@ -250,6 +250,8 @@ T-Deck (stays off for 30 seconds). The pager and T-Deck also send `S` with "off"
   radio's (any SSID).
 - Then voice packets: the first byte's high four bits are 2. In the error-corrected modes (4 and 6) they are 53 bytes (54 for the last one).
 - Then a closing packet of up to 15 bytes, high four bits 3: `(3<<4 | mode), 0, 0, count low, count high, call sign`.
+- A voice call's two notices need no opening packet: `(5<<4), 0, 0, call sign` (goodbye) and `(6<<4), 0, 0, call sign` (on the voice channel).
+  Radios from alpha.16 and earlier drop them.
 - A gap of 2 seconds or a transmission over 35 seconds needs a new opening packet.
 
 Anything else is dropped without an answer. The inside of the voice packets (modes, codec frames, slow data, error correction) is defined in
