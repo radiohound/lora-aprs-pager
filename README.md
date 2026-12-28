@@ -1,10 +1,10 @@
 # lora-aprs-pager
 
-## A LoRa APRS tracker, station map and messenger for the LilyGO T-LoRa Pager and the LilyGO T-Deck Plus
+## A LoRa APRS tracker, station map, messenger, digipeater and iGate for LilyGO boards: T-LoRa Pager, T-Deck Plus, T-Beam 1W and T3 v1.6.1
 
-Both devices are **433 MHz, SX1262**, and this firmware is written from scratch for them. It listens on 433.775 MHz, draws the stations it
-hears on a map from your own SD card, beacons your position, and sends and receives APRS messages with acknowledgements, all on the device's
-own screen and keyboard. Settings are changed on the device or from a phone, and a phone APRS app can use the device as a **Bluetooth LE TNC**.
+All four are **433 MHz** boards, and this firmware is written from scratch for them. It listens on 433.775 MHz, beacons, and sends and receives
+APRS messages with acknowledgements. A phone can set them up and use them, and a phone APRS app can use one as a **Bluetooth LE TNC**. The
+**pager and T-Deck Plus** also draw the stations they hear on a map from your own SD card, on their own screens and keyboards.
 
 <table>
   <tr>
@@ -19,23 +19,42 @@ own screen and keyboard. Settings are changed on the device or from a phone, and
     <td align="center">Wide screen and a rotary knob</td>
     <td align="center">Keyboard, trackball and touch screen (newer)</td>
   </tr>
+  <tr>
+    <th>LilyGO T-Beam 1W</th>
+    <th>LilyGO T3 v1.6.1</th>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/tbeam-photo.jpg" alt="The LilyGO T-Beam 1W with its small screen showing a call sign and Listening" width="150"></td>
+    <td align="center"><img src="docs/screenshots/t3-photo.jpg" alt="The LilyGO T3 v1.6.1 showing its start-up screen" width="330"></td>
+  </tr>
+  <tr>
+    <td align="center">1 watt, with GPS</td>
+    <td align="center">Small and simple, no GPS</td>
+  </tr>
 </table>
 
-*Both are in demo mode: the stations are simulated. The shaded terrain on the pager comes from the author's own files and is not included
-or offered for download.*
+*The pager and T-Deck are in demo mode: the stations are simulated. The shaded terrain on the pager comes from the author's own files and is not
+included or offered for download.*
 
-> **[Install it from your browser](https://radiohound.github.io/lora-aprs-pager/install/)** (either device; Chrome or Edge on a computer)
+| Board | What it has | Best for |
+|---|---|---|
+| **[T-LoRa Pager](#what-it-does)** | Colour screen, keyboard, knob, GPS | Carrying, with maps |
+| **[T-Deck Plus](#the-t-deck-plus-alpha)** | Colour touch screen, keyboard, trackball, GPS | Carrying, with maps |
+| **[T-Beam 1W](#the-lilygo-t-beam-1w)** | Small screen, buttons, GPS, 1 watt | Tracking from a car, or as the phone's radio |
+| **[T3 v1.6.1](#the-lilygo-t3-v161-early)** | Small screen, no GPS | A fixed digipeater or iGate, or as the phone's radio |
+
+> **[Install it from your browser](https://radiohound.github.io/lora-aprs-pager/install/)** (all four boards; Chrome or Edge on a computer)
 > **· [Download the firmware](https://github.com/radiohound/lora-aprs-pager/releases)**
 > **· [Make your map in the browser](https://radiohound.github.io/lora-aprs-pager/)** (United States and Europe)
 > **· [What is new in each version](docs/version-history.md)**
 > **· [Watch it driving](https://radiohound.github.io/lora-aprs-pager/video/heading-up-drive.mp4)** (43 seconds)
 
 > **Status: an alpha, working and in active development.** Tried by its author on their own devices. The **pager** has had the most use
-> (mostly one unit); the **T-Deck Plus** is newer and has been tried on one unit. **Testers and bug reports are welcome**
-> ([open an issue](https://github.com/radiohound/lora-aprs-pager/issues)), especially from people with another unit of either one.
+> (mostly one unit); the **T-Deck Plus**, **T-Beam 1W** and **T3** are newer and have each been tried on one unit. **Testers and bug reports are welcome**
+> ([open an issue](https://github.com/radiohound/lora-aprs-pager/issues)), especially from people with another unit of any of them.
 > What has and has not been tried is stated in the [full feature list](docs/full-readme.md#what-it-does).
 >
-> **It transmits.** You need an amateur radio licence and your own call sign. Neither device transmits until a call sign is saved.
+> **It transmits.** You need an amateur radio licence and your own call sign. No board transmits until a call sign is saved.
 
 **Base station:** [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi) is the Raspberry Pi version: a tracker, digipeater and iGate
 for LoRa HATs and SX1302 concentrators that also speaks LoRa Voice with this firmware (a USB headset on the Pi), with the same digipeater rules.
@@ -89,7 +108,8 @@ are in **[Controls](docs/full-readme.md#controls)**. Setup and everyday question
 
 ## Before you transmit
 
-This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) by default, at up to 22 dBm. It is for **licensed amateur radio operators only**:
+This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) by default, at up to 22 dBm on the pager and T-Deck Plus, 1 watt on the T-Beam 1W and 20 dBm
+on the T3. It is for **licensed amateur radio operators only**:
 
 - Use your own call sign. The device will not transmit until you save one (it ships as `N0CALL`).
 - 433.775 MHz is the default; the frequency can be changed (420 to 450 MHz), and LoRa Voice uses 433.200 MHz. Check that your licence and your
@@ -109,8 +129,9 @@ want to go back.
 
 **New to it? Start with the [user manual](docs/user-manual.md):** questions and answers from the first-start basics (call sign, SD card, maps, beacons) to the advanced topics (digipeater, Bluetooth LE TNC), with a keyword list to search.
 
-**First start:** press Enter, join the device's hotspot from your phone (scan the QR code), open `http://192.168.4.1` and save your call sign.
+**First start, pager and T-Deck Plus:** press Enter, join the device's hotspot from your phone (scan the QR code), open `http://192.168.4.1` and save your call sign.
 Until then it listens and shows the map but will not transmit.
+Any of the four can also be given its call sign from the [LAPRS app](#the-iphone-app-under-development); for the T-Beam and T3 see their sections below.
 
 **SD card:** the card must be **FAT32** (cards over 32 GB usually come as exFAT, which the device cannot read; it says so at start-up).
 Maps go in `/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.png` or `.jpg`, and vector files in `/LoRa_Tracker/Vector/`. Without a card it shows
@@ -151,7 +172,8 @@ A tracker with a small screen and two buttons, its own GPS and up to 1 W.
 - **Radio:** presets or your own frequency, spreading factor and bandwidth; 10 dBm, 22 dBm or 30 dBm (1 W). A fan cools the board, and if it
   gets too hot, High is sent as Medium.
 - **Setup:** from the buttons, or from a phone's browser over the T-Beam's own Wi-Fi network (start it in Settings; the screen shows the name
-  and password, then open `http://192.168.4.1`).
+  and password, then open `http://192.168.4.1`). A new unit can also
+  be given its call sign from the LAPRS app over Bluetooth.
 - **Power saving:** with the screen off and the unit standing still, the GPS is switched off between checks.
 
 **With a phone:** a Bluetooth LE TNC for APRS apps, or the [LAPRS app](#the-iphone-app-under-development) for the map, messages, settings and
