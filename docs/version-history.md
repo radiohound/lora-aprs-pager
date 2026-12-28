@@ -9,6 +9,8 @@ Newest first. All releases are testing releases; what has and has not been tried
   with it off); the T-Deck stays awake while moving
 - 2026-12-22 to 27 **Bluetooth:** on for 5 minutes at start by default (or always On or Off, saved); settings, beacon, battery, voice and a shared
   message inbox for a paired phone; "Phone may send" gains iGate; a version query ([protocol](ble-protocol.md))
+- 2026-12-27 **Setup pages:** the Bluetooth choice and LoRa Voice settings on the pager and T-Deck; Bluetooth and power saving on the T-Beam; bandwidth,
+  power, path and map symbol on the T3
 - **Defaults:** transmit power 22 dBm and new messages read aloud (saved settings are kept)
 - **LoRa Voice:** 2400 EC (error correction, SF7) and fixes to the pager's microphone, the first transmission of a call and the receiver ([voice](voice.md))
 

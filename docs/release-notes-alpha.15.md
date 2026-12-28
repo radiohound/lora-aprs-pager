@@ -16,6 +16,9 @@ Testing release for both devices (T-LoRa Pager and T-Deck Plus). Experimental: s
 - A new speech choice, **2400 EC**: the 2400 bit/s sound with error correction, at SF7. Both ends need this release or later ([details](https://github.com/radiohound/lora-aprs-pager/blob/main/docs/voice.md#2400-ec-error-correction)).
 - Fixes: the pager's microphone keeps up while you talk; a long first transmission no longer fails the call; the receiver keeps listening between packets.
 
+**Setup page** (phone browser)
+- New: the Bluetooth choice and the LoRa Voice settings.
+
 **Defaults for a new installation** (saved settings are kept)
 - Transmit power 22 dBm, for beacons and voice.
 - A new message is read aloud.
