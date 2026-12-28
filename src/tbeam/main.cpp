@@ -5,6 +5,7 @@
 #include <Adafruit_SH110X.h>
 #include <Preferences.h>
 #include <algorithm>
+#include "btrules.h"
 #include "../nmea.h"
 #include "../gsv.h"
 #include "../clock.h"
@@ -91,9 +92,11 @@ static void loadSettings() {
   if (settingsLoad([&](const char *k, std::string &v) { if (!p.isKey(k)) return false; v = p.getString(k, "").c_str(); return true; }, x, err)) S = x;
   else Serial.printf("saved settings not used: %s\n", err.c_str());
   const int power = p.getString("tbpwr", "1").toInt();
-  const int bt = p.getString("bton", "0").toInt();
+  const bool newUnit = !strcmp(S.call, "N0CALL") && !p.isKey("bton");       // no call sign, no choice made: Bluetooth on, so a phone can set it
+  const int bt = newUnit ? BT_ALL : p.getString("bton", "0").toInt();
   const double mhz = p.getString("vmhz", "433.2").toDouble(); if (loraFreqOk(mhz)) voiceMHz = loraFreqSnap(mhz);
-  p.end(); menuFromSettings(menu, S, power, strcmp(S.call, "N0CALL") ? bt : 0); view.call = S.call;
+  p.end(); menuFromSettings(menu, S, power, bt); view.call = S.call;
+  if (newUnit) { p.begin("pgr-aprs", false); p.putString("bton", "1"); p.end(); }     // and it stays on once the call sign is set
 }
 static void saveSetting(const char *k, const char *v) { Preferences p; p.begin("pgr-aprs", false); p.putString(k, v); p.end(); }
 
@@ -241,7 +244,7 @@ static void setupSaved(const PagerSettings &before, int power) {
 // Bluetooth, and what it wants shown.
 static uint32_t pairAt = 0;
 static void bleFollow() {
-  const int tell = bleTick(setupOn);
+  const int tell = bleTick(setupOn && strcmp(S.call, "N0CALL"));             // with no call sign Bluetooth also runs beside phone setup
   if (tell == 1) { wake(); menu.pairing(); pairAt = millis(); redraw(); }
   if (tell == 2 && !screenOff && menu.sc == SC_HOME) { snprintf(view.tx1, sizeof view.tx1, "Sent for the phone"); menu.notice(T_PHONE, SC_HOME); toastAt = millis(); redraw(); }
   if (menu.sc == SC_PAIR && millis() - pairAt >= (view.pairState == 1 ? 30000UL : 4000UL)) { menu.sc = menu.from; redraw(); }
@@ -378,6 +381,7 @@ static void phoneSettings(const uint8_t *p, size_t l) {
     pr.end();
     if (!ok) { bleTell('E', err); return; }
     setupSaved(before, power);
+    if (setupOn && !strcmp(before.call, "N0CALL") && strcmp(S.call, "N0CALL")) menu.sc = SC_HOME;   // the app set it: setup is not needed
     if (radioState == RADIOLIB_ERR_NONE) {
       if (!voiceOn) radioState = radioRetune(S);
       else if (was != voiceMHz) voiceRadio();
@@ -393,9 +397,6 @@ static void act(Input in, bool animate) {
   bool moved = menu.input(in);
   if (overUsb && !before.autoBeacon) menu.autoBeacon = false;
   if (menu.sc == SC_TOAST) toastAt = millis();
-  if (menu.val[SET_BT] && !before.val[SET_BT] && !strcmp(S.call, "N0CALL")) {          // nothing to send under: not switched on
-    menu.val[SET_BT] = 0; snprintf(view.tx1, sizeof view.tx1, "Set a call sign"); view.tx2[0] = 0; menu.notice(T_PHONE, SC_SETTINGS); toastAt = millis();
-  }
   settingsFromMenu(S, before, menu, saveSetting);
   if (menu.val[SET_BT] != before.val[SET_BT]) { const char b[2] = {(char)('0' + menu.val[SET_BT]), 0}; saveSetting("bton", b); }
   if ((menu.sf != before.sf || menu.bwi != before.bwi || menu.freq != before.freq) && radioState == RADIOLIB_ERR_NONE && !voiceOn) {

@@ -6,8 +6,8 @@ Testing release. Experimental: see the [full feature list](https://github.com/ra
 **Voice calls with a phone app (all four devices)**
 - A call's hello and goodbye now get through, and a radio stays quiet while the connected app is answering calls. The iPhone app that uses this is still under development.
 
-**Bluetooth (pager and T-Deck Plus)**
-- It now starts on a radio with no call sign, so you can set it from the phone. Nothing is transmitted until you have one.
+**Setting up from a phone (all four devices)**
+- A radio with no call sign can now be found over Bluetooth, so you can set it from the phone. Nothing is transmitted until you have one. The T3 already did this; the pager, T-Deck Plus and T-Beam are new.
 
 **Web installer**
 - [radiohound.github.io/lora-aprs-pager/install](https://radiohound.github.io/lora-aprs-pager/install/) now covers all four: pager, T-Deck Plus, T-Beam 1W and T3 v1.6.1. **Attach the antenna before they transmit.**

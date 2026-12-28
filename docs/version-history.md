@@ -8,7 +8,8 @@ Newest first. All releases are testing releases; what has and has not been tried
   report
 - 2026-12-27 **Voice calls from a phone app:** a call's hello and goodbye are let through, and a radio stays quiet while the connected app answers
   calls ([protocol](ble-protocol.md))
-- 2026-12-27 **Bluetooth, pager and T-Deck:** it starts without a call sign, so a phone can set one; nothing is transmitted until then
+- 2026-12-27 **Bluetooth:** the pager, T-Deck and T-Beam now offer it without a call sign, as the T3 does, so a phone can set one on any of the four;
+  nothing is transmitted until then
 - 2026-12-27 **Web installer:** the T-Beam 1W and the T3 v1.6.1 too
 
 ### v0.1.0-alpha.16 (2026-12-27): the pager and T-Deck restart after phone setup
