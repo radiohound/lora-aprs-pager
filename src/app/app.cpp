@@ -164,6 +164,7 @@ static void rstHistBoot();
 static void rstHistAlive();
 static void rstHistPrint();
 static bool radioSetup();
+static void setupRestore();                                 // after the restart that ends phone setup (below)
 static bool plogRestoreAuto();                               // after a watchdog or crash restart: should auto beacon come back on?
 static void blogBeacon(char tag, int result);                // the beacon log and the GPS window log (PW prints both)
 static void blogGpsWindow(bool gotFix, uint32_t awakeMs);
@@ -2183,6 +2184,7 @@ void setup() {
   beacon.movingMs = (uint32_t)S.movingSec * 1000UL; beacon.stationaryMs = (uint32_t)S.stationaryMin * 60000UL; beacon.moveM = S.moveMetres; beacon.smart = S.smartBeacon;
   if (S.autoAtBoot) { autoBeacon = true; beacon.start(millis()); }
   else if (plogRestoreAuto()) { autoBeacon = true; beacon.start(millis()); }
+  setupRestore();
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
 #ifdef BOARD_TDECK
   ballBegin();
@@ -3163,9 +3165,28 @@ static void startSetup() {
   dns.start(53, "*", WiFi.softAPIP());
   setupMode = true; savedAt = 0;
 }
+// Leaving phone setup restarts the device. Wi-Fi leaves the internal memory in small pieces (largest block 31 KB, against 106 KB after a start,
+// measured on the T-Deck), too small for voice playback (32 KB) and Bluetooth (60 KB). The saved settings and messages are kept; what is only
+// in memory and was switched on by hand (auto beacon, digipeater) is carried across in RTC memory.
+static const uint32_t SETUP_RESUME = 0x5E7B0000;
+static RTC_NOINIT_ATTR uint32_t setupResume;
 static void stopSetup() {
   dns.stop(); web.stop(); WiFi.softAPdisconnect(true); WiFi.mode(WIFI_OFF);
-  setupMode = false; dirty = true;
+  if (M.changed) { msgSave(); M.changed = false; }
+  gpsPosSave();
+  lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;
+  D.fillScreen(TFT_BLACK); D.setTextSize(2); D.setTextColor(TFT_WHITE); D.setCursor((D.width() - 13 * 12) / 2, D.height() / 2 - 8); D.print("Restarting...");
+  if (fbOk) fb.pushSprite(0, 0);
+  setupResume = SETUP_RESUME | (autoBeacon ? 0x100 : 0) | (uint32_t)S.digiMode;
+  delay(600);                                             // the word is seen, and the click is felt
+  esp_restart();
+}
+// Once, at a start: put back what the restart from phone setup would have switched off.
+static void setupRestore() {
+  const uint32_t v = setupResume; setupResume = 0;
+  if (esp_reset_reason() != ESP_RST_SW || (v & 0xFFFF0000) != SETUP_RESUME) return;
+  if ((v & 0x100) && !autoBeacon) { autoBeacon = true; beacon.start(millis()); }
+  S.digiMode = v & 0xFF;
 }
 static void drawSetup() {
   lgfx::LovyanGFX &D = fbOk ? (lgfx::LovyanGFX &)fb : (lgfx::LovyanGFX &)tft;

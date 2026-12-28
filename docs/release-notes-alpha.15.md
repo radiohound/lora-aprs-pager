@@ -36,6 +36,10 @@ Testing release for the T-LoRa Pager and T-Deck Plus, and the first one for the 
 - **Install** with `esptool`; the web installer does not cover this board. `esptool.py --chip esp32 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.15-t3-v161-sx1278.bin` (this **erases saved settings**). A board that already runs this T3 firmware keeps them with the `-app-only.bin` file at `0x10000`.
 - For 5 minutes after power-on it makes its own Wi-Fi network (name and password on its screen): join it and open `http://192.168.4.1`. Attach a 433 MHz antenna before it transmits.
 
+## Known issue
+
+**Restart the pager or T-Deck Plus after using the phone setup page.** Until you do, received voice can be silent and Bluetooth does not start.
+
 ## How to install the pager and T-Deck Plus
 
 - **The web installer** (recommended): [radiohound.github.io/lora-aprs-pager/install](https://radiohound.github.io/lora-aprs-pager/install/). It keeps your saved settings.
