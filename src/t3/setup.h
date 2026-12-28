@@ -92,7 +92,7 @@ static void setupStart() {
     apPass[8] = 0; p.putString("appass", apPass);
   }
   p.end();
-  uint8_t mac[6]; WiFi.macAddress(mac); snprintf(apName, sizeof apName, "T3-%02X%02X", mac[4], mac[5]);
+  uint8_t mac[6]; esp_read_mac(mac, ESP_MAC_WIFI_STA); snprintf(apName, sizeof apName, "T3-%02X%02X", mac[4], mac[5]);
   WiFi.enableAP(true);
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
   if (!WiFi.softAP(apName, apPass)) { Serial.println("setup network FAILED"); return; }
