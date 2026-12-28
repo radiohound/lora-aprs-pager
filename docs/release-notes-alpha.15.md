@@ -1,4 +1,4 @@
-Testing release for both devices (T-LoRa Pager and T-Deck Plus). Experimental: see the [full feature list](https://github.com/radiohound/lora-aprs-pager/blob/main/docs/full-readme.md#what-it-does).
+Testing release for the T-LoRa Pager and T-Deck Plus, and the first one for the LilyGO T3 v1.6.1. Experimental: see the [full feature list](https://github.com/radiohound/lora-aprs-pager/blob/main/docs/full-readme.md#what-it-does).
 
 **Tracking with the screen off**
 - **Pager:** when the gyro senses a turn it wakes the GPS early, so turn beacons go out although the GPS sleeps between positions.
@@ -26,7 +26,12 @@ Testing release for both devices (T-LoRa Pager and T-Deck Plus). Experimental: s
 **Fix**
 - Saving the setup page keeps the LoRa Voice settings.
 
-## How to install
+**New: LilyGO T3 v1.6.1** (433 MHz, early)
+- On its own: a fixed beacon, digipeater (fill-in or wide) and Wi-Fi iGate, set up from a phone's browser. With the LAPRS app: a full station with messages and LoRa Voice ([details](https://github.com/radiohound/lora-aprs-pager/blob/main/README.md#the-lilygo-t3-v161-early)).
+- **Install** with `esptool`; the web installer does not cover this board. `esptool.py --chip esp32 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.15-t3-v161-sx1278.bin` (this **erases saved settings**). A board that already runs this T3 firmware keeps them with the `-app-only.bin` file at `0x10000`.
+- For 5 minutes after power-on it makes its own Wi-Fi network (name and password on its screen): join it and open `http://192.168.4.1`. Attach a 433 MHz antenna before it transmits.
+
+## How to install the pager and T-Deck Plus
 
 - **The web installer** (recommended): [radiohound.github.io/lora-aprs-pager/install](https://radiohound.github.io/lora-aprs-pager/install/). It keeps your saved settings.
 - **From alpha.14**, the `-app-only.bin` file is enough and keeps your settings: `esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 <file>`.

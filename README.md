@@ -176,7 +176,7 @@ digipeater and iGate on a hill or a rooftop, or **with the LAPRS iPhone app** as
 
 **Setting it up without the app:** for 5 minutes after power-on the T3 makes its own Wi-Fi network. Its name and password are on the
 screen; join it and open `http://192.168.4.1`. The page sets the call sign, comment, frequency, spreading factor, fixed beacon, digipeater,
-Wi-Fi and iGate, bandwidth, power, path and map symbol. (It has not been tried yet.)
+Wi-Fi and iGate, bandwidth, power, path and map symbol.
 
 **With the app**, the phone supplies the screen, keyboard, GPS, microphone and speaker:
 
@@ -197,7 +197,8 @@ about 80 KB was free.
 **Power:** up to 20 dBm (100 mW). Packets and voice both start at 17 dBm (50 mW). The radio chip is rated for 20 dBm only 1% of the time
 (about 36 seconds an hour), so long or frequent transmitting there may overheat or wear it.
 
-Build and upload with PlatformIO: `pio run -e t3 -t upload`. Attach a 433 MHz antenna before it transmits.
+Download it from the [releases](https://github.com/radiohound/lora-aprs-pager/releases) (from v0.1.0-alpha.15; the release notes say how to install it), or build and upload with
+PlatformIO: `pio run -e t3 -t upload`. Attach a 433 MHz antenna before it transmits.
 
 ## The iPhone app (under development)
 

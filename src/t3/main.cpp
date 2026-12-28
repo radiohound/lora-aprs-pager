@@ -19,7 +19,7 @@
 #include "net.h"
 #include "setup.h"
 
-static const char *const VERSION = "t3 0.5";
+static const char *const VERSION = FW_VERSION;          // from git (tools/version_flag.py)
 static const int PIN_BATT = 35;                          // the cell through a half divider
 static const uint32_t CARD_MS = 10000, DIM_MS = 60000, START_MS = 2500;
 
