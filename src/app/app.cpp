@@ -58,6 +58,7 @@ static void rxApply();
 #include <RadioLib.h>
 #include "aprs.h"
 #include "../stations.h"
+#include "../lacfrx.h"
 #include "nmea.h"
 #include "gsv.h"
 #include "credits.h"
@@ -2246,7 +2247,7 @@ static void saveSettings(const PagerSettings &x) {
 #endif
   p.putString("movem", String(x.moveMetres)); p.putString("move200", "1"); p.putString("pwron", "1"); p.putString("mot1", "1"); p.putString("auto", x.autoAtBoot ? "1" : "0"); p.putString("haptic", x.haptic ? "1" : "0");
   p.putString("bright", String(x.brightness)); p.putString("tz", String(x.utcOffset)); p.putString("dst", x.usDst ? "1" : "0"); p.putString("baticon", x.batIcon ? "1" : "0"); p.putString("dim", String(x.dimSec)); p.putString("off", String(x.offSec));
-  p.putString("digimov", x.digiMoving ? "1" : "0"); p.putString("bletx", String(x.bleTx)); p.putString("blest", String(x.bleStart)); p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
+  p.putString("digimov", x.digiMoving ? "1" : "0"); p.putString("txlacf", x.txLacf ? "1" : "0"); p.putString("bletx", String(x.bleTx)); p.putString("blest", String(x.bleStart)); p.putString("voice", x.voiceOn ? "1" : "0"); p.putString("vkhz", String(x.voiceKHz)); p.putString("vsf", String(x.voiceSf)); p.putString("vdbm", String(x.voiceDbm)); p.putString("vrate", String(x.voiceRate)); p.putString("vbk", x.voiceBackup ? "1" : "0"); p.putString("vgain", String(x.voiceGain)); p.putString("vring", x.voiceRing ? "1" : "0"); p.putString("vauto", x.voiceAuto ? "1" : "0"); p.putString("vallow", x.voiceAllow);
   p.putString("gpssl", x.gpsSleep ? "1" : "0"); p.putString("gpsmv", String(x.gpsMoveSec)); p.putString("gpsst", String(x.gpsStillMin)); p.putString("gpsmo", x.gpsMotion ? "1" : "0"); p.putString("gpsbk", String(x.gpsBackstopMin)); p.putString("slow40", x.slow40 ? "1" : "0"); p.putString("gpsoff", x.gpsPowerOff ? "1" : "0"); p.putString("headup", x.headingUp ? "1" : "0"); p.putString("hgyro", x.gyroHeading ? "1" : "0"); p.putString("ppos", x.predictPos ? "1" : "0"); p.putString("mapterr", String(x.terrain)); p.putString("tedge", x.trailEdge ? "1" : "0"); p.putString("rxd", x.rxDuty ? "1" : "0"); p.end();
 }
 #ifdef BOARD_TDECK
@@ -3387,7 +3388,8 @@ static int radioSend(const unsigned char *f, size_t len) {
 
 // Put one frame on the air after listening first (channel activity detection, up to 3 tries with a random wait).
 // Returns 0 = sent, 1 = channel busy (nothing sent), 2 = the radio failed. Blocks about 3 s at SF12, far less at a lower spreading factor.
-static int txFrame(const unsigned char *f, size_t len) {
+// asIs: a digipeater's repeat goes out in the format it arrived in. Anything else of ours is sent as LACF when that is switched on.
+static int txFrame(const unsigned char *f, size_t len, bool asIs = false) {
   if (demoMode || vcOnVoice) return 1;                 // demo mode never transmits; on the voice channel APRS is paused                              // demo mode never transmits
   bool free = false;
   for (int tries = 0; tries < 3 && !free; tries++) {
@@ -3405,7 +3407,9 @@ static int txFrame(const unsigned char *f, size_t len) {
   // The antenna icon turns red while we are on the air. transmit() blocks, so it is drawn straight onto the panel just before (a few ms, far
   // quicker than a full redraw), on the map only and never with the screen off; the next redraw puts the normal icon back.
   if (screenState != 2 && stView != 3 && !ui.active() && !mainMenu.on && !helpOn && !setupMode && !tcalOn()) { drawUiIcon(tft, UI_TX_NOW, tft.width() - ICON_COL_W / 2, IY_TX); dirty = true; }
-  pstage(22); int st = radioSend(f, len); pstage(23);
+  static uint8_t lacfOut[256]; const unsigned char *air = f; size_t airN = len;
+  if (S.txLacf && !asIs) { const size_t n = lacfrx::fromText(f, len, lacfOut, sizeof lacfOut); if (n) { air = lacfOut; airN = n; Serial.printf("lacf: sending %u bytes (%u as text)\n", (unsigned)n, (unsigned)len); } }
+  pstage(22); int st = radioSend(air, airN); pstage(23);
   kLast = (digitalRead(PIN_ROT_A) << 1) | digitalRead(PIN_ROT_B); kAcc = 0; knobSteps = 0;
   attachInterrupt(PIN_ROT_A, knobIsr, CHANGE); attachInterrupt(PIN_ROT_B, knobIsr, CHANGE);
 #ifdef BOARD_TDECK
@@ -3479,7 +3483,7 @@ static void digiTick() {
   if (!radioOk || demoMode || vcOnVoice || vcCall.state() != vc::IDLE || strcmp(S.call, "N0CALL") == 0 || (batPct >= 0 && batPct <= 10 && !batCharging)) { digi.clear(); return; }
   if (!txBack.allowed(millis())) return;
   dg::Job *j = digi.due(millis()); if (!j) return;
-  const int r = txFrame((const unsigned char *)j->text, j->len);
+  const int r = txFrame((const unsigned char *)j->text, j->len, true);
   Serial.printf("digi: %s (%u bytes): %s\n", r == 0 ? "repeated" : (r == 1 ? "BUSY" : "FAILED"), (unsigned)j->len, j->text + 3);
   if (r == 0) {
     digi.sent(j, millis()); txCount++;
@@ -4444,7 +4448,15 @@ void loop() {
   if (rxFlag && radioOk && vcOnVoice) rxFlag = false;                   // on the voice channel the session reads the packets, nothing is APRS
   else if (rxFlag && radioOk) {
     rxFlag = false;
-    String f; int st = radio->readData(f);
+    // read as bytes: a LACF frame holds zero bytes, which would end a text read early
+    static uint8_t raw[256]; size_t rawN = radio->getPacketLength(); if (rawN > 255) rawN = 255;
+    String f; int st = radio->readData(raw, rawN); raw[rawN] = 0;
+    bool lacfIn = false;                                                  // LACF (receive only): handled below as the text it decodes to
+    if (st == RADIOLIB_ERR_NONE && lacfrx::isLacf(raw, rawN)) {
+      static char text[600]; hb3_info_t in; const int n = lacfrx::toText(raw, rawN, text, sizeof text, &in);
+      if (n > 0) { lacfIn = true; f = text; Serial.printf("lacf: %u bytes as received, %d as text, %d RXT tuple(s)\n", (unsigned)rawN, n, in.has_rxt ? in.rxt.n : 0); }
+      else { Serial.printf("lacf: frame dropped: %s\n", hb3_reason(n)); st = RADIOLIB_ERR_UNKNOWN; }
+    } else if (st == RADIOLIB_ERR_NONE) f = (const char *)raw;
     if (st == RADIOLIB_ERR_NONE) {
       rxIconUntil = millis() + RX_ICON_MS; if (!rxIconUntil) rxIconUntil = 1; dirty = true;     // any packet read, our own digipeated beacon too
       rxCount++;
@@ -4466,6 +4478,8 @@ void loop() {
       bleForwardFrame((const unsigned char *)f.c_str(), f.length());                  // Bluetooth LE TNC: to the phone, if one is listening
       if (S.digiMode != dg::OFF && !demoMode) {             // the digipeater: a repeat of a packet we hold cancels ours; a new one is queued (3.5 s later)
         digi.heard((const uint8_t *)f.c_str(), f.length());
+      }
+      if (S.digiMode != dg::OFF && !demoMode && !lacfIn) {   // a LACF frame is not repeated yet: it would go out as plain text
         AprsPos dp; const bool hasPos = aprsParse((const unsigned char *)f.c_str(), f.length(), dp);
         char me[10]; for (size_t i = 0; i < sizeof me; i++) me[i] = S.call[i] >= 'a' && S.call[i] <= 'z' ? S.call[i] - 32 : S.call[i];
         const dg::Why w = digi.consider((const uint8_t *)f.c_str(), f.length(), me, (dg::Mode)S.digiMode, S.digiMoving, S.moveMetres, hasPos, hasPos ? dp.lat : 0, hasPos ? dp.lon : 0, millis(), esp_random() & 0xFFFF);

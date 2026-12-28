@@ -75,6 +75,10 @@ int main() {
     consider(d, "N0TEST-6>APLRT1,WIDE1-1:>hi", FILL_IN, 100);
     heard(d, "N0TEST-6>APLRT1,N0DIG-10*:>other text");                                             // another packet
     CHECK(d.pending() == 1); }
+  // the other digipeater marks only the last used entry: still one more hop than we heard
+  { Digi d; consider(d, "N0TEST-7>APLRT1,N0ONE*,WIDE2-1:>hi", WIDE, 0); CHECK(d.pending() == 1);
+    heard(d, "N0TEST-7>APLRT1,N0ONE,N0TWO*:>hi");
+    CHECK(d.pending() == 0 && d.cancelled == 1); }
   // channel busy: tries again, gives up after five
   { Digi d; consider(d, "N0TEST-7>APLRT1,WIDE1-1:>hi", FILL_IN, 0); uint32_t now = 4000;
     for (int i = 0; i < 4; i++) { Job *j = d.due(now); CHECK(j); d.busy(j, now, 0); now += 1000; CHECK(d.pending() == 1); }
