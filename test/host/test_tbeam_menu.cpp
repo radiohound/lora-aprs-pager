@@ -73,6 +73,8 @@ int main() {
     assert(!strcmp(s.comment, "a \"quote\"") && kept["comment"] == "a \"quote\"");
     kept.clear(); form["freq"] = "500"; assert(!webApply(get, s, power, err, keep) && kept.empty() && s.sf == 7);   // all or nothing
     form["freq"] = "433.775"; form["path"] = "WIDE-1"; assert(!webApply(get, s, power, err, keep));
+    form["path"] = "WIDE1-1"; form["gpssl"] = "0"; assert(webApply(get, s, power, err, keep) && !s.gpsSleep && kept["gpssl"] == "0");   // Power saving, on the page only
+    form["gpssl"] = "1"; assert(webApply(get, s, power, err, keep) && s.gpsSleep);
   }
 
   {

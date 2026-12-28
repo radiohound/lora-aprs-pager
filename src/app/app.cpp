@@ -3125,7 +3125,11 @@ static void handleSave() {
   bool ok = settingsParse([&](const char *k, std::string &v) { if (!web.hasArg(k)) return settingsNotOnPage(S, k, v); v = web.arg(k).c_str(); return true; }, n, err);
   if (ok && settingsPathTrap(n.path)) { ok = false; err = SETTINGS_PATH_TRAP_MSG; }
   if (!ok) { webReply(400, "application/json", String("{\"ok\":false,\"error\":\"") + settingsJsonEscape(err.c_str()).c_str() + "\"}"); return; }
+  const int ble = web.hasArg("blest") ? n.bleStart : -1;    // the Bluetooth choice is put to use as the menu does it
   useSettings(n); savedAt = millis();
+#ifdef BLE_BOARD
+  if (ble >= 0 && ble != S.bleStart) bleChoose(ble);
+#endif
   webReply(200, "application/json", "{\"ok\":true}");
 }
 static void startSetup() {

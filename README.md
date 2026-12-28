@@ -176,7 +176,7 @@ digipeater and iGate on a hill or a rooftop, or **with the LAPRS iPhone app** as
 
 **Setting it up without the app:** for 5 minutes after power-on the T3 makes its own Wi-Fi network. Its name and password are on the
 screen; join it and open `http://192.168.4.1`. The page sets the call sign, comment, frequency, spreading factor, fixed beacon, digipeater,
-Wi-Fi and iGate, but not power, path, symbol or bandwidth. (It has not been tried yet.)
+Wi-Fi and iGate, bandwidth, power, path and map symbol. (It has not been tried yet.)
 
 **With the app**, the phone supplies the screen, keyboard, GPS, microphone and speaker:
 

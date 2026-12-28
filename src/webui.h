@@ -59,7 +59,7 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <label for="bfmt">Position format</label><select id="bfmt"><option value="1">Compressed, with course and speed (the usual)</option><option value="0">Plain text</option></select>
 <small>Compressed is shorter, and others can see which way you are going and how fast. The altitude below is optional.</small>
 <div class="chk"><input type="checkbox" id="balt"><label for="balt">Send the altitude</label></div>
-<div class="chk"><input type="checkbox" id="smart"><label for="smart">Smart beaconing</label></div><small>The While moving time above is then used at 90 km/h (56 mph) and faster. Slower, it is longer in proportion, up to 3 times: with 60 seconds, 90 s at 60 km/h and 180 s at 30 km/h or less. An extra beacon goes out just after a turn, at least 45 seconds after the last one. With the screen off the GPS sleeps between fixes, so turns are mostly not noticed.</small>
+<div class="chk"><input type="checkbox" id="smart"><label for="smart">Smart beaconing</label></div><small>The While moving time above is then used at 90 km/h (56 mph) and faster. Slower, it is longer in proportion, up to 3 times: with 60 seconds, 90 s at 60 km/h and 180 s at 30 km/h or less. An extra beacon goes out just after a turn, at least 45 seconds after the last one. <span id="turnnote">With the screen off the GPS sleeps between fixes, and the gyro wakes it early when the pager turns.</span></small>
 <div class="chk"><input type="checkbox" id="auto"><label for="auto">Start beaconing when switched on</label></div></div>
 
 <div class="card"><h2>Pager</h2>
@@ -78,7 +78,7 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 
 <div class="card"><h2>Battery, screen off</h2>
 <div class="chk"><input type="checkbox" id="gpssl"><label for="gpssl">GPS sleeps while the screen is off</label></div>
-<label for="gpsmv">GPS wakes for a fix every, while moving</label><select id="gpsmv"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select>
+<label for="gpsmv" id="gpsmvl">GPS wakes for a fix every, while moving</label><select id="gpsmv"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option></select>
 <label for="gpsst">GPS wakes for a fix every, once standing still</label><select id="gpsst"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select>
 <div class="chk"><input type="checkbox" id="rxd"><label for="rxd">Radio listens in short bursts while the screen is off (saves about 2 mA; may miss weak packets)</label></div>
 <div class="chk"><input type="checkbox" id="ppos"><label for="ppos">Show my position a little ahead while moving</label></div><small>The marker is drawn where you probably are now, up to 1.25 seconds of travel ahead of the last GPS fix, so you do not pass a street before it shows. Beacons and distances still use the real position. On by default.</small>
@@ -95,9 +95,26 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 </div>
 
 <div class="card"><h2>Bluetooth LE TNC</h2>
+<label for="blest">Bluetooth</label><select id="blest"><option value="1">On for 5 minutes at start</option><option value="2">On</option><option value="0">Off</option></select>
+<small>The choice is saved. "On for 5 minutes at start" switches it off again if no phone connects. It needs a call sign.</small>
 <label for="bletx">What a phone app may have the pager transmit</label><select id="bletx"><option value="0">Nothing</option><option value="1">Messages from my call sign</option><option value="2">Any packet from my call sign</option><option value="3">iGate: also internet messages</option></select>
-<small>The Bluetooth switch itself is off every time the pager starts and is switched on in the menu: Settings, Bluetooth LE TNC. A packet from the phone goes on the air only if it carries your call sign (any SSID) as the source, is not a third-party packet, has no internet path, and the channel is free; at most 8 a minute. The phone app sends under its own call sign, which may differ from the pager's SSID.</small>
+<small>A packet from the phone goes on the air only if it carries your call sign (any SSID) as the source, is not a third-party packet, has no internet path, and the channel is free; at most 8 a minute. The phone app sends under its own call sign, which may differ from the pager's SSID.</small>
 </div>
+
+<div class="card"><h2>LoRa Voice (experimental)</h2>
+<div class="chk"><input type="checkbox" id="voice"><label for="voice">Voice calls</label></div>
+<small>Push-to-talk calls between two of these devices. Both need it on. It is not encrypted, and you need a licence for the frequency.</small>
+<label for="vmhz">Voice channel (MHz)</label><input type="number" id="vmhz" min="420" max="450" step="0.001" list="vch" inputmode="decimal"><datalist id="vch"><option>433.200</option><option>433.300</option><option>433.400</option><option>433.600</option></datalist>
+<div class="row"><div><label for="vsf">Spreading factor</label><select id="vsf"><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+<div><label for="vrate">Speech (bit/s)</label><select id="vrate"><option value="1600">1600</option><option value="2400">2400</option><option value="2401">2400 EC</option><option value="3200">3200</option></select></div></div>
+<small>SF7 keeps up with every speech rate; SF8 only with 1600. A pair that cannot keep up is corrected when saved.</small>
+<div class="row"><div><label for="vdbm">Voice power (dBm)</label><input type="number" id="vdbm" min="2" max="22"></div>
+<div><label for="vgain">Microphone gain (dB)</label><input type="number" id="vgain" min="12" max="30"></div></div>
+<div class="chk"><input type="checkbox" id="vbk"><label for="vbk">Backup copy of speech (only where it fits)</label></div>
+<div class="chk"><input type="checkbox" id="vring"><label for="vring">Ring on a call</label></div>
+<div class="chk"><input type="checkbox" id="vauto"><label for="vauto">Answer by itself</label></div>
+<label for="vallow">Answer by itself for</label><input type="text" id="vallow" maxlength="62" autocapitalize="characters" autocomplete="off" spellcheck="false">
+<small>Call signs separated by commas. Empty: only your own call sign, with any SSID.</small></div>
 
 <div class="card"><h2>Clock</h2>
 <label for="tz">Time zone (hours from UTC)</label><input type="number" id="tz" min="-12" max="14"><small>The time comes from GPS in UTC. California is -8 (Pacific standard time).</small>
@@ -114,7 +131,7 @@ unticked, please report it.</small>
 <button type="submit">Save</button><div id="msg"></div>
 </form>
 <script>
-const $=id=>document.getElementById(id);let T=0,tbl='/',code='[';
+const $=id=>document.getElementById(id);let T=0,tbl='/',code='[',NAME='pager';
 function ic(el,t,c){const i=c.charCodeAt(0)-33;el.style.backgroundImage='url(sym'+t+'.png)';el.style.backgroundPosition='-'+((i%16)*36)+'px -'+(Math.floor(i/16)*36)+'px'}
 function show(){ $('curt').textContent='Table '+tbl+'  Symbol '+code; ic($('curi'),tbl=='/'?0:1,code);
  document.querySelectorAll('#grid i').forEach(e=>e.classList.toggle('sel',e.dataset.c==code&&(T==0?tbl=='/':tbl!='/')))}
@@ -132,11 +149,13 @@ function ovInput(){const v=$('ov').value.toUpperCase();$('ov').value=v;tbl=/^[0-
 fetch('settings.json').then(r=>r.json()).then(s=>{
  $('call').value=s.call;$('comment').value=s.comment;$('comev').value=s.comev;$('status').value=s.status;$('stmin').value=s.stmin;$('smart').checked=!!s.smart;$('bfmt').value=s.bfmt;$('balt').checked=!!s.balt;$('sf').value=s.sf;$('bw').value=String(s.bw);$('freq').value=Number(s.freq).toFixed(4);shownPreset();$('path').value=s.path;$('txdbm').value=s.txdbm;$('movem').value=s.movem;
  $('moving').value=s.moving;$('stationary').value=s.stationary;$('auto').checked=!!s.auto;$('haptic').checked=!!s.haptic;$('batsnd').checked=!!s.batsnd;$('startsnd').checked=!!s.startsnd;$('msgsnd').value=s.msgsnd;$('vol').value=s.vol;$('bright').value=s.bright;$('tz').value=s.tz;$('dst').checked=!!s.dst;$('baticon').checked=!!s.baticon;$('dim').value=s.dim;$('off').value=s.off;$('gpssl').checked=!!s.gpssl;$('gpsmv').value=s.gpsmv;$('gpsst').value=s.gpsst;$('gpsmo').checked=!!s.gpsmo;$('rxd').checked=!!s.rxd;$('slow40').checked=!!s.slow40;$('gpsoff').checked=!!s.gpsoff;$('mapterr').value=s.mapterr;$('tedge').checked=!!s.tedge;$('headup').checked=!!s.headup;$('hgyro').checked=!!s.hgyro;$('ppos').checked=!!s.ppos;
- $('digimov').checked=!!s.digimov;$('bletx').value=s.bletx;
+ $('digimov').checked=!!s.digimov;$('bletx').value=s.bletx;$('blest').value=s.blest;
+ for(const k of ['voice','vbk','vring','vauto'])$(k).checked=!!s[k];for(const k of ['vsf','vrate','vdbm','vgain','vallow'])$(k).value=s[k];$('vmhz').value=(s.vkhz/1000).toFixed(3);
  tbl=s.table;code=s.sym;T=tbl=='/'?0:1;$('ov').value=/^[0-9A-Z]$/.test(tbl)?tbl:'';tab(T)}).catch(()=>{$('msg').textContent='Could not load the settings';$('msg').className='err'});
 async function save(ev){ev.preventDefault();const m=$('msg');m.className='';m.textContent='Saving...';
  const p=new URLSearchParams({call:$('call').value,digimov:$('digimov').checked?1:0,bletx:$('bletx').value,path:$('path').value,table:tbl,sym:code,comment:$('comment').value,comev:$('comev').value,status:$('status').value,stmin:$('stmin').value,smart:$('smart').checked?1:0,bfmt:$('bfmt').value,balt:$('balt').checked?1:0,sf:$('sf').value,bw:$('bw').value,freq:$('freq').value,txdbm:$('txdbm').value,
-  moving:$('moving').value,stationary:$('stationary').value,movem:$('movem').value,auto:$('auto').checked?1:0,haptic:$('haptic').checked?1:0,batsnd:$('batsnd').checked?1:0,startsnd:$('startsnd').checked?1:0,msgsnd:$('msgsnd').value,vol:$('vol').value,bright:$('bright').value,tz:$('tz').value,dst:$('dst').checked?1:0,baticon:$('baticon').checked?1:0,dim:$('dim').value,off:$('off').value,gpssl:$('gpssl').checked?1:0,gpsmv:$('gpsmv').value,gpsst:$('gpsst').value,gpsmo:$('gpsmo').checked?1:0,rxd:$('rxd').checked?1:0,slow40:$('slow40').checked?1:0,gpsoff:$('gpsoff').checked?1:0,headup:$('headup').checked?1:0,hgyro:$('hgyro').checked?1:0,ppos:$('ppos').checked?1:0,mapterr:$('mapterr').value,tedge:$('tedge').checked?1:0});
- try{const r=await fetch('save',{method:'POST',body:p});const j=await r.json();m.textContent=j.ok?'Saved. The pager is using the new settings.':j.error;m.className=j.ok?'ok':'err'}
- catch(e){m.textContent='Could not reach the pager';m.className='err'}return false}
+  moving:$('moving').value,stationary:$('stationary').value,movem:$('movem').value,auto:$('auto').checked?1:0,haptic:$('haptic').checked?1:0,batsnd:$('batsnd').checked?1:0,startsnd:$('startsnd').checked?1:0,msgsnd:$('msgsnd').value,vol:$('vol').value,bright:$('bright').value,tz:$('tz').value,dst:$('dst').checked?1:0,baticon:$('baticon').checked?1:0,dim:$('dim').value,off:$('off').value,gpssl:$('gpssl').checked?1:0,gpsmv:$('gpsmv').value,gpsst:$('gpsst').value,gpsmo:$('gpsmo').checked?1:0,rxd:$('rxd').checked?1:0,slow40:$('slow40').checked?1:0,gpsoff:$('gpsoff').checked?1:0,headup:$('headup').checked?1:0,hgyro:$('hgyro').checked?1:0,ppos:$('ppos').checked?1:0,mapterr:$('mapterr').value,tedge:$('tedge').checked?1:0,blest:$('blest').value,vkhz:Math.round($('vmhz').value*1000),vallow:$('vallow').value.replace(/\s/g,'')});
+ for(const k of ['voice','vbk','vring','vauto'])p.set(k,$(k).checked?1:0);for(const k of ['vsf','vrate','vdbm','vgain'])p.set(k,$(k).value);
+ try{const r=await fetch('save',{method:'POST',body:p});const j=await r.json();m.textContent=j.ok?'Saved. The '+NAME+' is using the new settings.':j.error;m.className=j.ok?'ok':'err'}
+ catch(e){m.textContent='Could not reach the '+NAME;m.className='err'}return false}
 </script></body></html>)HTML";

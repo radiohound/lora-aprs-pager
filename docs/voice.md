@@ -38,6 +38,9 @@ microphone, the speaker and the screen. It works through a **pager, T-Deck Plus,
 running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi).
 
 * **Push to talk on the voice channel**, up to 30 seconds at a time. There is no ringing and no call to set up.
+* **To use it:** connect the app to the radio over Bluetooth, tap **TALK** on the app's Radio page, and hold to talk. For neural speech, leave the
+  codec on **Auto** or choose a Neural one. **Phone may send** on the radio must not be Nothing. **Voice calls** in the pager's or T-Deck's menu
+  does not need to be on.
 * **The radio's call sign must match yours.** While voice is on, the radio is on the voice channel and does not hear or send APRS.
 * **Speech:** Codec2 at 1600, 2400, 2400 EC or 3200, or a **neural voice** (with or without error correction) that sounds more natural at the
   same small size. SF7 or SF8.

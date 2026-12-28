@@ -29,17 +29,21 @@ static void webReply(int code, const std::string &json) { setupUsedAt = millis()
 static void handleSave() {
   const PagerSettings before = S;
   int power = menu.val[SET_POWER]; std::string err;
+  const int bt = web.hasArg("bton") ? web.arg("bton").toInt() : menu.val[SET_BT];
+  if (bt < 0 || bt > 2) { webReply(400, "{\"ok\":false,\"error\":\"Bluetooth: 0, 1 or 2\"}"); return; }
   Preferences p; p.begin("pgr-aprs", false);
   const bool ok = webApply([](const char *k, std::string &v) { if (!web.hasArg(k)) return false; v = web.arg(k).c_str(); return true; },
                            S, power, err, [&](const char *k, const char *v) { p.putString(k, v); });
   p.end();
   if (!ok) { webReply(400, "{\"ok\":false,\"error\":\"" + settingsJsonEscape(err.c_str()) + "\"}"); return; }
+  menu.val[SET_BT] = strcmp(S.call, "N0CALL") ? bt : 0;          // nothing to send under: off
+  { const char b[2] = {(char)('0' + menu.val[SET_BT]), 0}; saveSetting("bton", b); }
   setupSaved(before, power); setupSavedAt = millis();
   webReply(200, "{\"ok\":true}");
 }
 static void setupRoutes() {
   web.on("/", HTTP_GET, []() { setupUsedAt = millis(); web.sendHeader("Cache-Control", "no-store"); web.send_P(200, "text/html", SETUP_PAGE); });
-  web.on("/settings.json", HTTP_GET, []() { std::string j = settingsToJson(S); j.pop_back(); webReply(200, j + ",\"tbpwr\":" + std::to_string(menu.val[SET_POWER]) + "}"); });
+  web.on("/settings.json", HTTP_GET, []() { std::string j = settingsToJson(S); j.pop_back(); webReply(200, j + ",\"tbpwr\":" + std::to_string(menu.val[SET_POWER]) + ",\"bton\":" + std::to_string(menu.val[SET_BT]) + "}"); });
   web.on("/save", HTTP_POST, handleSave);
   web.on("/sym0.png", HTTP_GET, []() { web.send_P(200, "image/png", (const char *)sym0Start, sym0End - sym0Start); });
   web.on("/sym1.png", HTTP_GET, []() { web.send_P(200, "image/png", (const char *)sym1Start, sym1End - sym1Start); });

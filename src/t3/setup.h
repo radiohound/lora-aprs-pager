@@ -32,7 +32,16 @@ static String choice(const char *label, const char *key, const char *const *name
   for (int i = 0; i < n; i++) o += String("<option value=") + i + (now == std::to_string(i) ? " selected>" : ">") + names[i] + "</option>";
   return o + "</select></label>";
 }
+// A list whose values are not 0, 1, 2...: the value kept is offered too when it is none of them.
+static String pick(const char *label, const char *name, const std::string &now, const char *const (*opts)[2], int n) {
+  String o = String("<label>") + label + "<select name=" + name + ">"; bool found = false;
+  for (int i = 0; i < n; i++) { const bool is = now == opts[i][0]; found = found || is; o += "<option value=\"" + esc(opts[i][0]) + (is ? "\" selected>" : "\">") + opts[i][1] + "</option>"; }
+  if (!found) o += "<option value=\"" + esc(now) + "\" selected>" + esc(now) + " (as now)</option>";
+  return o + "</select></label>";
+}
 static void sendPage(const String &says) {
+  static const char *const bws[][2] = {{"31.25", "31.25"}, {"62.5", "62.5"}, {"125", "125"}, {"250", "250"}, {"500", "500"}};
+  static const char *const symVals[][2] = {{"/#", "Digipeater"}, {"L#", "LoRa digipeater"}, {"L&", "LoRa iGate"}, {"/-", "House"}, {"/r", "Antenna"}, {"/[", "Person"}};
   static const char *const offOn[] = {"Off", "On"}, *const digis[] = {"Off", "Fill-in (WIDE1-1)", "Wide (WIDE1-1, WIDE2-N)"}, *const yes[] = {"No", "Yes"};
   String p = F("<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>T3 setup</title>"
                "<style>body{font:16px sans-serif;max-width:30em;margin:1em auto;padding:0 1em}h2{font-size:1.1em;border-bottom:1px solid #ccc}"
@@ -42,6 +51,9 @@ static void sendPage(const String &says) {
   if (says.length()) p += "<p><b>" + says + "</b>";
   p += F("<form method=post action=/save><h2>Station</h2>");
   p += field("Call sign", "call", "text", "N0CALL-10") + field("Comment", "comment") + field("Frequency, MHz", "freq") + field("Spreading factor", "sf", "number");
+  p += pick("Bandwidth, kHz", "bw", webValue("bw"), bws, 5) + field("Power, dBm (2 to 20)", "txdbm", "number");
+  p += F("<small>The radio chip is rated for 20 dBm only 1% of the time.</small>");
+  p += pick("Map symbol", "symbol", webValue("table") + webValue("sym"), symVals, 6) + field("Digipeater path for this station's beacons", "path", "text", "WIDE1-1");
   p += F("<h2>Fixed beacon</h2>");
   p += choice("Beacon from this place", "fix", offOn, 2) + field("Latitude", "fixlat", "text", "37.0021") + field("Longitude", "fixlon", "text", "-121.5830") + field("Every (minutes)", "fixmin", "number");
   p += F("<h2>Digipeater</h2>");
@@ -61,6 +73,7 @@ static void webRoutes() {
     for (int i = 0; i < web.args(); i++) {
       const String k = web.argName(i); String v = web.arg(i); v.replace("\n", " "); v.replace("\r", "");
       if (k == "plain" || (k == "wpass" && !v.length())) continue;                       // an empty password box leaves it as it is
+      if (k == "symbol") { if (v.length() == 2) text += std::string("table=") + v[0] + "\nsym=" + v[1] + "\n"; continue; }
       text += std::string(k.c_str()) + "=" + v.c_str() + "\n";
     }
     std::string err; const bool ok = applyAll(text, err);

@@ -17,6 +17,7 @@ template <class Put> bool webApply(const SettingsGet &form, PagerSettings &s, in
   const int level = v[0] - '0';
   PagerSettings n;
   const bool ok = settingsParse([&](const char *k, std::string &out) {
+    if (!strcmp(k, "gpssl") && form(k, out)) return true;           // Power saving: on the page only
     for (const char *w : WEB_KEYS) if (!strcmp(k, w)) return form(k, out);
     return settingsText(s, k, out);                                  // not on the page: as it is now
   }, n, err);
@@ -25,6 +26,7 @@ template <class Put> bool webApply(const SettingsGet &form, PagerSettings &s, in
   s = n; power = level;
   for (const char *k : WEB_KEYS) if (settingsText(s, k, v)) put(k, v.c_str());
   v = std::string(1, (char)('0' + level)); put("tbpwr", v.c_str());
+  if (form("gpssl", v)) put("gpssl", s.gpsSleep ? "1" : "0");
   return true;
 }
 
