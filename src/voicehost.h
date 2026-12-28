@@ -13,12 +13,16 @@ namespace vc {
 class Host {
 public:
   Host(msg::Messenger &m, Call &c) : M(m), C(c) {}
+  // A connected phone app has said that it answers calls itself: while this station has no call of its own, a call's words are taken
+  // from the list (and acknowledged as usual) but it does not ring or answer.
+  bool phoneAnswers = false;
   // true = the message just stored was a voice control message (it has been handled and removed: show nothing, play no sound).
   bool afterRx(msg::Event ev, uint32_t now, uint32_t epoch) {
     if (ev != msg::EV_NEW || M.m.empty()) return false;
     const msg::Msg &x = M.m.back();
     if (x.out || !msg::isVoiceText(x.text)) return false;
     const std::string from = x.peer, text = x.text; M.silentRemove(x.seq);
+    if (phoneAnswers && C.state() == IDLE) return true;
     C.message(from, text.c_str(), now); settle(now, epoch); return true;
   }
   void voiceHeard(uint32_t now) { C.voiceHeard(now); }               // a voice packet (or report) from the other station

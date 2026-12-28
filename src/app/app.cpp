@@ -4481,6 +4481,7 @@ void loop() {
       else if (f.length() > 12 && (uint8_t)f[0] == 0x3C && (uint8_t)f[1] == 0xFF && (uint8_t)f[2] == 0x01) {
         msg::Parsed pm = msg::parse(f.c_str() + 3, f.length() - 3);
         msg::Event ev = M.onRx(pm, millis(), epochNow(), (int)radio->getRSSI(), (int)lroundf(radio->getSNR() * 4.0f));
+        vcHost.phoneAnswers = blePhoneCalls;
         const bool vcMsg = vcHost.afterRx(ev, millis(), epochNow()); if (vcMsg) { vcApply(); dirty = true; }       // LoRa Voice control: taken from the list, no sound, no box
         // a message to be read aloud is read at once: the voice is made on core 0 and played from its own task, so the acknowledgement (sent by this loop) is not held up
         if (ev == msg::EV_NEW && !vcMsg) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; if (S.msgSound == MSND_READ) { speakDue = speakMessage(pm.from, pm.text); } ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }

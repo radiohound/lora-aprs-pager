@@ -97,5 +97,13 @@ int main() {
   { Station A("K6ATV-4"), B("K6ATV-6"); Air air(A, B); const char *err = nullptr; A.M.send("K6ATV-6", "hello", air.now, 0, &err); air.run(10000);
     bool viaPath = false; for (auto &i : A.infos) if (i[0] == 'V') viaPath = true; for (auto &i : B.infos) if (i[0] == 'V') viaPath = true;
     expect(viaPath, "an ordinary message and its ack still use the path"); }
+  // ---- a phone on B answers calls: B neither rings nor replies, but acknowledges; a call B makes itself still works
+  { Station A("K6ATV-4"), B("K6ATV-6"); Air air(A, B); B.H.phoneAnswers = true; A.H.call("K6ATV-6", p, air.now, 0); air.run(20000);
+    expect(B.C.state() == IDLE && !B.ringing && B.M.m.empty(), "the phone's call: the radio stays quiet and lists nothing");
+    bool acked = false, spoke = false; for (auto &i : B.infos) { if (i.find(":ack") != std::string::npos) acked = true; if (i.find("VOICE") != std::string::npos) spoke = true; }
+    expect(acked && !spoke, "the request is acknowledged and not answered"); }
+  { Station A("K6ATV-4"), B("K6ATV-6"); Air air(A, B); A.H.phoneAnswers = true; A.H.call("K6ATV-6", p, air.now, 0);
+    expect(air.runUntil([&] { return B.C.state() == RINGING; }, 10000), "rings at the other end"); B.H.accept(air.now, 0);
+    expect(air.runUntil([&] { return inCall(A) && inCall(B); }, 20000), "a call made on the radio itself still completes"); }
   if (!fails) printf("all voicehost tests passed\n"); return fails ? 1 : 0;
 }
