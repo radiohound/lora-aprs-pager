@@ -3826,7 +3826,6 @@ static void mainMenuAct(MenuAct a) {
     case MA_GROUP_BLE: openGroup(MG_BLE, 0); break;
 #ifdef BLE_BOARD
     case MA_BLE_MODE:
-      if (S.bleStart == bl::NEVER && strcmp(S.call, "N0CALL") == 0) { refuse(REF_NO_CALL); break; }
       bleChoose((S.bleStart + 1) % 3);                                // 5 min at start -> On -> Off
       openGroup(MG_BLE, 0); break;
 #endif

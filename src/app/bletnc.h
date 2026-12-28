@@ -228,7 +228,7 @@ static void bleSettingsFrame(const uint8_t *p, size_t l) {
 // At power-on and from the menu.
 static bl::Window bleWindow;
 static void bleApplyStart() {
-  S.bleMode = S.bleStart && strcmp(S.call, "N0CALL") != 0 ? (int)bl::ON : (int)bl::OFF;
+  S.bleMode = S.bleStart ? (int)bl::ON : (int)bl::OFF;                  // also with no call sign, so a phone can set it; nothing transmits without one
   if (S.bleMode && S.bleStart == bl::AT_START) bleWindow.begin(millis()); else bleWindow.stop();
 }
 static void bleBoot() { bleApplyStart(); }
