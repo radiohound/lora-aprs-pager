@@ -55,7 +55,7 @@ On the very first start the only thing you must do is save your call sign.
 
 Notes:
 
-* **While the setup screen is open the device still receives but sends nothing** (no beacons, messages or acknowledgements). Leave the screen when you are done; the hotspot then goes off.
+* **While the setup screen is open the device still receives but sends nothing** (no beacons, messages or acknowledgements). Leave the screen when you are done; the hotspot then goes off and the device restarts, keeping your settings and messages.
 * The setup page also holds the symbol picker, comment, path, power, beacon intervals, screen and sound settings, time zone and more. Everything on it can also be set on
   the device: **Menu, Settings**.
 * **T-Deck only: touch calibration.** After the setup, the T-Deck runs a **calibration that cannot be skipped**: touch each of the **nine crosses** on the screen. The result is saved. If you update from a

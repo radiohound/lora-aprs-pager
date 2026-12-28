@@ -2,6 +2,10 @@
 
 Newest first. All releases are testing releases; what has and has not been tried is said in the [full feature list](full-readme.md#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.16 (2026-12-27): the pager and T-Deck restart after phone setup
+
+- 2026-12-27 **Fix, pager and T-Deck:** leaving phone setup restarts the device, so that received voice plays and Bluetooth starts afterwards
+
 ### v0.1.0-alpha.15 (2026-12-27): screen-off turn beacons, a phone as the second screen, voice with error correction, and the first T-Beam 1W and T3 downloads
 
 - 2026-12-27 **Pager gyro wake:** the GPS stays on for up to 30 seconds after the fix, so a second turn right after the first is still seen
