@@ -16,14 +16,22 @@ expect(all(not (a < 0xE000 and a + len(d) > 0x9000) for _, a, d in p), "nothing 
 for bad, why in ((image(app, settings=b"\x00"), "settings area not blank"), (image(app, table=b"\x00\x00"), "no partition table"), (image(app + b"x"), "application differs"), (b"\x00" + image(app)[1:], "not an image")):
     try: m.parts_of(bad, app); expect(False, why + " refused")
     except ValueError: expect(True, why)
+# the T3's ESP32 wants its bootloader at 0x1000
+def image32(app): f = bytearray(image(app)); f[0] = 0xFF; f[0x1000] = 0xE9; return bytes(f)
+q = m.parts_of(image32(app), app, 0x1000)
+expect([a for _, a, _ in q] == [0x1000, 0x8000, 0xE000, 0x10000] and q[0][2][0] == 0xE9, "the T3's parts at their addresses")
+try: m.parts_of(image(app), app, 0x1000); expect(False, "an S3 image offered as a T3 one refused")
+except ValueError: expect(True, "refused")
 import json, tempfile
-expect(m.DEVICES["pager"][0] == "manifest.json" and len({d[0] for d in m.DEVICES.values()}) == 2 and len({d[1] for d in m.DEVICES.values()}) == 2, "each device has its own manifest and folder; the pager keeps its old one")
+expect(m.DEVICES["pager"][0] == "manifest.json" and len({d[0] for d in m.DEVICES.values()}) == 4 and len({d[1] for d in m.DEVICES.values()}) == 4, "each device has its own manifest and folder; the pager keeps its old one")
 rel = json.load(open(os.path.join(root, "web/installer/release.json")))
 page = open(os.path.join(root, "web/installer/index.html")).read()
 done = m.fill(page, rel)
 expect("{{" not in done, "every placeholder is filled")
 expect(('<body data-tdeck="released">' in done) == ("tdeck" in rel), "the T-Deck is offered only when release.json has it")
 expect('manifest="manifest.json"' in done and 'manifest="manifest-tdeck.json"' in done and 'name="device" value="pager"' in done and 'value="tdeck"' in done, "both devices can be chosen, each with its own button")
+for dev in ("tbeam", "t3"):
+    expect(f'manifest="manifest-{dev}.json"' in done and f'name="device" value="{dev}"' in done and dev in rel, f"the {dev} can be chosen, with its own button and firmware")
 expect("<body data-device" not in done and " checked" not in done.split("<script>")[0], "nothing is chosen beforehand")
 with tempfile.TemporaryDirectory() as d:
     import hashlib

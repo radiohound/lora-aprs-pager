@@ -24,5 +24,33 @@
         "sha256": "14ba1381a24fb503fdae6d2731b53cc39224d7eff849943bbb9e0d552b80ad6a"
       }
     }
+  },
+  "tbeam": {
+    "tag": "v0.1.0-alpha.16",
+    "date": "2026-12-27",
+    "files": {
+      "full": {
+        "name": "lora-aprs-pager-v0.1.0-alpha.16-tbeam-1w-sx1262.bin",
+        "sha256": "fe8bd8e55cabe59a7c1b561857e72697f15d73ed29645b31111b8e63022bb586"
+      },
+      "app": {
+        "name": "lora-aprs-pager-v0.1.0-alpha.16-tbeam-1w-sx1262-app-only.bin",
+        "sha256": "a148ed3d00d9af8739b67fbe0b6f663472492f9b99f954ba119f0fa8e678cccc"
+      }
+    }
+  },
+  "t3": {
+    "tag": "v0.1.0-alpha.16",
+    "date": "2026-12-27",
+    "files": {
+      "full": {
+        "name": "lora-aprs-pager-v0.1.0-alpha.16-t3-v161-sx1278.bin",
+        "sha256": "cb2a655d3271fc9639b41347c78a1e37908c47dd12c499963d444af9c21e1af7"
+      },
+      "app": {
+        "name": "lora-aprs-pager-v0.1.0-alpha.16-t3-v161-sx1278-app-only.bin",
+        "sha256": "a6f6c0dc0676ac787a826e492ccf2a9a34af866effde3e6341058928d5ae3f61"
+      }
+    }
   }
 }

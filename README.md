@@ -102,7 +102,7 @@ This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) by default,
 
 ## Install
 
-**The easy way:** the **[web installer](https://radiohound.github.io/lora-aprs-pager/install/)** puts the latest release on either device from
+**The easy way:** the **[web installer](https://radiohound.github.io/lora-aprs-pager/install/)** puts the latest release on any of the four devices from
 Chrome or Edge, and keeps your saved settings when updating. Building it yourself, flashing by hand and backing up the factory firmware are in
 **[Build and flash](docs/full-readme.md#build-and-flash)**. Installing replaces whatever is on the device, so save the factory firmware first if you
 want to go back.
@@ -158,7 +158,7 @@ A tracker with a small screen and two buttons, its own GPS and up to 1 W.
 LoRa Voice. It has no digipeater or iGate of its own.
 
 Download it from the [releases](https://github.com/radiohound/lora-aprs-pager/releases) (from v0.1.0-alpha.15; the release notes say how to install it), or build and upload with
-PlatformIO: `pio run -e tbeam -t upload`. The web installer does not cover it. **Attach the antenna before it transmits.**
+PlatformIO: `pio run -e tbeam -t upload`. Or use the [web installer](https://radiohound.github.io/lora-aprs-pager/install/). **Attach the antenna before it transmits.**
 
 ## The LilyGO T3 v1.6.1 (early)
 

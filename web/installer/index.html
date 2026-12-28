@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Install the LoRa APRS firmware: T-LoRa Pager or T-Deck Plus</title>
-<meta name="description" content="Install LoRa APRS tracker, map and messenger firmware on the LilyGO T-LoRa Pager or T-Deck Plus (433 MHz) from your browser.">
+<title>Install the LoRa APRS firmware: T-LoRa Pager, T-Deck Plus, T-Beam 1W or T3</title>
+<meta name="description" content="Install LoRa APRS tracker, map and messenger firmware on the LilyGO T-LoRa Pager, T-Deck Plus, T-Beam 1W or T3 v1.6.1 (433 MHz) from your browser.">
 <link rel="icon" href="data:,">
 <style>
   :root {
@@ -56,7 +56,7 @@
   .shots figcaption { font-size: 13px; color: var(--soft); margin-top: 6px; }
   details { border-top: 1px solid var(--line); padding: 10px 0; } details:first-of-type { border-top: 0; }
   summary { cursor: pointer; font-weight: 600; }
-  .devices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 6px; }
+  .devices { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 6px; }
   .device { display: block; cursor: pointer; border: 2px solid var(--line); border-radius: 14px; padding: 16px; text-align: center; }
   .device:hover { border-color: var(--accent); }
   .device input { position: absolute; opacity: 0; width: 1px; height: 1px; }
@@ -66,7 +66,10 @@
   .device .pic svg { height: 150px; max-width: 100%; }
   .device b { display: block; font-size: 18px; margin-top: 8px; }
   .device span.hint { color: var(--soft); font-size: 14.5px; }
-  body[data-device="pager"] .device.pager, body[data-device="tdeck"] .device.tdeck { border-color: var(--accent); background: var(--code); }
+  .for-tbeam, .for-t3 { display: none; }
+  body[data-device="tbeam"] .for-tbeam, body[data-device="t3"] .for-t3 { display: block; }
+  body[data-device="tbeam"] .not-tdeck, body[data-device="t3"] .not-tdeck, body[data-device="tbeam"] .unchosen, body[data-device="t3"] .unchosen { display: none; }
+  body[data-device="tbeam"] .device.tbeam, body[data-device="t3"] .device.t3, body[data-device="pager"] .device.pager, body[data-device="tdeck"] .device.tdeck { border-color: var(--accent); background: var(--code); }
   .only-pager, .only-tdeck, .chosen { display: none !important; }
   body[data-device="tdeck"] .not-tdeck { display: none; }
   body[data-device="tdeck"] figure.only-tdeck { display: block !important; }
@@ -76,7 +79,8 @@
   body[data-device="tdeck"] .install.only-tdeck, body[data-device="pager"] .install.only-pager { display: flex !important; }
   body[data-tdeck="unreleased"] .tdeck-released { display: none !important; }
   body[data-tdeck="released"] .tdeck-unreleased { display: none !important; }
-  @media (max-width: 620px) { .devices { grid-template-columns: 1fr; } }
+  @media (max-width: 900px) { .devices { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 520px) { .devices { grid-template-columns: 1fr; } }
   footer { max-width: 1040px; margin: 0 auto; padding: 0 22px 50px; color: var(--soft); font-size: 13.5px; }
   @media (max-width: 760px) { .hero .in { grid-template-columns: 1fr; padding-top: 30px; } .photo { max-width: 250px; } .card { padding: 18px; } }
 </style>
@@ -86,11 +90,11 @@
 <header class="hero">
   <div class="in">
     <div>
-      <p class="eyebrow">LilyGO T-LoRa Pager &amp; T-Deck Plus &middot; 433 MHz</p>
-      <h1>A LoRa APRS tracker, map and messenger in your pocket</h1>
-      <p class="lead">Install the firmware straight from your browser. No programming tools needed.</p>
+      <p class="eyebrow">LilyGO T-LoRa Pager, T-Deck Plus, T-Beam 1W &amp; T3 &middot; 433 MHz</p>
+      <h1>LoRa APRS for four LilyGO boards</h1>
+      <p class="lead">A pocket tracker with maps, a 1 W tracker, or a hilltop digipeater. Install straight from your browser, with no programming tools.</p>
       <ul class="chips">
-        <li>Offline maps</li><li>Messaging</li><li>Reads messages aloud</li><li>GPS beacons</li><li>Days of battery</li>
+        <li>Offline maps</li><li>Messaging</li><li>GPS beacons</li><li>Digipeater &amp; iGate</li><li>LoRa Voice</li>
       </ul>
     </div>
     <figure class="photo not-tdeck" style="margin:0">
@@ -101,13 +105,21 @@
       <img src="img/tdeck-photo.jpg" alt="The T-Deck Plus showing a trail map" style="max-width:260px;margin:0 auto">
       <figcaption>The T-Deck Plus in demo mode: the stations are simulated.</figcaption>
     </figure>
+    <figure class="photo for-tbeam" style="margin:0">
+      <img src="img/tbeam-photo.jpg" alt="The T-Beam 1W with its antenna and small screen" style="max-width:150px;margin:0 auto">
+      <figcaption>The T-Beam 1W.</figcaption>
+    </figure>
+    <figure class="photo for-t3" style="margin:0">
+      <img src="img/t3-photo.jpg" alt="The T3 v1.6.1 board with its antenna and small screen">
+      <figcaption>The T3 v1.6.1.</figcaption>
+    </figure>
   </div>
 </header>
 
 <main>
   <section class="card">
     <h2>Which device do you have?</h2>
-    <p>This page cannot tell them apart: both use the same processor. <b>Choose carefully</b>, each has its own firmware.</p>
+    <p>This page cannot reliably tell them apart. <b>Choose carefully</b>, each has its own firmware.</p>
     <div class="devices">
       <label class="device pager">
         <input type="radio" name="device" value="pager">
@@ -118,6 +130,16 @@
         <input type="radio" name="device" value="tdeck">
         <div class="pic"><img src="img/tdeck-photo.jpg" alt=""></div>
         <b>T-Deck Plus</b><span class="hint">Keyboard below the screen and a <b style="display:inline;font-size:inherit">trackball</b></span>
+      </label>
+      <label class="device tbeam">
+        <input type="radio" name="device" value="tbeam">
+        <div class="pic"><img src="img/tbeam-photo.jpg" alt=""></div>
+        <b>T-Beam 1W</b><span class="hint">Small screen, two buttons, GPS, <b style="display:inline;font-size:inherit">up to 1 W</b></span>
+      </label>
+      <label class="device t3">
+        <input type="radio" name="device" value="t3">
+        <div class="pic"><img src="img/t3-photo.jpg" alt=""></div>
+        <b>T3 v1.6.1</b><span class="hint">Bare board with a small screen, <b style="display:inline;font-size:inherit">no GPS</b> (TTGO LoRa32)</span>
       </label>
     </div>
   </section>
@@ -244,6 +266,125 @@
       <p><span class="only-pager">Download mode (hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>)</span><span class="only-tdeck">Download mode (hold the trackball, tap <kbd>reset</kbd>)</span> still works after
       an install that went wrong, and you can install again, the right firmware if the wrong one went on.
       Please <a href="https://github.com/radiohound/lora-aprs-pager/issues" target="_blank" rel="noopener">tell us what happened</a>.</p>
+    </details>
+  </section>
+  <section class="card warn for-tbeam">
+    <h2>Before you start</h2>
+    <ul>
+      <li>It is for the <b>LilyGO T-Beam 1W, 433 MHz, SX1262</b>. Not for other boards or other bands.</li>
+      <li><b>It transmits.</b> You need an amateur radio licence and your own call sign. It sends nothing until you save one. <b>Attach the antenna first.</b></li>
+      <li>It <b>replaces whatever is on the board</b>, other firmware and its settings too.</li>
+      <li>This is <b>new</b>: an alpha, tried by its author on one T-Beam.</li>
+    </ul>
+  </section>
+
+  <section class="card for-tbeam">
+    <h2>Install on the T-Beam 1W</h2>
+    <ol class="steps">
+      <li><h3>Use Chrome or Edge on a computer</h3>Safari, Firefox and phones cannot reach the device.</li>
+      <li><h3>Connect it with a USB-C data cable</h3>Some cables only charge. If no port appears, try another cable.</li>
+      <li><h3>Click Install and choose its port</h3>
+        <div class="install">
+          <esp-web-install-button manifest="manifest-tbeam.json">
+            <button class="btn" slot="activate">Install on T-Beam 1W</button>
+            <span class="nope" slot="unsupported">This browser cannot install firmware. Open this page in <b>Chrome</b> or <b>Edge</b> on a computer.</span>
+            <span class="nope" slot="not-allowed">The browser only allows installing from a secure (https) page.</span>
+          </esp-web-install-button>
+          <span class="version">Release <b>{{TBEAM_VERSION}}</b> ({{TBEAM_DATE}})</span>
+        </div>
+        <div class="tip"><b>Updating one that already runs this firmware?</b> When asked, leave <b>Erase device</b> <b>unticked</b>: your settings stay. Tick it when coming from other firmware.</div>
+        <div class="tip"><b>Could not connect?</b> Put it in download mode first: hold <kbd>BOOT</kbd>, tap <kbd>RST</kbd>, release <kbd>BOOT</kbd>. Then click Install again.</div>
+      </li>
+      <li><h3>When it finishes, restart it</h3>Tap <kbd>RST</kbd>. The screen comes on.</li>
+      <li><h3>Save your call sign</h3>Start phone setup from <b>Settings</b> on the T-Beam. It shows the name and password of its own Wi-Fi network: join it and open <code>http://192.168.4.1</code>.</li>
+      <li><h3>Or use it with a phone</h3>The LAPRS iPhone app adds the map, messages and voice. It is under development and cannot be downloaded yet.</li>
+    </ol>
+  </section>
+
+  <section class="card for-tbeam">
+    <h2>What you get</h2>
+    <div class="grid">
+      <div class="feature"><h3>Beacons</h3><p>By hand or automatic, with smart and turn beacons.</p></div>
+      <div class="feature"><h3>Stations and messages</h3><p>Each station heard is shown. Your messages are kept and acknowledged, and you can answer with a ready-made reply.</p></div>
+      <div class="feature"><h3>Power</h3><p>10 dBm, 22 dBm or 30 dBm (1 W), with a fan.</p></div>
+      <div class="feature"><h3>With a phone</h3><p>A Bluetooth TNC for APRS apps. It has no digipeater or iGate of its own.</p></div>
+    </div>
+  </section>
+
+  <section class="card for-tbeam">
+    <h2>Good to know</h2>
+    <details>
+      <summary>Keeping or restoring the firmware that is on it now</summary>
+      <p>To keep a copy of your own, <b>before installing</b>, with <code>esptool</code> installed:</p>
+      <pre>python -m esptool --chip esp32s3 --port &lt;PORT&gt; read_flash 0x0 0x1000000 my-backup.bin</pre>
+      <p>Restore it with:</p>
+      <pre>python -m esptool --chip esp32s3 --port &lt;PORT&gt; write_flash 0x0 my-backup.bin</pre>
+      <p>The copy holds your saved settings, passwords included: keep it to yourself.</p>
+    </details>
+    <details>
+      <summary>Installing by hand, or something went wrong</summary>
+      <p>The files are on the <a href="https://github.com/radiohound/lora-aprs-pager/releases" target="_blank" rel="noopener">Releases page</a>. You can install again after an install
+      that went wrong. Please <a href="https://github.com/radiohound/lora-aprs-pager/issues" target="_blank" rel="noopener">tell us what happened</a>.</p>
+    </details>
+  </section>
+
+  <section class="card warn for-t3">
+    <h2>Before you start</h2>
+    <ul>
+      <li>It is for the <b>LilyGO T3 v1.6.1, 433 MHz, SX1278</b>. Not for other boards or other bands.</li>
+      <li><b>It transmits.</b> You need an amateur radio licence and your own call sign. It sends nothing until you save one. <b>Attach the antenna first.</b></li>
+      <li>It <b>replaces whatever is on the board</b>, other firmware and its settings too.</li>
+      <li>This is <b>early</b>: an alpha, tried by its author on one board.</li>
+    </ul>
+  </section>
+
+  <section class="card for-t3">
+    <h2>Install on the T3 v1.6.1</h2>
+    <ol class="steps">
+      <li><h3>Use Chrome or Edge on a computer</h3>Safari, Firefox and phones cannot reach the device.</li>
+      <li><h3>Connect it with a USB data cable</h3>Some cables only charge. If no port appears, try another cable.</li>
+      <li><h3>Click Install and choose its port</h3>
+        <div class="install">
+          <esp-web-install-button manifest="manifest-t3.json">
+            <button class="btn" slot="activate">Install on T3 v1.6.1</button>
+            <span class="nope" slot="unsupported">This browser cannot install firmware. Open this page in <b>Chrome</b> or <b>Edge</b> on a computer.</span>
+            <span class="nope" slot="not-allowed">The browser only allows installing from a secure (https) page.</span>
+          </esp-web-install-button>
+          <span class="version">Release <b>{{T3_VERSION}}</b> ({{T3_DATE}})</span>
+        </div>
+        <div class="tip"><b>Updating one that already runs this firmware?</b> When asked, leave <b>Erase device</b> <b>unticked</b>: your settings stay. Tick it when coming from other firmware.</div>
+        <div class="tip"><b>Could not connect?</b> Check the cable and that the board is switched on. A computer that shows no port for it may need the board's USB serial driver (CH9102).</div>
+      </li>
+      <li><h3>When it finishes, restart it</h3>Tap <kbd>RST</kbd>. The screen comes on.</li>
+      <li><h3>Set it up within 5 minutes of starting it</h3>The T3 makes its own Wi-Fi network. Its name and password are on the screen: join it, open <code>http://192.168.4.1</code> and save your call sign, beacon, digipeater and iGate settings.</li>
+      <li><h3>Or use it with a phone</h3>The LAPRS iPhone app adds the map, messages and voice. It is under development and cannot be downloaded yet.</li>
+    </ol>
+  </section>
+
+  <section class="card for-t3">
+    <h2>What you get</h2>
+    <div class="grid">
+      <div class="feature"><h3>Fixed beacon</h3><p>From a position you set, at the interval you choose.</p></div>
+      <div class="feature"><h3>Digipeater</h3><p>Fill-in or wide, for all stations or only moving ones.</p></div>
+      <div class="feature"><h3>iGate</h3><p>Over Wi-Fi, stations heard are passed to APRS-IS.</p></div>
+      <div class="feature"><h3>LoRa Voice</h3><p>Push to talk with the LAPRS app. Digipeating, iGate and beacons pause while voice is on.</p></div>
+    </div>
+  </section>
+
+  <section class="card for-t3">
+    <h2>Good to know</h2>
+    <details>
+      <summary>Keeping or restoring the firmware that is on it now</summary>
+      <p>To keep a copy of your own, <b>before installing</b>, with <code>esptool</code> installed:</p>
+      <pre>python -m esptool --chip esp32 --port &lt;PORT&gt; read_flash 0x0 0x400000 my-backup.bin</pre>
+      <p>Restore it with:</p>
+      <pre>python -m esptool --chip esp32 --port &lt;PORT&gt; write_flash 0x0 my-backup.bin</pre>
+      <p>The copy holds your saved settings, passwords included: keep it to yourself.</p>
+    </details>
+    <details>
+      <summary>Installing by hand, or something went wrong</summary>
+      <p>The files are on the <a href="https://github.com/radiohound/lora-aprs-pager/releases" target="_blank" rel="noopener">Releases page</a>. You can install again after an install
+      that went wrong. Please <a href="https://github.com/radiohound/lora-aprs-pager/issues" target="_blank" rel="noopener">tell us what happened</a>.</p>
     </details>
   </section>
 </main>
