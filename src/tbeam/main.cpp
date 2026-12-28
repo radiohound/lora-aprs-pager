@@ -244,7 +244,7 @@ static void setupSaved(const PagerSettings &before, int power) {
 // Bluetooth, and what it wants shown.
 static uint32_t pairAt = 0;
 static void bleFollow() {
-  const int tell = bleTick(setupOn && strcmp(S.call, "N0CALL"));             // with no call sign Bluetooth also runs beside phone setup
+  const int tell = bleTick(setupOn);
   if (tell == 1) { wake(); menu.pairing(); pairAt = millis(); redraw(); }
   if (tell == 2 && !screenOff && menu.sc == SC_HOME) { snprintf(view.tx1, sizeof view.tx1, "Sent for the phone"); menu.notice(T_PHONE, SC_HOME); toastAt = millis(); redraw(); }
   if (menu.sc == SC_PAIR && millis() - pairAt >= (view.pairState == 1 ? 30000UL : 4000UL)) { menu.sc = menu.from; redraw(); }
@@ -381,7 +381,6 @@ static void phoneSettings(const uint8_t *p, size_t l) {
     pr.end();
     if (!ok) { bleTell('E', err); return; }
     setupSaved(before, power);
-    if (setupOn && !strcmp(before.call, "N0CALL") && strcmp(S.call, "N0CALL")) menu.sc = SC_HOME;   // the app set it: setup is not needed
     if (radioState == RADIOLIB_ERR_NONE) {
       if (!voiceOn) radioState = radioRetune(S);
       else if (was != voiceMHz) voiceRadio();
@@ -434,7 +433,9 @@ void setup() {
   radioState = radioListen(S);
   Serial.printf("%s, radio: %s (%d), %.4f MHz SF%d BW%g\n", FW_VERSION, radioState == 0 ? "listening" : "FAILED", radioState, S.freqMHz, S.sf, (double)S.bwKHz);
   if (menu.autoBeacon) beacon.start(millis());                                // it was on when last used: on again
-  if (!strcmp(S.call, "N0CALL")) menu.sc = SC_PHONE;                          // a new unit: setup opens by itself
+  if (!strcmp(S.call, "N0CALL")) {          // a new unit: say how. Wi-Fi setup is not opened by itself, because Bluetooth is off while it is up
+    snprintf(view.tx1, sizeof view.tx1, "Set a call sign"); snprintf(view.tx2, sizeof view.tx2, "Use the phone app"); menu.notice(T_PHONE, SC_HOME); toastAt = millis();
+  }
   redraw();
 }
 
