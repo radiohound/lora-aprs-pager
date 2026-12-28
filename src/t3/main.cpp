@@ -105,6 +105,7 @@ static void packet(const uint8_t *d, size_t n, float rssi, float snr, const uint
     }
   }
   Serial.printf("  %s %s\n", call, where);
+  if (setupOn) return;                                   // the setup network's name and password stay up: they have to be typed
   showHeard(call, rssi, snr, where, says);
 }
 static void readRadio() {
