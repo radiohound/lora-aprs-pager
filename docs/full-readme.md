@@ -532,7 +532,7 @@ press RST alone to start the new firmware.
 not enough. The web installer writes all the parts and keeps your settings; by hand, write the complete image (above, settings erased) or all three images:
 bootloader at 0x0, partition table at 0x8000 and application at 0x10000 (`pio run -e app_release_sdk -t upload` does this for the pager, `-e tdeck_release_sdk` for the T-Deck Plus).
 
-The LilyGO T3 v1.6.1 has its own files, with `t3-v161-sx1278` in their names, for an ESP32 (`--chip esp32`); the release notes say how to install them.
+The T-Beam 1W and the LilyGO T3 v1.6.1 have their own files, with `tbeam-1w-sx1262` and `t3-v161-sx1278` (an ESP32: `--chip esp32`) in their names; the release notes say how to install them.
 
 The T-Deck Plus files have `tdeck-plus` in their names in place of `tlora-pager` and are used the same way (download mode: hold the trackball down,
 tap reset, let go). **Do not put one device's file on the other.**

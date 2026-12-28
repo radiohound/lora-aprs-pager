@@ -1,4 +1,4 @@
-Testing release for the T-LoRa Pager and T-Deck Plus, and the first one for the LilyGO T3 v1.6.1. Experimental: see the [full feature list](https://github.com/radiohound/lora-aprs-pager/blob/main/docs/full-readme.md#what-it-does).
+Testing release for the T-LoRa Pager and T-Deck Plus, and the first one for the LilyGO T-Beam 1W and T3 v1.6.1. Experimental: see the [full feature list](https://github.com/radiohound/lora-aprs-pager/blob/main/docs/full-readme.md#what-it-does).
 
 **Tracking with the screen off**
 - **Pager:** when the gyro senses a turn it wakes the GPS early, so turn beacons go out although the GPS sleeps between positions.
@@ -25,6 +25,11 @@ Testing release for the T-LoRa Pager and T-Deck Plus, and the first one for the 
 
 **Fix**
 - Saving the setup page keeps the LoRa Voice settings.
+
+**New: LilyGO T-Beam 1W** (433 MHz)
+- A tracker on a small screen and two buttons: beacons, stations heard, messages with ready-made replies, up to 1 W. A Bluetooth TNC for APRS apps, and a radio for the LAPRS app ([details](https://github.com/radiohound/lora-aprs-pager/blob/main/README.md#the-lilygo-t-beam-1w)).
+- **Install** with `esptool`; the web installer does not cover this board. `esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.15-tbeam-1w-sx1262.bin` (this **erases saved settings**). A board that already runs this T-Beam firmware keeps them with the `-app-only.bin` file at `0x10000`.
+- **Attach the antenna before it transmits.**
 
 **New: LilyGO T3 v1.6.1** (433 MHz, early)
 - On its own: a fixed beacon, digipeater (fill-in or wide) and Wi-Fi iGate, set up from a phone's browser. With the LAPRS app: a full station with messages and LoRa Voice ([details](https://github.com/radiohound/lora-aprs-pager/blob/main/README.md#the-lilygo-t3-v161-early)).

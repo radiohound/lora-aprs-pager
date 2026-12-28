@@ -157,8 +157,8 @@ A tracker with a small screen and two buttons, its own GPS and up to 1 W.
 **With a phone:** a Bluetooth LE TNC for APRS apps, or the [LAPRS app](#the-iphone-app-under-development) for the map, messages, settings and
 LoRa Voice. It has no digipeater or iGate of its own.
 
-Build and upload with PlatformIO: `pio run -e tbeam -t upload`. It is not in the release downloads or the web installer. **Attach the antenna
-before it transmits.**
+Download it from the [releases](https://github.com/radiohound/lora-aprs-pager/releases) (from v0.1.0-alpha.15; the release notes say how to install it), or build and upload with
+PlatformIO: `pio run -e tbeam -t upload`. The web installer does not cover it. **Attach the antenna before it transmits.**
 
 ## The LilyGO T3 v1.6.1 (early)
 

@@ -431,7 +431,7 @@ void setup() {
   loadSettings();
   msgBegin();
   radioState = radioListen(S);
-  Serial.printf("radio: %s (%d), %.4f MHz SF%d BW%g\n", radioState == 0 ? "listening" : "FAILED", radioState, S.freqMHz, S.sf, (double)S.bwKHz);
+  Serial.printf("%s, radio: %s (%d), %.4f MHz SF%d BW%g\n", FW_VERSION, radioState == 0 ? "listening" : "FAILED", radioState, S.freqMHz, S.sf, (double)S.bwKHz);
   if (menu.autoBeacon) beacon.start(millis());                                // it was on when last used: on again
   if (!strcmp(S.call, "N0CALL")) menu.sc = SC_PHONE;                          // a new unit: setup opens by itself
   redraw();
