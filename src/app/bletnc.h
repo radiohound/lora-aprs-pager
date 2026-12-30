@@ -5,6 +5,7 @@
 // on battery and the screen is dark (automatic light sleep, about 14 mA); lit or on USB it stays awake. With the stock Bluetooth libraries (no PM) it
 // cannot sleep while Bluetooth runs: 56 mA.
 #pragma once
+#include "../psbss.h"
 #include <esp_mac.h>
 #include <string>
 #include <map>
@@ -30,14 +31,19 @@ static const char *const BLE_SVC = "00000001-ba2a-46c9-ae49-01b0961f68bb", *cons
 static BLEServer *bleSrv = nullptr; static BLECharacteristic *bleRx = nullptr;
 static bool bleRunning = false, bleSending = false;                    // bleSending: a packet from the phone is on the air (it is not echoed back to the phone)
 static volatile bool bleSubscribed = false; static volatile uint32_t blePass = 0; static volatile uint32_t blePassAt = 0;
-static bl::ByteRing<2048> bleIn, bleOut;                               // what the phone wrote (Bluetooth task -> loop), KISS bytes for the phone (loop -> notifications)
-static ax::KissDecoder bleDec; static bl::PhoneQueue blePq; static bl::SendLimiter bleLim;
+typedef bl::ByteRing<2048> BleRing; static BleRing *bleInP, *bleOutP; static PsClaim bleRingClaim([] { bleInP = psNew<BleRing>(); bleOutP = psNew<BleRing>(); });
+#define bleIn (*bleInP)
+#define bleOut (*bleOutP)   // what the phone wrote (Bluetooth task -> loop), KISS bytes for the phone (loop -> notifications)
+static ax::KissDecoder bleDec; static bl::PhoneQueue *blePqP; static PsClaim blePqClaim([] { blePqP = psNew<bl::PhoneQueue>(); });
+#define blePq (*blePqP)
+static bl::SendLimiter bleLim;
 static uint32_t bleToPhone = 0, bleFromPhone = 0, bleSent = 0, bleRefused = 0, bleLastStop = 0, bleAwakeAt = 0, bleConnPrev = 0;
 static ax::Verdict bleLastVerdict = ax::V_OK;
 // Voice from the phone (phonevoice.h).
 static bool blePhoneCalls = false;     // the connected app answers voice calls itself ('H'); forgotten when it goes
 static bool pvOn = false, pvWant = false, pvRetune = false; static int pvSf = vm::SF; static uint32_t pvAt = 0, pvBlockUntil = 0, pvHeard = 0, pvSent = 0, pvRefused = 0;
-static vm::Gate pvGate; static vm::Queue pvQ;
+static vm::Gate pvGate; static vm::Queue *pvQP; static PsClaim pvQClaim([] { pvQP = psNew<vm::Queue>(); });
+#define pvQ (*pvQP)
 static bool bleOn() { return bleRunning; }
 static bool bleConnected() { return bleRunning && bleSrv && bleSrv->getConnectedCount() > 0; }
 
@@ -181,7 +187,7 @@ static void bleSleepTick() {}
 // Settings over Bluetooth (blesettings.h). An answer to the phone: its letter and text.
 static void bleTell(char what, const std::string &text) {
   if (!bleRunning || !bleSubscribed) return;
-  const std::string r = what + text; static uint8_t k[1500];
+  const std::string r = what + text; static uint8_t (&k)[1500] = *psArray<uint8_t[1500]>();
   const size_t kn = ax::kissEncode((const uint8_t *)r.data(), r.size(), k, sizeof k); if (kn) k[1] = BLE_SETTINGS_CMD;
   if (!kn || !bleOut.push(k, kn)) Serial.printf("ble: an answer of %u bytes did not fit\n", (unsigned)r.size());
 }

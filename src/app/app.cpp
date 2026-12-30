@@ -1,6 +1,7 @@
 // The application: LoRa APRS tracker, station map and messenger for the T-LoRa Pager (see README.md).
 // Map from the T-Deck card layout (/LoRa_Tracker/Maps/<REGION>/<z>/<x>/<y>.jpg|png, read-only), heard stations, beacon, messaging, phone setup.
 // Knob: turn = pan / zoom / select, press = switch what the knob does, long press = centre on me.
+#include "../psbss.h"
 #include <Arduino.h>
 #include <Wire.h>
 #include "motion.h"
@@ -140,7 +141,8 @@ static const char *TOCALL = "APZPGR";          // experimental tocall (APZ...), 
 static PagerSettings S;                         // call sign, path, symbol, power, intervals...: set on the phone setup page, kept in flash
 static PagerSettings loadSettings();           // defined further down
 static bool autoBeacon = false;
-static dg::Digi digi;        // the digipeater (digipeat.h); its mode is S.digiMode: off at every power-on, switched on in Settings, Digipeater or on the phone page
+static dg::Digi *digiP; static PsClaim digiClaim([] { digiP = psNew<dg::Digi>(); });
+#define digi (*digiP)   // the digipeater (digipeat.h); its mode is S.digiMode: off at every power-on, switched on in Settings, Digipeater or on the phone page
 static void autoBeaconChanged();                       // the T-Deck keeps the auto-beacon state across restarts (below)
 static bool demoMode = false;     // test hook D: simulated stations and position for screenshots; NOTHING is transmitted while it is on (RST ends it)
 static BeaconScheduler beacon;
@@ -151,7 +153,7 @@ static double smartKmh = -1, smartCourse = -1; static uint32_t smartKmhAt = 0;  
 
 // ---- Stations heard (positions only for now) ----
 static Station (*stationsP)[48] = nullptr;
-#define stations (*stationsP)                  // in PSRAM (pstable.h, psTablesInit): 13 KB less internal RAM
+#define stations (*stationsP)   // in PSRAM (pstable.h, psTablesInit): 13 KB less internal RAM
 static uint32_t utcNow();
 // Wakes the receiver from backup: a low level on its receive line. A 0x00 byte holds the line low for 9 bit times, 0xFF for only 1. With 0xFF
 // many wake-ups went unanswered and needed several retries; PW's GPS window log shows how many each search needs now.
@@ -390,8 +392,10 @@ struct HdgRec { uint32_t utc; int16_t kmh10, gps10, shown10, old10; uint8_t flag
 static const int HDG_REC_N = 3600; static HdgRec *hdgRec = nullptr; static uint32_t hdgRecN = 0; static unsigned hdgSkipped = 0, hdgSnaps = 0;
 static Predict pred;      // the last fix, to draw my marker a little ahead of it (predict.h)
 static HeadingFilter hdgFilter; static double hdgDrawn = 0; static uint32_t txGuardUntil = 0;   // the gyro-steadied direction (headingfilter.h), what was last drawn, and when the GPS course is believed again after a transmission
-static HeadingUp heading;                    // the direction of travel, for the heading-up map (headingup.h)
-static FixGate fixGate;                      // which GPS positions are believed (fixgate.h)
+static HeadingUp *headingP; static PsClaim headingClaim([] { headingP = psNew<HeadingUp>(); });
+#define heading (*headingP)   // the direction of travel, for the heading-up map (headingup.h)
+static FixGate *fixGateP; static PsClaim fixGateClaim([] { fixGateP = psNew<FixGate>(); });
+#define fixGate (*fixGateP)   // which GPS positions are believed (fixgate.h)
 static void gateFix();
 static FixShow myShownPos(double &la, double &lo);
 static int gpsStrongSats();
@@ -2083,14 +2087,43 @@ static void plogPanicHook(arduino_panic_info_t *info, void *);
 #endif
 // The big fixed tables, in PSRAM (pstable.h): the stations heard, the motion record and the voice playback ring. 41 KB of internal RAM stay free for Bluetooth and calls.
 static void psTablesInit() {
+  psClaimAll();   // the tables declared with PsClaim (psbss.h)
   stationsP = (Station (*)[48])psTable(sizeof(Station) * 48);
   motionLogP = new (psTable(sizeof(MotionLog))) MotionLog();
   vsRingP = (int16_t (*)[8192])psTable(sizeof(int16_t) * 8192);
   Serial.printf("tables in PSRAM: stations %s, motion record %s, voice ring %s\n", esp_ptr_external_ram(stationsP) ? "yes" : "NO", esp_ptr_external_ram(motionLogP) ? "yes" : "NO", esp_ptr_external_ram(vsRingP) ? "yes" : "NO");
 }
 #define HP(tag) Serial.printf("heap %-12s free %u largest %u\n", tag, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL))
+#ifdef MEMTRACE   // TEMPORARY, never committed
+#include <esp_heap_trace.h>
+#include <esp_memory_utils.h>
+static const int MT_RECS = 2000;
+static void memTraceStart() { static heap_trace_record_t *r = (heap_trace_record_t *)ps_malloc(MT_RECS * sizeof(heap_trace_record_t));
+  Serial.printf("MT init %d start %d\n", (int)heap_trace_init_standalone(r, MT_RECS), (int)heap_trace_start(HEAP_TRACE_LEAKS)); }
+static void memTraceDump(const char *why) {
+  heap_trace_stop();
+  const int n = heap_trace_get_count(); uint32_t total = 0; int inside = 0;
+  Serial.printf("MT BEGIN %s free %u records %d\n", why, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), n);
+  for (int i = 0; i < n; i++) {
+    heap_trace_record_t r;
+    if (heap_trace_get(i, &r) != ESP_OK || !r.address || !esp_ptr_internal(r.address)) continue;
+    total += r.size; inside++;
+    Serial.printf("MT %u %08x", (unsigned)r.size, (unsigned)(uintptr_t)r.address);
+    for (int k = 0; k < CONFIG_HEAP_TRACING_STACK_DEPTH && r.alloced_by[k]; k++) Serial.printf(" %08x", (unsigned)(uintptr_t)r.alloced_by[k]);
+    Serial.println();
+    if (!(i & 31)) delay(20);
+  }
+  static TaskStatus_t t[40]; const int nt = uxTaskGetSystemState(t, 40, nullptr);
+  for (int i = 0; i < nt; i++) Serial.printf("MT TASK %s base %08x unused %u internal %d\n", t[i].pcTaskName, (unsigned)(uintptr_t)t[i].pxStackBase, (unsigned)t[i].usStackHighWaterMark, (int)esp_ptr_internal(t[i].pxStackBase));
+  Serial.printf("MT END total %u in %d\n", (unsigned)total, inside);
+  heap_trace_resume();
+}
+#endif
 void setup() {
   Serial.begin(115200); delay(500);
+#ifdef MEMTRACE
+  memTraceStart();
+#endif
   HP("start"); psTablesInit(); HP("pstables");
   plogInit();
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -4158,6 +4191,23 @@ static void uiDemoMessages(bool on) {
 }
 #endif
 void loop() {
+#ifdef MEMTRACE
+  { // a dump 40 s after the start, and again whenever the free memory has changed by 8 KB and stayed changed
+    static uint32_t dumped = 0, changedAt = 0; static unsigned last = 0;
+    const unsigned f = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (millis() > 40000) {
+      if (abs((int)f - (int)last) > 8000) { if (!changedAt) changedAt = millis(); }
+      else changedAt = 0;
+      if (!dumped || (changedAt && millis() - changedAt > 6000 && millis() - dumped > 15000)) { dumped = millis(); changedAt = 0; last = f; memTraceDump("state"); }
+    }
+  }
+#endif
+  { // TEMPORARY memory report, never committed
+    static uint32_t at = 0;
+    if (millis() - at > 3000) { at = millis();
+      Serial.printf("HEAP internal free %u largest %u lowest %u psram %u screen %d\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+                    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)ESP.getFreePsram(), (int)screenState); }
+  }
   esp_task_wdt_reset(); pstage(5);
   rstHistAlive();
 #ifdef GAUGE_LOG

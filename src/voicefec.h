@@ -8,6 +8,7 @@
 // Golay (24,12) corrects up to 3 wrong bits per word and detects 4. Then bit i of the packet is sent at position i*151 mod 424, so one bad LoRa symbol
 // (a burst of bits) does not land in one word. Frames are interleaved across two packets: see frameAt().
 #pragma once
+#include "psbss.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -17,12 +18,13 @@ static const int PACKET_BYTES = 53, PACKET_BITS = 424, FRAME_BYTES = 6, FRAME_BI
 static const uint8_t PROT[PROT_BITS] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14 };
 
 // ---- Golay (24,12): the (23,12) code with generator 0xC75, plus an overall parity bit (bit 0 of the 24)
-static uint32_t golayTab[2048];                      // syndrome -> the error pattern of weight up to 3 (the code is perfect: all 2048 are used)
+static uint32_t *golayTab = nullptr;                        // syndrome -> the error pattern of weight up to 3 (the code is perfect: all 2048 are used)
 static bool golayReady = false;
 inline uint32_t golayRem(uint32_t v) { for (int i = 22; i >= 11; i--) if ((v >> i) & 1) v ^= (uint32_t)0xC75 << (i - 11); return v & 0x7FF; }
 inline int pop32(uint32_t v) { int n = 0; while (v) { n += v & 1; v >>= 1; } return n; }
 inline void golayInit() {
   if (golayReady) return;
+  if (!golayTab) golayTab = *psArray<uint32_t[2048]>();   // 8 KB, claimed at the first use
   golayTab[0] = 0;
   for (int a = 0; a < 23; a++) {
     golayTab[golayRem(1u << a)] = 1u << a;

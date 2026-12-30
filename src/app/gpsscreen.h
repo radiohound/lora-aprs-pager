@@ -1,9 +1,11 @@
 // The GPS screen (G key, or "GPS satellites" in the menu): a sky map of the satellites, their signal strengths, and what the GPS knows:
 // fix, position, altitude, speed. The satellite data comes from the GPS's own GSV and GSA sentences (src/gsv.h). Nothing is transmitted.
 #pragma once
+#include "../psbss.h"
 #include <algorithm>
 
-static GsvTable satTable;
+static GsvTable *satTableP; static PsClaim satTableClaim([] { satTableP = psNew<GsvTable>(); });
+#define satTable (*satTableP)
 static char satLine[120]; static int satLineN = 0;
 static bool gpsScreen = false;
 static uint32_t gpsLostAt = 0;                                           // since when there has been no fix (start-up counts)

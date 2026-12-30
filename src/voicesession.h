@@ -5,6 +5,7 @@
 // frames (160 ms); the radio sends in the background while the next audio is encoded. Receiving: a short buffer, then live playback, silence for lost
 // packets. After each transmission the receiver reports back (packets heard, signal, margin). Our call sign goes out first and last.
 #pragma once
+#include "psbss.h"
 #include <esp_task_wdt.h>
 #include "voicelink.h"
 #include "voicefec.h"
@@ -114,7 +115,7 @@ static CODEC2 *vsDec7 = nullptr;                    // 700C decoder for filling 
 static volatile uint32_t vsLastPkt = 0; static uint32_t vsFirstPkt = 0;
 static CODEC2 *vsDec = nullptr;
 static int16_t (*vsRingP)[8192] = nullptr;
-#define vsRing (*vsRingP)                    // playback ring, in PSRAM (pstable.h, psTablesInit): 16 KB less internal RAM
+#define vsRing (*vsRingP)   // playback ring, in PSRAM (pstable.h, psTablesInit): 16 KB less internal RAM
 static int vsRingN = 0, vsRingPos = 0;
 
 static void vsRxReset() {
@@ -201,7 +202,9 @@ static void vsPoll() {
     } else { vsHeaderBad++; if (vsDump) Serial.printf("voice: bad CRC, %d bytes (not a voice packet length): header error %d, RSSI %.0f SNR %.1f\n", len, (int)vsHeaderBad, rssi, snr); }
   }
 }
-static int16_t vsPcm[vl::FRAMES * 160]; static int vsDecFrames = 0;      // the packet being decoded, one frame (7 ms) at a time so the radio is never left waiting long
+typedef int16_t VsPcm[vl::FRAMES * 160]; static VsPcm *vsPcmP; static PsClaim vsPcmClaim([] { vsPcmP = psArray<VsPcm>(); });
+#define vsPcm (*vsPcmP)
+ static int vsDecFrames = 0;      // the packet being decoded, one frame (7 ms) at a time so the radio is never left waiting long
 // 2400 EC playback: blocks of 6 frames (120 ms). Block b is played once packet b+1 has been passed (it carries b's odd frames); a frame that never arrived is guessed
 // from its neighbours (voicefill.h): one lost frame is filled from both sides, two get a quiet repeat, three or more are silence.
 static bool vsFeedEc() {
@@ -414,7 +417,7 @@ static void vsTransmit() {
   CODEC2 *c = codec2_create(mode == vl::MODE_3200 ? CODEC2_MODE_3200 : mode == vl::MODE_1600 ? CODEC2_MODE_1600 : mode == vl::MODE_1200 ? CODEC2_MODE_1200 : CODEC2_MODE_2400);
   vsMode_(1); vsUi.traceN = 0; vsUi.traceMic = true; vsUi.haveReport = false;
   memset(vsDecHist, 0, sizeof vsDecHist); vsDecPhase = 0;
-  static int16_t acc[1024], acc2[2048]; int accN = 0, acc2N = 0; static uint8_t pk[96]; int frames = 0, seq = 0; bool busy = false;
+  static int16_t (&acc)[1024] = *psArray<int16_t[1024]>(), (&acc2)[2048] = *psArray<int16_t[2048]>(); /* claimed at the first use */ int accN = 0, acc2N = 0; static uint8_t pk[96]; int frames = 0, seq = 0; bool busy = false;
   uint8_t ecCur[6][6] = {{0}}, ecPrev[6][6] = {{0}};                       // 2400 EC: the frames of this block and of the one before (the odd ones of that go out in this packet)
   uint8_t cur700[16] = {0}, prev700[16] = {0}; int f700 = 0;                 // the 700C frames of this packet's speech, and of the previous packet's
   int16_t blk[256], dec8[256]; const uint32_t t0 = millis(); long peak = 0, blockPeak = 0; int blocks = 0;
