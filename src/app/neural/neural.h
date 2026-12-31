@@ -36,7 +36,12 @@ static void nrxSignal(float rssi, float snr) {
 // Called by the session loop (the radio's task): the screen's receiving state, and the report once the sender has finished.
 static void nrxPoll() {
   static bool was = false;
-  if (nrx::active != was) { was = nrx::active; vsMode_(was ? 2 : 0); }
+  if (nrx::active != was) {
+    was = nrx::active; vsMode_(was ? 2 : 0);
+    // While a transmission comes in, reading the radio goes ahead of the decoder's task on this core (priority 2): the radio holds one
+    // packet only, and a wait of more than one packet's time loses it.
+    vTaskPrioritySet(nullptr, was ? 4 : 1);
+  }
   if (!nrx::reportDue || (nrx::active && !nrx::ended)) return;
   nrx::reportDue = false;
   if (vsMonitor) return;

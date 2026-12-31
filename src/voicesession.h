@@ -207,7 +207,7 @@ static void vsPoll() {
   uint8_t b[256]; int len = vsR->getPacketLength(); if (len > 255) len = 255;
   int st = vsR->readData(b, len); float rssi = vsR->getRSSI(), snr = vsR->getSNR();
 #ifdef NEURAL_VOICE
-  if (vsNeural && nrxBusy()) { const uint32_t late = millis() - vsIsrAt; if (st != RADIOLIB_ERR_NONE || late > 30) Serial.printf("diag: %s, %d bytes, picked up %lu ms late, RSSI %.0f SNR %.1f\n", st == RADIOLIB_ERR_NONE ? "good" : "DAMAGED", len, (unsigned long)late, rssi, snr); }
+  if (vsNeural && nrxBusy()) { const uint32_t late = millis() - vsIsrAt; if (st != RADIOLIB_ERR_NONE || late > 30) Serial.printf("diag: %s, %d bytes, picked up %lu ms late, %lu ms into the transmission, RSSI %.0f SNR %.1f\n", st == RADIOLIB_ERR_NONE ? "good" : "DAMAGED", len, (unsigned long)late, (unsigned long)(millis() - vsUi.since), rssi, snr); }
 #endif
   // The radio is not restarted here: it stays in continuous receive after a packet (readData clears the interrupt). A restart took 6.5 ms, a gap in which the next packet (10 to 25 ms behind) was often lost.
   if (st == RADIOLIB_ERR_NONE) vsHandle(b, len, rssi, snr);
