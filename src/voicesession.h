@@ -154,15 +154,19 @@ static void vsHandleEc(const uint8_t *p, int len, float rssi, float snr, bool cr
   } else if (stored > 0) { if (vsDump) Serial.printf("voice: damaged packet %d repaired: %d bits corrected in its words, %d frame(s) taken\n", seq, u.totalFixed, stored); }
   if (seq > vsMax) vsMax = seq; vsEc.maxSeq = vsMax; vsLastPkt = now; vsUi.rxTotal = vsMax + 1; vs.heard();
 }
-#ifdef NEURAL_RX
+#ifdef NEURAL_VOICE
 static void nrxStart(); static void nrxStop(); static bool nrxPacket(const uint8_t *p, int n, bool crcGood); static bool nrxBusy();   // app/neural/neural.h
+static void nrxSignal(float rssi, float snr); static void nrxPoll(); static void ntxTransmit();
+static bool vsNeural = false;                                             // this session hears neural voice (a neural call, or the monitor)
 #endif
 static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
-#ifdef NEURAL_RX
-  if (vsMonitor && nrxPacket(p, len, true)) {
+#ifdef NEURAL_VOICE
+  if (vsNeural && nrxPacket(p, len, true)) {
+    nrxSignal(rssi, snr);
     if ((p[0] >> 4) == 1 && len > 6) { const int cl = min(len - 6, 11); memcpy(vsUi.peerCall, p + 6, cl); vsUi.peerCall[cl] = 0; vsUi.peerCallOk = true; vsUi.dataVer++; }
     vsUi.rssi = rssi; vsUi.snr = snr; vs.heard(); return;
   }
+  if (vsNeural && len >= 3 && (p[0] >> 4) >= vl::K_CFG && (p[0] >> 4) <= vl::K_END) return;     // Codec2 voice: not played in a neural session
 #endif
   if (vsReceiving && vl::isEC(vsRxMode) && len >= vf::PACKET_BYTES) { vsHandleEc(p, len, rssi, snr, true); return; }       // 2400 EC voice packets have no plain header: anything this long during such a transmission is one
   if (!vsReceiving && (len == vf::PACKET_BYTES || len == vf::PACKET_BYTES + 1) && vsEc.fr) {
@@ -202,13 +206,13 @@ static void vsPoll() {
   if (!vsFlag) return; vsFlag = false;
   uint8_t b[256]; int len = vsR->getPacketLength(); if (len > 255) len = 255;
   int st = vsR->readData(b, len); float rssi = vsR->getRSSI(), snr = vsR->getSNR();
-#ifdef NEURAL_RX
-  if (vsMonitor && nrxBusy()) { const uint32_t late = millis() - vsIsrAt; if (st != RADIOLIB_ERR_NONE || late > 30) Serial.printf("diag: %s, %d bytes, picked up %lu ms late, RSSI %.0f SNR %.1f\n", st == RADIOLIB_ERR_NONE ? "good" : "DAMAGED", len, (unsigned long)late, rssi, snr); }
+#ifdef NEURAL_VOICE
+  if (vsNeural && nrxBusy()) { const uint32_t late = millis() - vsIsrAt; if (st != RADIOLIB_ERR_NONE || late > 30) Serial.printf("diag: %s, %d bytes, picked up %lu ms late, RSSI %.0f SNR %.1f\n", st == RADIOLIB_ERR_NONE ? "good" : "DAMAGED", len, (unsigned long)late, rssi, snr); }
 #endif
   // The radio is not restarted here: it stays in continuous receive after a packet (readData clears the interrupt). A restart took 6.5 ms, a gap in which the next packet (10 to 25 ms behind) was often lost.
   if (st == RADIOLIB_ERR_NONE) vsHandle(b, len, rssi, snr);
-#ifdef NEURAL_RX
-  else if (st == RADIOLIB_ERR_CRC_MISMATCH && vsMonitor && nrxPacket(b, len, false)) { }   // damaged: the error correction may still save it
+#ifdef NEURAL_VOICE
+  else if (st == RADIOLIB_ERR_CRC_MISMATCH && vsNeural && nrxPacket(b, len, false)) { }   // damaged: the error correction may still save it
 #endif
   else if (st == RADIOLIB_ERR_CRC_MISMATCH && vsReceiving) {                  // arrived, but damaged: counted, never played (the mode comes from the session, not from the damaged bytes)
     if (vl::isDamagedVoiceLen(len, vsRxMode, vsRxBackup, vsRxSlow)) {
@@ -419,6 +423,28 @@ static void vsBench() {
   }
   free(bm); Serial.println("voice bench end");
 }
+static void vsAwaitReport() {
+  vsMode_(0); vsFlag = false; vsR->startReceive();
+  if (!vs.sessionOn() || vs.endRequested()) return;
+  bool got = false; const uint32_t until = millis() + 3500;                   // the other side's report
+  while (!got && (int32_t)(millis() - until) < 0 && vs.sessionOn() && !vs.endRequested()) {
+    vs.service();
+    if (!vsFlag) { delay(2); continue; }
+    vsFlag = false; uint8_t rb[96]; int rl = vsR->getPacketLength(); if (rl > 95) rl = 95;
+    if (vsR->readData(rb, rl) == RADIOLIB_ERR_NONE) {
+      vl::Kind kk; int md; uint16_t sq; const bool plain = rl < vf::PACKET_BYTES && vl::getHeader(rb, rl, kk, md, sq);       // (a 2400 EC packet has no plain header)
+      if (plain && kk == vl::K_RESULT && rl >= 9) { vs.heard(); vsShowReport(rb, rl); got = true; }
+      else if (plain && kk == vl::K_BYE) { char who[12]; if (vl::unpackBye(rb, rl, who) && !strcasecmp(who, vsPeer)) { vs.heard(); vs.bye(who); } }
+      else { vsHandle(rb, rl, vsR->getRSSI(), vsR->getSNR()); if (vsReceiving
+#ifdef NEURAL_VOICE
+          || (vsNeural && nrxBusy())
+#endif
+          ) { Serial.println("voice: the other side talks instead of reporting"); vsR->startReceive(); return; } }      // (a phone sends no report)
+    }
+    vsR->startReceive();
+  }
+  if (!got) vsNote("No report: too far?");
+}
 static void vsTransmit() {
   vsR->standby();
   if (vsR->scanChannel() == RADIOLIB_LORA_DETECTED) { vsNote("Channel busy"); vsR->startReceive(); return; }
@@ -498,22 +524,7 @@ static void vsTransmit() {
   Serial.printf("voice: sent %d packets (%.1f s) in %lu ms; microphone peak %ld; backup copy %s\n", seq, seq * vl::packetMs(mode) / 1000.0f, (unsigned long)(millis() - t0), peak, vsBackup ? "on" : "off");
   Serial.printf("voice: timing (cpu %d MHz): work per 16 ms microphone block, worst %lu us, over 16 ms %d times; one speech encode worst %lu us, one 700C encode worst %lu us; preparing a packet worst %lu us; packets more than 40 ms late %d (worst %ld ms); microphone blocks %d in %lu ms of microphone time (%lu ms of sound read; a shortfall would be sound lost)\n",
                 (int)getCpuFrequencyMhz(), (unsigned long)wMax, over, (unsigned long)e3Max, (unsigned long)e7Max, (unsigned long)fMax, late, lateMax, blocks, (unsigned long)loopMs, (unsigned long)blocks * 16);
-  vsMode_(0); vsFlag = false; vsR->startReceive();
-  if (!vs.sessionOn() || vs.endRequested()) return;
-  bool got = false; const uint32_t until = millis() + 3500;                   // the other side's report
-  while (!got && (int32_t)(millis() - until) < 0 && vs.sessionOn() && !vs.endRequested()) {
-    vs.service();
-    if (!vsFlag) { delay(2); continue; }
-    vsFlag = false; uint8_t rb[96]; int rl = vsR->getPacketLength(); if (rl > 95) rl = 95;
-    if (vsR->readData(rb, rl) == RADIOLIB_ERR_NONE) {
-      vl::Kind kk; int md; uint16_t sq; const bool plain = rl < vf::PACKET_BYTES && vl::getHeader(rb, rl, kk, md, sq);       // (a 2400 EC packet has no plain header)
-      if (plain && kk == vl::K_RESULT && rl >= 9) { vs.heard(); vsShowReport(rb, rl); got = true; }
-      else if (plain && kk == vl::K_BYE) { char who[12]; if (vl::unpackBye(rb, rl, who) && !strcasecmp(who, vsPeer)) { vs.heard(); vs.bye(who); } }
-      else { vsHandle(rb, rl, vsR->getRSSI(), vsR->getSNR()); if (vsReceiving) { Serial.println("voice: the other side talks instead of reporting"); vsR->startReceive(); return; } }      // (a phone sends no report)
-    }
-    vsR->startReceive();
-  }
-  if (!got) vsNote("No report: too far?");
+  vsAwaitReport();
 }
 
 // The session: until the call is over. `peer` and our call sign come from the call, mode/sf/dbm from its settings.
@@ -522,8 +533,9 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
   if (!vsSlots) { vsEc.maxFrames = vl::MAX_PACKETS * 6; vsEc.fr = (uint8_t (*)[6])ps_calloc((size_t)vsEc.maxFrames, 6); vsEc.ok = (uint8_t *)ps_calloc((size_t)vsEc.maxFrames, 1); vsSlots = (VsSlot *)ps_calloc(vl::MAX_PACKETS, sizeof(VsSlot)); vsRssi = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsSnr = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsFirInit(); }
 #ifdef VS_SPLIT_AUDIO
   if (!spkI2cLock) spkI2cLock = xSemaphoreCreateMutex();
-#ifdef NEURAL_RX
-  if (vsMonitor) nrxStart(); else
+#ifdef NEURAL_VOICE
+  vsNeural = vsMonitor || vl::isNeural(vsMode);
+  if (vsNeural) nrxStart(); else
 #endif
   if (!vsTask) { vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; const BaseType_t ok = xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0);
     Serial.printf("voice: playback task %s (largest free internal block %u KB, free internal %u KB)\n", ok == pdPASS ? "started" : "COULD NOT BE STARTED: no sound", (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024)); if (ok != pdPASS) vsTask = nullptr; }
@@ -532,8 +544,9 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
   vsR->setPacketReceivedAction(vsIsr); vsR->setPacketSentAction(vsIsr); vsR->startReceive();
   uint32_t helloAt = 0, helloGap = 0;
   while (vs.sessionOn() && !vs.endRequested()) {
-#ifdef NEURAL_RX
-    if (vsMonitor && nrxBusy()) { vs.pttHeld(); vsPoll(); delay(1); continue; }   // receiving neural voice: nothing but the radio and the keys (no screen)
+#ifdef NEURAL_VOICE
+    nrxPoll();
+    if (vsNeural && nrxBusy()) { vs.pttHeld(); vsPoll(); delay(1); continue; }   // receiving neural voice: nothing but the radio and the keys (no screen)
 #endif
     vs.service(); vsPoll();
     if (!vsMonitor && !vs.peerHeard() && !vsReceiving && millis() - helloAt >= helloGap) {                // say hello until the other station has been heard
@@ -545,12 +558,17 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
       int ready = 0; for (int i = 0; i <= vsMax && i < 3; i++) if (vsSlots[i].got) ready++;
       if (ready >= 3 || vsEnd || (millis() - vsFirstPkt > 800 && ready >= 1)) vsReceiveSession();
       else if (millis() - vsLastPkt > 3000) { vsReceiving = false; vsMode_(0); vsR->startReceive(); }
-    } else if (!vsMonitor && vs.pttHeld()) vsTransmit();
+    } else if (!vsMonitor && vs.pttHeld()) {
+#ifdef NEURAL_VOICE
+      if (vsNeural) ntxTransmit(); else
+#endif
+      vsTransmit();
+    }
     delay(1);
   }
   vsR->standby();
-#ifdef NEURAL_RX
-  if (vsMonitor) nrxStop();
+#ifdef NEURAL_VOICE
+  if (vsNeural) nrxStop();
 #endif
 #ifdef VS_SPLIT_AUDIO
   if (vsTask) { vsPlayStop = true; while (!vsPlayFinished) delay(2); vTaskDelete(vsTask); vsTask = nullptr; vSemaphoreDelete(vsGo); vsGo = nullptr; }     // the task is idle here: free its stack

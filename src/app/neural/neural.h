@@ -29,6 +29,25 @@ static void nrxStop() {
   Serial.printf("neural: stopped, free internal %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 }
 static bool nrxBusy() { return nrx::active; }
+static void nrxSignal(float rssi, float snr) {
+  if (!nrx::sigN || rssi < nrx::rssiMin) nrx::rssiMin = rssi;
+  nrx::sigN++; nrx::rssiSum += rssi; nrx::snrSum += snr;
+}
+// Called by the session loop (the radio's task): the screen's receiving state, and the report once the sender has finished.
+static void nrxPoll() {
+  static bool was = false;
+  if (nrx::active != was) { was = nrx::active; vsMode_(was ? 2 : 0); }
+  if (!nrx::reportDue || (nrx::active && !nrx::ended)) return;
+  nrx::reportDue = false;
+  if (vsMonitor) return;
+  const int total = min(nrx::totalPackets >= 0 ? (int)nrx::totalPackets : nrx::maxSeq + 1, (int)vl::MAX_PACKETS);
+  if (total <= 0) return;
+  int got = 0; for (int i = 0; i < total; i++) got += nrx::heardPkt[i];
+  const int n = nrx::sigN ? nrx::sigN : 1;
+  uint8_t r[64]; const int m = vl::packResult(r, vsMode, got, total, nrx::rssiSum / n, nrx::rssiMin, nrx::snrSum / n, nrx::heardPkt, vsMe);
+  delay(80); vsR->setOutputPower(10); vs.sendBlocking(r, m); vsR->setOutputPower(vsDbm); vsFlag = false; vsR->startReceive();
+}
+#include "tx.h"
 // true: the packet was neural voice and has been taken.
 static bool nrxPacket(const uint8_t *p, int n, bool crcGood) {
   if (!nrxReady || n < 3) return false;

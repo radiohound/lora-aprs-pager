@@ -54,14 +54,14 @@ inline int spread(int i) { return (int)(((uint32_t)i * 151u) % PACKET_BITS); }
 inline void putWord(uint8_t *pl, int &n, uint32_t d) { const uint32_t w = golayEnc(d); for (int i = 0; i < 24; i++) pl[n++] = (w >> i) & 1; }
 inline uint32_t getBits(const uint8_t *q, int &pos, int bits) { uint32_t w = 0; for (int i = 0; i < bits; i++) { w |= (uint32_t)q[pos] << i; pos++; } return w; }
 // frames: 6 frames of 6 bytes in packet order (see frameAt). hdrByte = kind << 4 | mode. slow = 2 bytes. Writes 53 bytes.
-inline void packPacket(uint8_t *out, uint8_t hdrByte, uint16_t seq, const uint8_t *slow, const uint8_t frames[FRAMES_PER_PACKET][FRAME_BYTES]) {
+inline void packPacket(uint8_t *out, uint8_t hdrByte, uint16_t seq, const uint8_t *slow, const uint8_t frames[FRAMES_PER_PACKET][FRAME_BYTES], const uint8_t *prot = PROT) {
   golayInit();
   uint8_t pl[PACKET_BITS]; int n = 0;
   const uint32_t h = (uint32_t)hdrByte | ((uint32_t)seq << 8);
   putWord(pl, n, h & 0xFFF); putWord(pl, n, (h >> 12) & 0xFFF);
   for (int s = 0; s < 2; s++) for (int i = 0; i < 8; i++) pl[n++] = (slow[s] >> i) & 1;
-  for (int z = 0; z < FRAMES_PER_PACKET; z++) { uint32_t d = 0; for (int j = 0; j < PROT_BITS; j++) d |= (uint32_t)frameBit(frames[z], PROT[j]) << j; putWord(pl, n, d); }
-  for (int z = 0; z < FRAMES_PER_PACKET; z++) for (int k = 0; k < FRAME_BITS; k++) if (!isProt(k)) pl[n++] = frameBit(frames[z], k);
+  for (int z = 0; z < FRAMES_PER_PACKET; z++) { uint32_t d = 0; for (int j = 0; j < PROT_BITS; j++) d |= (uint32_t)frameBit(frames[z], prot[j]) << j; putWord(pl, n, d); }
+  for (int z = 0; z < FRAMES_PER_PACKET; z++) for (int k = 0; k < FRAME_BITS; k++) if (!isProt(k, prot)) pl[n++] = frameBit(frames[z], k);
   uint8_t a[PACKET_BITS]; for (int i = 0; i < PACKET_BITS; i++) a[spread(i)] = pl[i];
   memset(out, 0, PACKET_BYTES); for (int i = 0; i < PACKET_BITS; i++) if (a[i]) out[i / 8] |= (uint8_t)(1 << (i % 8));
 }
