@@ -24,8 +24,9 @@ static void ntxTransmit() {
   vsMode_(1); vsUi.traceN = 0; vsUi.traceMic = true; vsUi.haveReport = false; vsFlag = false;
   int16_t blk[256], pcm[BLOCK + 256]; int have = 0, dropped = 0, blocks = 0; long peak = 0;
   uint8_t pk[64], slow[vl::SLOW_BLOCK]; int seq = 0; bool busy = false, started = false; uint32_t next = 0; const uint32_t t0 = millis();
+  int lateMax = 0, lateN = 0; uint32_t readAt = 0, readGap = 0, airMax = 0;    // timing, for the log
   int total = -1; uint8_t silence[NV_FRAME_BYTES] = {0};          // total: frames to send, known once the button is let go
-  auto air = [&](int len) { if (busy && !vsWaitTx(400)) busy = false; busy = vs.sendStart(pk, len); };
+  auto air = [&](int len) { const uint32_t a = millis(); if (busy && !vsWaitTx(400)) busy = false; busy = vs.sendStart(pk, len); airMax = max<uint32_t>(airMax, millis() - a); };
   // The next packet, when its frames are ready and its time has come. false: there is nothing more to send.
   auto step = [&]() -> bool {
     if (!started) {                                              // nothing goes out until there is half a second of speech: a tap sends nothing
@@ -53,11 +54,13 @@ static void ntxTransmit() {
       for (int j = 0; j < per; j++, len += NV_FRAME_BYTES) memcpy(pk + len, frameAt(seq * per + j), NV_FRAME_BYTES);
     }
     const int late = (int32_t)(millis() - next), ms = vl::packetMs(vsMode);
+    lateMax = max(lateMax, late); lateN += late > 30;
     next = millis() - min(late, ec ? 15 : 30) + ms;              // after a hold-up, catch up gently
     air(len); seq++; return true;
   };
   while (vs.pttHeld() && vs.sessionOn() && !vs.endRequested() && n < MAXF - 50) {
     if (!vs.micBlock(blk)) break;
+    { const uint32_t now = millis(); if (readAt) readGap = max(readGap, now - readAt); readAt = now; }
     long bp = 0;
     for (int i = 0; i < 256; i++) { const int v = constrain((int)(blk[i] * vsTxGain), -32767, 32767); pcm[have + i] = v; bp = max<long>(bp, abs(v)); }
     have += 256; peak = max(peak, bp);
@@ -68,6 +71,7 @@ static void ntxTransmit() {
     if (busy && vsFlag) { vsFlag = false; vsR->finishTransmit(); busy = false; }
     vsUi.talkedMs = millis() - t0; vs.service();
   }
+  const uint32_t held = millis() - t0, heard = blocks * 16u;
   vs.micStop();
   const uint32_t released = millis();
   enc.flush();
@@ -81,6 +85,8 @@ static void ntxTransmit() {
     int m = vl::putHeader(pk, vl::K_END, vsMode, 0); pk[m++] = (uint8_t)seq; pk[m++] = (uint8_t)(seq >> 8); memcpy(pk + m, vsMe, cl); vs.sendBlocking(pk, m + cl);
   }
   Serial.printf("neural: sent %d packets, %.1f s of speech, microphone peak %ld, %d blocks the encoder was too busy for, finished %lu ms after release\n", seq, spoken * 0.02f, peak, dropped, (unsigned long)(millis() - released));
+  Serial.printf("neural: timing: microphone %lu ms of sound in %lu ms held, longest wait between reads %lu ms; packets latest %d ms, %d more than 30 ms late; longest hold-up handing one to the radio %lu ms\n",
+                (unsigned long)heard, (unsigned long)held, (unsigned long)readGap, lateMax, lateN, (unsigned long)airMax);
   back();
   if (started) vsAwaitReport();
 }
