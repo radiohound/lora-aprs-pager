@@ -1,0 +1,40 @@
+// EXPERIMENT: neural voice (2400 bit/s) heard by the voice monitor, decoded by the NeuralVoice library (the neural-voice-codec repo).
+// The codec is not copied here: change it there. This folder holds only what is the radio's: packets, what was lost, the speaker.
+#pragma once
+#include "neural_voice_esp32.h"
+static void speakerOn() {
+  if (spkI2cLock) xSemaphoreTake(spkI2cLock, portMAX_DELAY);
+  spkVolume = volumeRegister(S.volume);   // the radio's own volume setting
+  if (!spkBegin(xp)) Serial.println("neural: the speaker did not start");
+  if (spkI2cLock) xSemaphoreGive(spkI2cLock);
+}
+static void speakerOff() {
+  delay(150);
+  if (spkI2cLock) xSemaphoreTake(spkI2cLock, portMAX_DELAY);
+  spkEnd(xp, true);
+  if (spkI2cLock) xSemaphoreGive(spkI2cLock);
+}
+#include "rx.h"
+static TaskHandle_t nrxTask = nullptr; static bool nrxReady = false;
+static void nrxRun(void *) { for (;;) { if (nrx::active) nrx::run(); else vTaskDelay(pdMS_TO_TICKS(5)); } }
+static void nrxStart() {
+  static bool set = false; if (!set) set = nrx::setup();
+  nrx::stop = false; nrx::active = false;
+  nrxReady = set && nrx::startDecoder() && xTaskCreatePinnedToCore(nrxRun, "nrx", 4608, nullptr, 2, &nrxTask, 0) == pdPASS;
+  Serial.printf("neural: %s, free internal %u, largest %u\n", nrxReady ? "ready" : "COULD NOT START", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+}
+static void nrxStop() {
+  nrx::stop = true; for (int i = 0; i < 1000 && nrx::active; i++) delay(5);
+  if (nrxTask) vTaskDelete(nrxTask); nrxTask = nullptr; nrx::dec.end(); nrxReady = false;
+  Serial.printf("neural: stopped, free internal %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+}
+static bool nrxBusy() { return nrx::active; }
+// true: the packet was neural voice and has been taken.
+static bool nrxPacket(const uint8_t *p, int n, bool crcGood) {
+  if (!nrxReady || n < 3) return false;
+  const bool ecLength = n == vf::PACKET_BYTES || n == vf::PACKET_BYTES + 1;
+  const int kind = p[0] >> 4, mode = p[0] & 15;
+  const bool plain = kind >= 1 && kind <= 3 && (mode == 5 || (mode == 6 && kind != 2)) && !(kind == 2 && n < 51);
+  if (!plain && !ecLength) return false;
+  return nrx::packet(p, n, crcGood);
+}

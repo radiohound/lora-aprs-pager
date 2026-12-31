@@ -1904,6 +1904,9 @@ static void vsHwMonNone() {}
 static bool vsHwMonBlock(int16_t *) { return false; }
 static bool vsHwMonPeerHeard() { return true; }
 static void vsHwMonBye(const char *) {}
+#ifdef NEURAL_RX
+#include "neural/neural.h"
+#endif
 static void voiceMonitor() {
   vc::Params p; p.mhz = S.voiceKHz / 1000.0f; p.sf = S.voiceSf; p.rate = S.voiceRate;
   vsKeys = VmKeys(); vsBackSeen = false; vsEndReq = false;

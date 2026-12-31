@@ -53,7 +53,8 @@ static VsUi vsUi;
 static VsHw vs;
 static SX1262 *vsR = nullptr;
 static volatile bool vsFlag = false;
-static void IRAM_ATTR vsIsr() { vsFlag = true; }
+static volatile uint32_t vsIsrAt = 0;
+static void IRAM_ATTR vsIsr() { vsIsrAt = millis(); vsFlag = true; }
 static char vsMe[12] = "", vsPeer[12] = "";
 static int vsMode = vl::MODE_2400, vsSf = 7, vsDbm = 10;
 static float vsTxGain = 1.2f;
@@ -153,7 +154,16 @@ static void vsHandleEc(const uint8_t *p, int len, float rssi, float snr, bool cr
   } else if (stored > 0) { if (vsDump) Serial.printf("voice: damaged packet %d repaired: %d bits corrected in its words, %d frame(s) taken\n", seq, u.totalFixed, stored); }
   if (seq > vsMax) vsMax = seq; vsEc.maxSeq = vsMax; vsLastPkt = now; vsUi.rxTotal = vsMax + 1; vs.heard();
 }
+#ifdef NEURAL_RX
+static void nrxStart(); static void nrxStop(); static bool nrxPacket(const uint8_t *p, int n, bool crcGood); static bool nrxBusy();   // app/neural/neural.h
+#endif
 static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
+#ifdef NEURAL_RX
+  if (vsMonitor && nrxPacket(p, len, true)) {
+    if ((p[0] >> 4) == 1 && len > 6) { const int cl = min(len - 6, 11); memcpy(vsUi.peerCall, p + 6, cl); vsUi.peerCall[cl] = 0; vsUi.peerCallOk = true; vsUi.dataVer++; }
+    vsUi.rssi = rssi; vsUi.snr = snr; vs.heard(); return;
+  }
+#endif
   if (vsReceiving && vl::isEC(vsRxMode) && len >= vf::PACKET_BYTES) { vsHandleEc(p, len, rssi, snr, true); return; }       // 2400 EC voice packets have no plain header: anything this long during such a transmission is one
   if (!vsReceiving && (len == vf::PACKET_BYTES || len == vf::PACKET_BYTES + 1) && vsEc.fr) {
     // The opening packet of a 2400 EC transmission was missed: its voice packets say what they are, so start from one of the first of them
@@ -192,8 +202,14 @@ static void vsPoll() {
   if (!vsFlag) return; vsFlag = false;
   uint8_t b[256]; int len = vsR->getPacketLength(); if (len > 255) len = 255;
   int st = vsR->readData(b, len); float rssi = vsR->getRSSI(), snr = vsR->getSNR();
+#ifdef NEURAL_RX
+  if (vsMonitor && nrxBusy()) { const uint32_t late = millis() - vsIsrAt; if (st != RADIOLIB_ERR_NONE || late > 30) Serial.printf("diag: %s, %d bytes, picked up %lu ms late, RSSI %.0f SNR %.1f\n", st == RADIOLIB_ERR_NONE ? "good" : "DAMAGED", len, (unsigned long)late, rssi, snr); }
+#endif
   // The radio is not restarted here: it stays in continuous receive after a packet (readData clears the interrupt). A restart took 6.5 ms, a gap in which the next packet (10 to 25 ms behind) was often lost.
   if (st == RADIOLIB_ERR_NONE) vsHandle(b, len, rssi, snr);
+#ifdef NEURAL_RX
+  else if (st == RADIOLIB_ERR_CRC_MISMATCH && vsMonitor && nrxPacket(b, len, false)) { }   // damaged: the error correction may still save it
+#endif
   else if (st == RADIOLIB_ERR_CRC_MISMATCH && vsReceiving) {                  // arrived, but damaged: counted, never played (the mode comes from the session, not from the damaged bytes)
     if (vl::isDamagedVoiceLen(len, vsRxMode, vsRxBackup, vsRxSlow)) {
       vsDamaged++; vsDmgSnrSum += snr; vsDmgRssiSum += rssi;
@@ -506,6 +522,9 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
   if (!vsSlots) { vsEc.maxFrames = vl::MAX_PACKETS * 6; vsEc.fr = (uint8_t (*)[6])ps_calloc((size_t)vsEc.maxFrames, 6); vsEc.ok = (uint8_t *)ps_calloc((size_t)vsEc.maxFrames, 1); vsSlots = (VsSlot *)ps_calloc(vl::MAX_PACKETS, sizeof(VsSlot)); vsRssi = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsSnr = (float *)ps_calloc(vl::MAX_PACKETS, 4); vsFirInit(); }
 #ifdef VS_SPLIT_AUDIO
   if (!spkI2cLock) spkI2cLock = xSemaphoreCreateMutex();
+#ifdef NEURAL_RX
+  if (vsMonitor) nrxStart(); else
+#endif
   if (!vsTask) { vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; const BaseType_t ok = xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0);
     Serial.printf("voice: playback task %s (largest free internal block %u KB, free internal %u KB)\n", ok == pdPASS ? "started" : "COULD NOT BE STARTED: no sound", (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024)); if (ok != pdPASS) vsTask = nullptr; }
 #endif
@@ -513,6 +532,9 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
   vsR->setPacketReceivedAction(vsIsr); vsR->setPacketSentAction(vsIsr); vsR->startReceive();
   uint32_t helloAt = 0, helloGap = 0;
   while (vs.sessionOn() && !vs.endRequested()) {
+#ifdef NEURAL_RX
+    if (vsMonitor && nrxBusy()) { vs.pttHeld(); vsPoll(); delay(1); continue; }   // receiving neural voice: nothing but the radio and the keys (no screen)
+#endif
     vs.service(); vsPoll();
     if (!vsMonitor && !vs.peerHeard() && !vsReceiving && millis() - helloAt >= helloGap) {                // say hello until the other station has been heard
       helloAt = millis(); helloGap = 1500 + (esp_random() % 1000);
@@ -527,6 +549,9 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
     delay(1);
   }
   vsR->standby();
+#ifdef NEURAL_RX
+  if (vsMonitor) nrxStop();
+#endif
 #ifdef VS_SPLIT_AUDIO
   if (vsTask) { vsPlayStop = true; while (!vsPlayFinished) delay(2); vTaskDelete(vsTask); vsTask = nullptr; vSemaphoreDelete(vsGo); vsGo = nullptr; }     // the task is idle here: free its stack
 #endif

@@ -46,7 +46,7 @@ inline uint32_t golayDec(uint32_t w24, int &dist) {
 
 // ---- the packet
 inline int protBitPos(int j) { return PROT[j]; }
-inline bool isProt(int k) { for (int j = 0; j < PROT_BITS; j++) if (PROT[j] == k) return true; return false; }
+inline bool isProt(int k, const uint8_t *prot = PROT) { for (int j = 0; j < PROT_BITS; j++) if (prot[j] == k) return true; return false; }
 inline int frameBit(const uint8_t *f, int k) { return (f[k / 8] >> (7 - k % 8)) & 1; }
 inline int spread(int i) { return (int)(((uint32_t)i * 151u) % PACKET_BITS); }
 
@@ -77,7 +77,8 @@ struct Unpacked {
   int totalFixed;                                  // bits repaired in all 8 words
 };
 // len must be at least 53 (a last packet has one more byte, the end marker, which is not looked at here).
-inline bool unpackPacket(const uint8_t *in, int len, Unpacked &u) {
+// prot: which 12 bits of each frame travelled in the protected words. Codec2's unless said otherwise (neural voice has its own).
+inline bool unpackPacket(const uint8_t *in, int len, Unpacked &u, const uint8_t *prot = PROT) {
   if (len < PACKET_BYTES) return false;
   golayInit();
   uint8_t q[PACKET_BITS]; for (int i = 0; i < PACKET_BITS; i++) q[i] = (in[spread(i) / 8] >> (spread(i) % 8)) & 1;
@@ -91,9 +92,9 @@ inline bool unpackPacket(const uint8_t *in, int len, Unpacked &u) {
   memset(u.frame, 0, sizeof u.frame);
   for (int z = 0; z < FRAMES_PER_PACKET; z++) {
     const uint32_t d = golayDec(getBits(q, pos, 24), u.frameDist[z]); sum += u.frameDist[z]; u.frameOk[z] = u.frameDist[z] <= 3;
-    for (int j = 0; j < PROT_BITS; j++) if ((d >> j) & 1) u.frame[z][PROT[j] / 8] |= (uint8_t)(0x80 >> (PROT[j] % 8));
+    for (int j = 0; j < PROT_BITS; j++) if ((d >> j) & 1) u.frame[z][prot[j] / 8] |= (uint8_t)(0x80 >> (prot[j] % 8));
   }
-  for (int z = 0; z < FRAMES_PER_PACKET; z++) for (int k = 0; k < FRAME_BITS; k++) if (!isProt(k)) { const int bit = q[pos]; pos++; if (bit) u.frame[z][k / 8] |= (uint8_t)(0x80 >> (k % 8)); }
+  for (int z = 0; z < FRAMES_PER_PACKET; z++) for (int k = 0; k < FRAME_BITS; k++) if (!isProt(k, prot)) { const int bit = q[pos]; pos++; if (bit) u.frame[z][k / 8] |= (uint8_t)(0x80 >> (k % 8)); }
   u.avgDist = sum / 8.0f; u.totalFixed = sum;
   return true;
 }
