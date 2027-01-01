@@ -97,6 +97,7 @@ The first data byte is a letter. Text is ASCII or UTF-8 with no terminator. `⇥
 |---|---|---|---|---|
 | `Q` | | what are you? | `Q` | all |
 | `H` | 1 or 0 (byte) | this app answers voice calls itself: a radio that handles calls then stays quiet (until disconnect) | none | pager, T-Deck, Pi; others ignore it |
+| `U` | 1 or 0 (byte) | this app reads new messages aloud itself: a radio that would speak them stays quiet (until disconnect) | none | pager, T-Deck; others ignore it |
 | `G` | | send the settings | `C` | all |
 | `P` | `name=value` lines | change these settings | `C` or `E` | all (the Pi always answers `E`) |
 | `B` | | send a position beacon now | `M` | all |
