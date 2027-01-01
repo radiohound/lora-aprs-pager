@@ -97,6 +97,7 @@ static volatile int vsRepaired = 0;      // packets filled in from the backup co
 // Concealment (OFF by default: Walter chose silent gaps after listening; serial 'c' turns it on to compare): a lost packet (with no backup copy to fill it) repeats the last frame that was heard, fading to nothing over the 160 ms; a second lost packet in a row is silence.
 static bool vsDump = true;                                              // serial 'k': after each heard transmission print the speech bytes of every packet, to make a recording on a computer
 static bool vsConceal = false; static int vsDropEvery = 0;               // vsDropEvery: test only (serial 'd'): ignore every Nth voice packet when receiving, to hear a lossy link
+static bool vsCq = false;                                                   // a CQ on the voice channel: hears anyone like the monitor, and may talk
 static bool vsMonitor = false;                                              // monitoring: any station's calls are heard and played, nothing is ever sent
 struct VsHeard { char from[12]; char to[12]; uint32_t at; bool toMe; };
 static VsHeard vsHeardList[6]; static int vsHeardN = 0;                    // the last stations heard while monitoring, newest first
@@ -424,6 +425,7 @@ static void vsBench() {
   free(bm); Serial.println("voice bench end");
 }
 static void vsAwaitReport() {
+  if (vsCq) { vsMode_(0); vsFlag = false; vsR->startReceive(); return; }      // nobody in particular to report back
   vsMode_(0); vsFlag = false; vsR->startReceive();
   if (!vs.sessionOn() || vs.endRequested()) return;
   bool got = false; const uint32_t until = millis() + 3500;                   // the other side's report
@@ -534,7 +536,7 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
 #ifdef VS_SPLIT_AUDIO
   if (!spkI2cLock) spkI2cLock = xSemaphoreCreateMutex();
 #ifdef NEURAL_VOICE
-  vsNeural = vsMonitor || vl::isNeural(vsMode);
+  vsNeural = (vsMonitor && !vsCq) || vl::isNeural(vsMode);       // a CQ hears the kind of voice it speaks
   if (vsNeural) nrxStart(); else
 #endif
   if (!vsTask) { vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; const BaseType_t ok = xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0);
@@ -558,7 +560,7 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
       int ready = 0; for (int i = 0; i <= vsMax && i < 3; i++) if (vsSlots[i].got) ready++;
       if (ready >= 3 || vsEnd || (millis() - vsFirstPkt > 800 && ready >= 1)) vsReceiveSession();
       else if (millis() - vsLastPkt > 3000) { vsReceiving = false; vsMode_(0); vsR->startReceive(); }
-    } else if (!vsMonitor && vs.pttHeld()) {
+    } else if ((!vsMonitor || vsCq) && vs.pttHeld()) {
 #ifdef NEURAL_VOICE
       if (vsNeural) ntxTransmit(); else
 #endif
