@@ -4482,8 +4482,9 @@ void loop() {
         msg::Event ev = M.onRx(pm, millis(), epochNow(), (int)radio->getRSSI(), (int)lroundf(radio->getSNR() * 4.0f));
         vcHost.phoneAnswers = blePhoneCalls;
         const bool vcMsg = vcHost.afterRx(ev, millis(), epochNow()); if (vcMsg) { vcApply(); dirty = true; }       // LoRa Voice control: taken from the list, no sound, no box
-        // a message to be read aloud is read at once: the voice is made on core 0 and played from its own task, so the acknowledgement (sent by this loop) is not held up
-        if (ev == msg::EV_NEW && !vcMsg) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; if (S.msgSound == MSND_READ) { speakDue = speakMessage(pm.from, pm.text); } ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
+        // a message to be read aloud is read at once: the voice is made on core 0 and played from its own task, so the acknowledgement (sent by this loop) is not held up.
+        // Not when a connected phone reads it: one of the two says it, never both
+        if (ev == msg::EV_NEW && !vcMsg) { screenTouch(); creditsClose(); haptic.play(H_MESSAGE); msgSoundDue = S.msgSound; if (S.msgSound == MSND_READ) { if (blePhoneReads) msgSoundDue = 0; else speakDue = speakMessage(pm.from, pm.text); } ui.onIncoming(pm.from); if (!ui.active()) mailBox(pm.from, pm.text); dirty = true; }
         else if (ev == msg::EV_ACKED) { haptic.play(H_ACK); ui.dirty = true; }
         else if (ev == msg::EV_REJECTED) { haptic.play(H_ERROR); ui.dirty = true; }
       }

@@ -36,6 +36,7 @@ static uint32_t bleToPhone = 0, bleFromPhone = 0, bleSent = 0, bleRefused = 0, b
 static ax::Verdict bleLastVerdict = ax::V_OK;
 // Voice from the phone (phonevoice.h).
 static bool blePhoneCalls = false;     // the connected app answers voice calls itself ('H'); forgotten when it goes
+static bool blePhoneReads = false;     // the connected app reads new messages aloud itself ('U'); forgotten when it goes
 static bool pvOn = false, pvWant = false, pvRetune = false; static int pvSf = vm::SF; static uint32_t pvAt = 0, pvBlockUntil = 0, pvHeard = 0, pvSent = 0, pvRefused = 0;
 static vm::Gate pvGate; static vm::Queue pvQ;
 static bool bleOn() { return bleRunning; }
@@ -91,7 +92,7 @@ static bool bleStart() {
   return true;
 }
 static void bleStop() {
-  blePhoneCalls = false; blePairing = false; blePairResult = 0; bleGentleDue = false;
+  blePhoneCalls = false; blePhoneReads = false; blePairing = false; blePairResult = 0; bleGentleDue = false;
   if (!bleRunning) return;
   // The library deletes the server BEFORE it stops the stack, so a phone still connected would deliver its disconnect to a deleted server (heap corruption): hang up and wait first.
   BLEDevice::stopAdvertising();
@@ -189,6 +190,7 @@ static void pvCommand(const uint8_t *p, size_t l);
 static void bleSettingsFrame(const uint8_t *p, size_t l) {
   if (l >= 1 && (p[0] == 'V' || p[0] == 'T')) { pvCommand(p, l); return; }
   if (l >= 2 && p[0] == 'H') { blePhoneCalls = p[1] != 0; Serial.printf("ble: the phone %s voice calls\n", blePhoneCalls ? "answers" : "does not answer"); return; }
+  if (l >= 2 && p[0] == 'U') { blePhoneReads = p[1] != 0; Serial.printf("ble: the phone %s messages aloud\n", blePhoneReads ? "reads" : "does not read"); return; }
   if (l >= 1 && p[0] == 'Q') { bleTell('Q', bleVersionText(SCREEN_NARROW ? "tdeck" : "pager", CAPS_PAGER)); return; }
   if (l >= 1 && ibx::isCommand(p[0])) {
     M.setCall(S.call);
@@ -257,7 +259,7 @@ static void bleTick() {
   if (c != bleConnPrev) {
     Serial.printf("ble: a phone %s\n", c > bleConnPrev ? "connected" : "disconnected"); plog('C', (int)c, bleAutoSleep ? 1 : 0);      // in the event log (PW): when the link came and went, and whether it was in automatic sleep
     if (c > bleConnPrev) { bleGentleDue = true; bleGentleAt = millis() + 20000; }                  // the gentle link comes later (below): a passkey pairing needs about 20 quick rounds, and on a slow link it took 27 s of the 30 s the Bluetooth standard allows
-    else { bleSubscribed = false; blePhoneCalls = false; bleOut.clear(); bleDec.reset(); delay(50); BLEDevice::startAdvertising(); }
+    else { bleSubscribed = false; blePhoneCalls = false; blePhoneReads = false; bleOut.clear(); bleDec.reset(); delay(50); BLEDevice::startAdvertising(); }
     bleConnPrev = c; dirty = true;
   }
   if (bleGentleDue && (int32_t)(millis() - bleGentleAt) >= 0 && !blePairing && c) {                     // no pairing under way: ask for a gentle link: 200 ms interval, 2 skippable events, 6 s timeout (messages are not urgent)
