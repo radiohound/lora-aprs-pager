@@ -221,7 +221,7 @@ call signs are packed (base 40, up to 9 characters with the SSID). The first pac
 
 **Menu, LoRa Voice (experimental)..., Monitor voice channel** (a row that appears when Voice calls is on) turns the device into a **listening post**: it sits on the voice
 channel and **plays every call it hears, whoever it is between**, in Codec2 or neural voice. The screen shows the **talker's call sign, the call sign it is addressed to** (*TO YOU* in green when it is
-yours, *not for you* otherwise), the distance and bearing from you, the signal, and when nothing is happening, the last station heard. The tags show **MON**, your GPS state
+yours, *not for you* otherwise), the distance and bearing from you, the signal, and when nothing is happening, the last station heard and the kind of voice it used. The tags show **MON**, your GPS state
 and **RX** (solid while a transmission comes in). **Backspace** stops.
 
 * **It never transmits** while monitoring: no hello, no report, no push-to-talk. A monitor cannot disturb a call.
