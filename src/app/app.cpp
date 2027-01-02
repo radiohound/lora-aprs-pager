@@ -1884,11 +1884,18 @@ static void vsHwService() {
     else if ((int32_t)(millis() - gpsHold) < 0) { while (Serial1.available()) Serial1.read(); }
     else { gpsRead(); double ka, ko; vsOwnPos(ka, ko); } }               // the GPS is read during a call too (the main loop that does it waits for the call); not while sending: the radio spoils it
   while (Serial.available()) { if (Serial.read() == 'S') { render(); sendScreenshot(); } }      // (a full frame first: while hearing only a light one is drawn)
-  static uint32_t drawAt = 0, drawMax = 0, drawSum = 0, drawN = 0;                               // the screen is redrawn slowly while hearing: the radio holds one packet, and a long redraw makes it miss some
-  if (vsUi.mode == 2) { const uint32_t sd = millis() - drawAt; if (sd >= 300 && (millis() - vsLastPkt < 40 || sd >= 1500)) { drawAt = millis(); drawVoiceLight(); } }          // only just after a packet came in: a redraw (about 25 ms) must not be going on when the next one ends
-  else if (vsUi.mode == 1) { if (millis() - drawAt >= 250) { drawAt = millis(); drawVoiceLightTx(); } }       // talking: only the light redraw, never a full one (65 ms, and the microphone is lost for that long)
-  else if (millis() - drawAt >= 250) { drawAt = millis(); const uint32_t d0 = millis(); render(); const uint32_t d = millis() - d0; drawSum += d; drawN++; if (d > drawMax) drawMax = d;
-    if (drawN >= 20) { Serial.printf("voice: screen redraw avg %lu ms, longest %lu ms (last %u)\n", (unsigned long)(drawSum / drawN), (unsigned long)drawMax, (unsigned)drawN); drawN = drawSum = drawMax = 0; } }
+  static uint32_t drawAt = 0;
+  // Nothing is redrawn while voice is on the air, either way: the processor cannot do both (a full redraw is about 90 ms). Only the small TX / RX
+  // tag is put up, once. Between transmissions the screen is redrawn when something on it changed, and otherwise every 5 s.
+  { static int wasMode = 0; static uint32_t wasVer = 0, wasNote = 0, wasRep = 0;
+    const int m = vsUi.mode; const uint32_t note = vsUi.noteUntil && (int32_t)(millis() - vsUi.noteUntil) < 0 ? vsUi.noteUntil : 0, rep = vsUi.haveReport ? vsUi.repAt : 0;
+    if (m != 0) {
+      if (m != wasMode) { const uint16_t c = m == 1 ? tft.color565(215, 40, 40) : tft.color565(50, 190, 90); tft.fillRoundRect(4, 3, 46, 18, 4, c); tft.setFont(&fonts::Font2); tft.setTextDatum(lgfx::middle_center);
+        tft.setTextColor(TFT_WHITE, c); tft.drawString(m == 1 ? "TX" : "RX", 27, 12); tft.setFont(&lgfx::fonts::Font0); tft.setTextDatum(lgfx::top_left); }
+    } else if (m != wasMode || vsUi.dataVer != wasVer || note != wasNote || rep != wasRep || millis() - drawAt >= 5000) {
+      drawAt = millis(); wasVer = vsUi.dataVer; wasNote = note; wasRep = rep; render();
+    }
+    wasMode = m; }
   {                                                              // failsafes: the session must never be able to hold the unit
     const uint32_t now = millis();
 #ifdef BOARD_TDECK
@@ -3464,7 +3471,7 @@ static int radioSend(const unsigned char *f, size_t len) {
       esp_task_wdt_reset();
       gpsRead();
       double la = 0, lo = 0; FixShow now = myFix.show(millis(), la, lo);
-      if (!ui.active() && !mainMenu.on && !helpOn && millis() - drawnAt >= 300 && (now != was || la != wasLat || lo != wasLon)) {
+      if (!vcOnVoice && !ui.active() && !mainMenu.on && !helpOn && millis() - drawnAt >= 300 && (now != was || la != wasLat || lo != wasLon)) {
         was = now; wasLat = la; wasLon = lo; drawnAt = millis();
         if ((now == FIX_LIVE || now == FIX_HELD) && chase.followingMe() && !chase.paused) { clat = la; clon = lo; }
         render();

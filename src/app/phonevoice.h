@@ -61,7 +61,7 @@ static void pvRun() {
   if (bleConnected()) bleSrv->requestConnParams(bleSrv->getConnId(), 24, 40, 0, 400);       // 30 to 50 ms: speech cannot wait for the slow link
   pvDraw(); pvDrawCounts();
   Serial.printf("voice: phone voice on, %.3f MHz SF%d\n", S.voiceKHz / 1000.0f, sf);
-  uint32_t drawAt = millis(), lastRx = 0, gpsHold = 0;
+  uint32_t drawAt = millis(), lastRx = 0, lastTx = 0, gpsHold = 0;
   while (pvWant && bleConnected() && millis() - pvAt <= vm::KEEPALIVE_MS && !vsEndReq) {
     esp_task_wdt_reset();
     bleTick();                                                            // the phone's frames in, ours out
@@ -85,15 +85,17 @@ static void pvRun() {
     }
     uint8_t p[vm::MAX_PACKET]; size_t n;
     if (pvQ.pop(p, n)) {                                                  // one packet of the phone's, without listening first: push-to-talk
+      const uint32_t s0 = millis();
       const int st = radioSend(p, n);
+      { static uint32_t was = 0; Serial.printf("voice: phone: packet %u bytes, %lu ms after the one before, sending took %lu ms, %u more waiting\n", (unsigned)n, (unsigned long)(s0 - was), (unsigned long)(millis() - s0), (unsigned)pvQ.count()); was = s0; }
       vsFlag = false; radio->startReceive();
       if (st == RADIOLIB_ERR_NONE) pvSent++; else Serial.printf("voice: phone: send error %d\n", st);
-      gpsHold = millis() + 1500;
+      gpsHold = millis() + 1500; lastTx = millis();
     }
     if ((int32_t)(millis() - gpsHold) < 0) { while (Serial1.available()) Serial1.read(); }        // what the GPS says while the radio sends is spoiled
     else gpsRead();
     vsPollKeys();
-    if (millis() - drawAt >= 1000 && !pvQ.count() && (!lastRx || millis() - lastRx > 400)) { drawAt = millis(); pvDrawCounts(); }
+    if (millis() - drawAt >= 1000 && !pvQ.count() && (!lastRx || millis() - lastRx > 1500) && (!lastTx || millis() - lastTx > 1500)) { drawAt = millis(); pvDrawCounts(); }
     delay(2);
   }
   const bool fromKeys = vsEndReq;
