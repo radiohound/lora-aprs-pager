@@ -94,7 +94,7 @@ to a lower spreading factor. A call request with such a combination from another
 
 * The caller's choice is used for a call, and both devices need firmware with neural voice.
 * A monitor and a CQ call play whatever they hear. A CQ call talks in the voice set under **Speech**.
-* Talking in neural voice from a **pager** has not yet been tried on the air.
+* Talking in neural voice from a **pager** has had only a short first test on the air.
 
 ### 2400 EC (error correction)
 
