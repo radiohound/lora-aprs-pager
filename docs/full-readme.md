@@ -133,15 +133,16 @@ What each version added is in the **[version history](version-history.md)**.
   quick replies on the knob, acks and retries (30 s, then doubling, six tries), one open message per addressee, delete with undo,
   ASCII emoticons drawn as pictures on the screen (the text on the air stays plain ASCII), RSSI and SNR on received messages.
   Messages are kept in the pager's flash.
-- **LoRa Voice (experimental; in release v0.1.0-alpha.10 and later; position, distance and the monitor from alpha.13).** **Push-to-talk voice between a T-Deck Plus and a pager**, one to one: select a station, press
-  **V**, the other device rings, and when it answers you **hold SPACE to talk** and let go to listen, like a small walkie-talkie. The call is set up
-  with ordinary APRS messages and then both radios move to **433.200 MHz** (SF7 by default; SF8 with 1600 bit/s for long-distance trials), where the speech is sent with the **Codec2** coder at 1600, 2400 or 3200 bit/s;
+- **LoRa Voice (experimental; in release v0.1.0-alpha.10 and later; position, distance and the monitor from alpha.13).** **Push-to-talk voice between a T-Deck Plus and a pager.** For a call to one station, select it, press
+  **V** and choose **Call a station**: the other device rings, and when it answers you **hold SPACE to talk** and let go to listen, like a small walkie-talkie. The call is set up
+  with ordinary APRS messages and then both radios move to **433.200 MHz** (SF7 by default; SF8 with 1600 bit/s for long-distance trials), where the speech is sent with the **Codec2** coder at 1600, 2400 or 3200 bit/s, or as a
+  [neural voice](voice.md#neural-voice) at 2400 bit/s; **CQ call** in the same box talks to anyone listening, with no messages;
   APRS is paused for the length of the call. After each transmission the other side reports back how many packets it heard and how much margin
   there was. Your call sign goes out at the start and end of every transmission. **It is off by default, not encrypted, and needs a licence for the
   frequency you choose.** Measured so far: no lost packets in the house and about 116 m outdoors to a device behind a window; longer range and
   battery use are untested. Every voice packet also carries **2 bytes of slow data** (call signs, your position, how you heard the other side), so the call
   screen shows who is talking, the distance and the bearing, and a third station on the channel is ignored. A **monitor** (Menu, LoRa Voice, Monitor voice channel)
-  listens to the voice channel, plays any call and shows who is talking to whom; it never transmits. A phone can also [talk through a radio](voice.md#with-a-phone). [How to use it, what it costs and what we measured](voice.md).
+  listens to the voice channel, plays neural voice it hears and shows who is talking to whom; it never transmits. A phone can also [talk through a radio](voice.md#with-a-phone). [How to use it, what it costs and what we measured](voice.md).
 
   | Pager, in a call | T-Deck Plus, in a call |
   |---|---|
@@ -343,7 +344,7 @@ The rotary knob works everywhere on its own; the keyboard types text and gives s
 | `H` | map heading-up / north-up (kept after a restart) |
 | `G` | GPS screen; `G`, `Backspace`, `Enter` or a knob press closes it |
 | `T` | auto-beacon on / off (off at every power-on unless set in setup; **on the T-Deck it is remembered across restarts**) |
-| `V` | **LoRa Voice (experimental):** call the selected station by voice ([docs/voice.md](voice.md)). In a call: hold `Space` to talk, `Backspace` to end |
+| `V` | **LoRa Voice (experimental):** choose a CQ call or a call to the selected station ([docs/voice.md](voice.md)). In a call: hold `Space` to talk, `Backspace` to end |
 | `B` | send one beacon now |
 | `Backspace` | main menu: messages, phone setup, beacon now, follow a station / follow me, keep screen on, auto-beacon, Options, GPS satellites, help and restart history, power off |
 | `Enter` | phone setup |
@@ -620,7 +621,7 @@ check, the battery gauge and charger settings, and the vector map code. The map 
 Other position formats (weather, telemetry and others) are not decoded; bulletins, group text and meeting-spot objects are
 designed but not built; speech does not yet announce stations (with road names: tried only as samples on a computer); the LilyGO menu cannot be kept alongside this application (it needs a
 two-app flash layout); the tocall is the experimental `APZPGR` (`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed);
-LoRa Voice calls between a pager and a T-Deck are one to one only (the monitor only listens), and there is no menu row for its list of call signs to answer automatically (see [docs/voice.md](voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the [web map maker](https://radiohound.github.io/lora-aprs-pager/) has no shaded terrain (that takes [files you make yourself](map-files.md#making-your-own-terrain)).
+LoRa Voice between a pager and a T-Deck has one-to-one calls and CQ only (the monitor only listens), and there is no menu row for its list of call signs to answer automatically (see [docs/voice.md](voice.md)); the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the [web map maker](https://radiohound.github.io/lora-aprs-pager/) has no shaded terrain (that takes [files you make yourself](map-files.md#making-your-own-terrain)).
 
 
 ## Releases

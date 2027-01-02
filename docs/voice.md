@@ -50,7 +50,7 @@ running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi).
   same small size. SF7 or SF8.
 * **Auto** (the default) uses 2400 EC until everyone heard in the last 5 minutes can play neural speech, then neural with error correction.
   You can also choose the codec yourself.
-* **Neural speech can only be heard by a phone or a Raspberry Pi.** A pager or T-Deck without a phone cannot hear it.
+* **Neural speech** is heard by a phone, a Raspberry Pi, or a pager or T-Deck with neural voice (from v0.1.0-alpha.18).
 
 The protocol is in [ble-protocol.md](ble-protocol.md).
 
@@ -64,7 +64,7 @@ The protocol is in [ble-protocol.md](ble-protocol.md).
 | **Voice channel** | 433.200 MHz | The frequency both devices move to during a call: 433.200, 433.300, 433.400 or 433.600. The caller's choice is used. |
 | **Spreading factor** | SF7 | 5 to 8. A higher number reaches further but each packet takes longer on the air, and the voice has to be sent in step with real time, so only some combinations with the speech rate work: see the table below. |
 | **Voice power** | 22 dBm | Transmit power for voice: 2, 5, 10, 14, 17, 20 or 22 dBm. Replies (the signal report) always go out at 10 dBm. |
-| **Speech** | 3200 bit/s | The Codec2 speech rate: 1600, 2400, **2400 EC** or 3200. A higher rate sounds better; **2400 EC** is the 2400 sound with error correction (see [2400 EC](#2400-ec-error-correction)); at SF7 only; 1600 is the only one that fits at SF8, which reaches further (for long-distance trials), and it keeps up with real time only just. A saved 1200 from alpha.12 becomes 1600. |
+| **Speech** | 3200 bit/s | The Codec2 speech rate: 1600, 2400, **2400 EC** or 3200. A higher rate sounds better; **2400 EC** is the 2400 sound with error correction (see [2400 EC](#2400-ec-error-correction)); at SF7 only; 1600 is the only one that fits at SF8, which reaches further (for long-distance trials), and it keeps up with real time only just. A saved 1200 from alpha.12 becomes 1600. **2400 neural** and **2400 neural EC** are the [neural voice](#neural-voice). |
 | **Microphone gain** | 18 dB | 12, 18, 24 or 30 dB. Lower it if the meter pins at the top while you talk. |
 | **Ring on a call** | on | A sound and a buzz when a call comes in. |
 | **Answer by itself** | off | See [Answering by itself](#answering-by-itself). |
@@ -86,6 +86,15 @@ The program allows a packet at most 150 ms. Time on the air per packet (125 kHz,
 
 A combination that cannot keep up is **corrected automatically**: first to a lower speech rate (SF8 with 2400 or 3200 becomes 1600), and if that is not enough,
 to a lower spreading factor. A call request with such a combination from another device is refused. The default is **SF7 with 3200 bit/s**, the best sound. **SF8 with 1600 bit/s** reaches further, with only about 16 ms to spare in each 160 ms packet: use it for long-distance trials.
+
+### Neural voice
+
+**2400 neural** and **2400 neural EC** (with error correction) sound more natural than Codec2 at the same size. They need SF7 or lower. The codec is the
+[neural-voice-codec](https://github.com/radiohound/neural-voice-codec) library.
+
+* The caller's choice is used for a call, and both devices need firmware with neural voice.
+* A CQ call hears the same kind of voice it speaks: set it to neural to talk with neural stations, to Codec2 to talk with Codec2 stations.
+* Talking in neural voice from a **pager** has not yet been tried on the air.
 
 ### 2400 EC (error correction)
 
@@ -145,12 +154,17 @@ Two recordings, so you can judge the quality before you try it (your browser pla
 ## Making a call
 
 1. On the map or in the list, **select the station** you want to talk to (it must be one of our devices with **Voice calls** on).
-2. Press **V**. The screen says **Calling** with a countdown.
+2. Press **V**, choose **Call a station** and press **Enter**. The screen says **Calling** with a countdown.
 3. The other device **rings**. On it, press **Enter** to answer or **Backspace** to decline (or let it ring out: 20 seconds).
 4. Within a few seconds both devices show the **in-call screen**, and you can talk.
 
 The caller can **cancel** while it is calling with **Backspace**. If the other side declines, is busy, has Voice calls off, or does not answer
 within about 30 seconds, you get a short note saying so.
+
+### CQ: calling anyone
+
+Press **V**, choose **CQ call** and press **Enter**. The box shows the voice channel and spreading factor. **Hold SPACE** to talk. No station is selected, nothing is
+sent on the APRS channel, nobody rings and no report comes back: you are heard by whoever is listening on the voice channel. **Backspace** ends it.
 
 ## In a call
 
@@ -162,9 +176,10 @@ within about 30 seconds, you get a short note saying so.
 |---|---|---|
 | **Talk** | hold **SPACE** (the trackball press also works) | hold **SPACE** |
 | **Stop talking** | let go | let go |
-| **End the call** | **Backspace**, or tap the red **END CALL** button | **Backspace** |
+| **End the call** | **Backspace**, or hold the red **HOLD: END** button for half a second | **Backspace** |
 
 * **Hold to talk, let go to stop.** There is no toggle.
+* **The screen holds still while voice is on the air**, apart from the TX or RX tag: drawing it would break up the speech.
 * **A transmission lasts 30 seconds at most**, then it stops by itself. Let go and press again to carry on.
 * **While the other station talks** the screen shows who it is, who it is calling, **how far away it is and in which direction**, its position and how it
   heard you (see [Slow data](#slow-data-who-where-and-how-well)).
@@ -205,14 +220,14 @@ call signs are packed (base 40, up to 9 characters with the SSID). The first pac
 ## Monitoring
 
 **Menu, LoRa Voice (experimental)..., Monitor voice channel** (a row that appears when Voice calls is on) turns the device into a **listening post**: it sits on the voice
-channel and **plays every call it hears, whoever it is between**. The screen shows the **talker's call sign, the call sign it is addressed to** (*TO YOU* in green when it is
+channel and **plays the neural voice it hears, whoever it is between**. It does not play Codec2 voice. The screen shows the **talker's call sign, the call sign it is addressed to** (*TO YOU* in green when it is
 yours, *not for you* otherwise), the distance and bearing from you, the signal, and when nothing is happening, the last station heard. The tags show **MON**, your GPS state
 and **RX** (solid while a transmission comes in). **Backspace** stops.
 
 * **It never transmits** while monitoring: no hello, no report, no push-to-talk. A monitor cannot disturb a call.
 * The talker and the addressee come from the [slow data](#slow-data-who-where-and-how-well); a sender without it (alpha.12) shows as *unknown*.
 * **To talk back** leave the monitor and start a normal call from the list.
-* It listens on the voice channel and spreading factor set in the Voice menu; the speech rate is taken from each sender's announcement.
+* It listens on the voice channel and spreading factor set in the Voice menu; plain or error-corrected neural voice is taken from each sender.
 
 ## Answering by itself
 
@@ -293,4 +308,5 @@ test, so it played no part in these figures.
   Schatzmann (<https://github.com/pschatzmann/arduino-codec2>, a port of <https://github.com/drowe67/codec2>), **unchanged**, pinned to commit
   `08dcf502d20d5a8311103978dc2a01e75d34bf78` (see `platformio.ini`). You can rebuild the firmware with another version of it by changing that
   line. The LGPL asks that you can do exactly that, and that you receive the licence text, which is in the library's repository.
+* **Neural voice** is the NeuralVoice library from [neural-voice-codec](https://github.com/radiohound/neural-voice-codec), **BSD 3-clause**, built on Opus's FARGAN (**BSD**). The version used is named in `platformio.ini`.
 * The rest of this project is **MIT**.

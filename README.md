@@ -69,10 +69,12 @@ for LoRa HATs and SX1302 concentrators that also speaks LoRa Voice with this fir
 - **Beacon.** Sends your position with the symbol and comment you choose, including compressed beacons with course, speed and altitude, smart
   beaconing and turn beacons. It listens first and skips the beacon if the channel is busy. Auto-beacon is off at every power-on.
 - **Messaging.** Conversations per call sign, acknowledgements and retries, quick replies, emoticons shown as pictures. [Messaging design](docs/messaging.md)
-- **It can talk.** Messages can be read aloud (PicoTTS) and the device says why when it cannot do something.
-- **LoRa Voice (experimental).** Push-to-talk voice between a T-Deck Plus and a pager, one to one, over 433.200 MHz with Codec2; with a phone, also
+- **It can talk.** Messages can be read aloud (PicoTTS) and the device says why when it cannot do something. While a connected LAPRS app is reading messages
+  aloud itself, the pager or T-Deck stays quiet.
+- **LoRa Voice (experimental).** Push-to-talk voice between a T-Deck Plus and a pager, over 433.200 MHz: a call to one station, or a **CQ** call to anyone
+  listening. The voice is Codec2, or a more natural-sounding **neural voice** at 2400 bit/s ([neural-voice-codec](https://github.com/radiohound/neural-voice-codec)); with a phone, also
   [from other radios](docs/voice.md#with-a-phone). The call screen shows who is
-  talking, how far away they are and in which direction (their position travels with the voice). A **monitor** mode listens to the channel and plays any call, showing who
+  talking, how far away they are and in which direction (their position travels with the voice). A **monitor** mode listens to the channel and plays neural voice it hears, showing who
   is talking to whom. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md). **Listen:** [LoRa Voice encoded sample](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav) (the pager, 3200 bit/s), [the pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav)
 - **Digipeater (experimental).** Repeats other stations' plain LoRa APRS packets (fill-in or wide), off at every power-on, with a 3.5 s wait, cancelled when a higher
   digipeater repeats first, and an option for moving stations only. [How it works](docs/digipeater.md)
@@ -238,7 +240,7 @@ Raspberry Pi running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi).
 - **Beacons:** your own position and symbol, sent by hand or automatically, standing still or moving.
 - **Voice calls:** call one station and be called, with recently called stations one tap away.
 - **LoRa Voice:** hold to talk, with the phone's microphone and speaker and noise removal. It picks the best codec both ends can play,
-  including neural voices with error correction, which a pager or T-Deck cannot hear without a phone.
+  including neural voices with error correction, which a pager or T-Deck also plays by itself.
 - **Radio settings:** frequency, spreading factor, bandwidth, power, call sign, beacon and voice settings, set from the phone, including
   a T3's fixed station (beacon, digipeater, Wi-Fi iGate). A new radio with no call sign can be set up this way: connect over Bluetooth and
   enter it. Nothing is transmitted until then. A Raspberry Pi is set up on its own web page.
@@ -256,7 +258,8 @@ needed, but there are [photos and notes](docs/disassembly.md). Pin numbers and t
 
 Other position formats (weather, telemetry) are not decoded; bulletins, group text and meeting-spot objects are designed but not built; speech
 does not yet announce stations; the LilyGO menu cannot be kept alongside this application; the tocall is the experimental `APZPGR`
-(`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed); LoRa Voice calls between a pager and a T-Deck are one to one only, and the monitor only listens;
+(`APLAB2` has been [requested](https://github.com/aprsorg/aprs-deviceid/issues/438) and is not yet listed); LoRa Voice between a pager and a T-Deck has one-to-one calls and CQ only, the monitor only listens and does not play Codec2 voice, and neural voice sent
+from a pager has not been tried on the air;
 the USB serial link has twice stayed silent after a long run on battery until the cable was plugged in again (cause not found); the web map
 maker has no shaded terrain (that takes [files you make yourself](docs/map-files.md#making-your-own-terrain)).
 
@@ -274,6 +277,7 @@ The code is under the MIT licence (see `LICENSE`). The pictures, libraries and t
 - **Emoticons:** Twemoji graphics, CC-BY 4.0.
 - **Speech:** PicoTTS by SVOX AG, Apache License 2.0 (in [`lib/picotts`](lib/picotts)).
 - **LoRa Voice:** Codec2 by David Rowe and contributors, LGPL-2.1, through Phil Schatzmann's arduino-codec2 library, unchanged and pinned. The rest stays MIT. [More](docs/voice.md#licence-and-credits)
+- **Neural voice:** the NeuralVoice library from [neural-voice-codec](https://github.com/radiohound/neural-voice-codec) (BSD 3-clause), built on Opus's FARGAN (BSD). Its licence files come inside the library.
 - **Keyboard firmware, fonts, libraries and board data:** LilyGO's keyboard example (MIT), DejaVu Sans, LovyanGFX, RadioLib, SensorLib, the Arduino-ESP32 core, and LilyGO's LilyGoLib and CA2RXU's LoRa APRS Tracker for pin numbers and settings.
 - The map tiles belong to whoever made them: credit them where they are shown.
 
