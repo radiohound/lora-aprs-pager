@@ -1792,7 +1792,8 @@ static void vcMonPanel(lgfx::LovyanGFX &D, int x, int y, int w, int h, bool wide
     tx(x + pad, y + 6, "listening...", GREY, &fonts::Font4);
     if (vsHeardN) { const uint32_t ago = (millis() - vsHeardList[0].at) / 1000; char when[16]; if (ago < 60) snprintf(when, sizeof when, "%lu s ago", (unsigned long)ago); else snprintf(when, sizeof when, "%lu min ago", (unsigned long)(ago / 60));
       snprintf(t, sizeof t, "last: %s > %s", vsHeardList[0].from, vsHeardList[0].to[0] ? vsHeardList[0].to : "?"); tx(x + pad, y + (wide ? 44 : 36), t, DG, &fonts::Font2); tx(x + pad, y + (wide ? 62 : 36) + (wide ? 0 : 0), "", DG, &fonts::Font2);
-      if (wide) tx(x + pad, y + 62, when, DG, &fonts::Font2); else { D.setTextDatum(lgfx::top_right); tx(x + w - pad, y + 36, when, DG, &fonts::Font2); D.setTextDatum(lgfx::top_left); } }
+      if (wide) { char wk[40]; snprintf(wk, sizeof wk, "%s, %s", when, vsHeardList[0].kind); tx(x + pad, y + 62, wk, DG, &fonts::Font2); }
+      else { D.setTextDatum(lgfx::top_right); tx(x + w - pad, y + 36, when, DG, &fonts::Font2); tx(x + w - pad, y + 12, vsHeardList[0].kind, DG, &fonts::Font2); D.setTextDatum(lgfx::top_left); } }
     else tx(x + pad, y + (wide ? 44 : 36), "no voice heard yet", DG, &fonts::Font2);
     return;
   }

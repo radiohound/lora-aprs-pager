@@ -44,7 +44,10 @@ static void nrxPoll() {
   }
   if (!nrx::reportDue || (nrx::active && !nrx::ended)) return;
   nrx::reportDue = false;
-  if (vsMonitor) return;
+  if (vsMonitor) {                                    // the monitor's "last heard": shown now that nothing is on the air
+    if (nrx::nGot > 0 && strcmp(nrx::who, "?")) { vsHeardAdd(nrx::who, "", false, nrx::ec ? "neural EC" : "neural"); vsUi.dataVer++; }
+    return;
+  }
   const int total = min(nrx::totalPackets >= 0 ? (int)nrx::totalPackets : nrx::maxSeq + 1, (int)vl::MAX_PACKETS);
   if (total <= 0) return;
   int got = 0; for (int i = 0; i < total; i++) got += nrx::heardPkt[i];

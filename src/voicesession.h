@@ -99,11 +99,11 @@ static bool vsDump = true;                                              // seria
 static bool vsConceal = false; static int vsDropEvery = 0;               // vsDropEvery: test only (serial 'd'): ignore every Nth voice packet when receiving, to hear a lossy link
 static bool vsCq = false;                                                   // a CQ on the voice channel: hears anyone like the monitor, and may talk
 static bool vsMonitor = false;                                              // monitoring: any station's calls are heard and played, nothing is ever sent
-struct VsHeard { char from[12]; char to[12]; uint32_t at; bool toMe; };
+struct VsHeard { char from[12]; char to[12]; uint32_t at; bool toMe; const char *kind; };
 static VsHeard vsHeardList[6]; static int vsHeardN = 0;                    // the last stations heard while monitoring, newest first
-static void vsHeardAdd(const char *from, const char *to, bool toMe) {
+static void vsHeardAdd(const char *from, const char *to, bool toMe, const char *kind) {
   for (int i = 5; i > 0; i--) vsHeardList[i] = vsHeardList[i - 1];
-  strncpy(vsHeardList[0].from, from, 11); vsHeardList[0].from[11] = 0; strncpy(vsHeardList[0].to, to, 11); vsHeardList[0].to[11] = 0; vsHeardList[0].at = millis(); vsHeardList[0].toMe = toMe; if (vsHeardN < 6) vsHeardN++;
+  strncpy(vsHeardList[0].from, from, 11); vsHeardList[0].from[11] = 0; strncpy(vsHeardList[0].to, to, 11); vsHeardList[0].to[11] = 0; vsHeardList[0].at = millis(); vsHeardList[0].toMe = toMe; vsHeardList[0].kind = kind; if (vsHeardN < 6) vsHeardN++;
 }
 static bool vsRxSlow = false; static vl::SlowRx vsSlowRx; static int vsThirdDropped = 0;                  // slow data announced in the CFG packet; the bytes collected; packets ignored as another station's
 static bool vsHaveRx = false; static float vsRxRssiLast = 0, vsRxSnrLast = 0;                                // how WE heard the other side's last transmission (goes into our slow data)
@@ -364,7 +364,7 @@ static void vsReceiveSession() {
   for (int i = 0; i < n && i < vl::MAX_PACKETS; i++) if (vsSlots[i].got) { if (!got || vsRssi[i] < rmin) rmin = vsRssi[i]; got++; rs += vsRssi[i]; ss += vsSnr[i]; }
   vsReceiving = false; vsMode_(0);
   if (got > 0) { vsHaveRx = true; vsRxRssiLast = rs / got; vsRxSnrLast = ss / got; }                  // goes into our own slow data
-  if (vsMonitor && vsUi.peerCallOk) { const bool toMe = vsUi.listenOk && vl::sameCall(vsUi.listenCall, vsMe); vsHeardAdd(vsUi.peerCall, vsUi.listenOk ? vsUi.listenCall : "", toMe); Serial.printf("voice: monitor: heard %s to %s%s, %d of %d packets\n", vsUi.peerCall, vsUi.listenOk ? vsUi.listenCall : "(unknown)", toMe ? " (to us)" : "", got, n); }
+  if (vsMonitor && vsUi.peerCallOk) { const bool toMe = vsUi.listenOk && vl::sameCall(vsUi.listenCall, vsMe); vsHeardAdd(vsUi.peerCall, vsUi.listenOk ? vsUi.listenCall : "", toMe, vsRxMode == vl::MODE_2400EC ? "Codec2 2400 EC" : vsRxMode == vl::MODE_3200 ? "Codec2 3200" : vsRxMode == vl::MODE_1600 ? "Codec2 1600" : vsRxMode == vl::MODE_1200 ? "Codec2 1200" : "Codec2 2400"); Serial.printf("voice: monitor: heard %s to %s%s, %d of %d packets\n", vsUi.peerCall, vsUi.listenOk ? vsUi.listenCall : "(unknown)", toMe ? " (to us)" : "", got, n); }
   if (vsDump && got > 0) {                                                                              // the speech as it arrived, for a computer to decode: 'voice: cap begin', one line per packet ('-' = lost), 'voice: cap end'
     const int pb = vl::payloadBytes(vsRxMode), bpf = vl::frameBytes(vsRxMode), fpp = vl::framesPer(vsRxMode);
     Serial.printf("voice: cap begin mode %d rate %d packetBytes %d frameBytes %d framesPerPacket %d packets %d from %s\n", vsRxMode, vl::modeRate(vsRxMode), pb, bpf, fpp, n, vsMonitor || !vsPeer[0] ? vsUi.peerCall : vsPeer);
