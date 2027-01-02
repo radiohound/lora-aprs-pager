@@ -6,6 +6,7 @@ Newest first. All releases are testing releases; what has and has not been tried
 
 - 2027-01-01 **Neural voice, pager and T-Deck:** talk and listen in a more natural-sounding voice at 2400 bit/s, plain or error-corrected, from the
   [neural-voice-codec](https://github.com/radiohound/neural-voice-codec) library ([how](voice.md#neural-voice))
+- 2027-01-01 **Phone setup page** offers the neural speech choices
 - 2027-01-01 **CQ call:** **V** now offers a CQ to anyone on the voice channel, or a call to the selected station
 - 2027-01-01 **Monitor and CQ** play whatever they hear, Codec2 or neural, and the last heard line says which
 - 2027-01-01 **End call** on the T-Deck's screen needs a half-second hold, so a brush does not end a call

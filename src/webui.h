@@ -106,7 +106,11 @@ button{font:inherit;padding:12px 18px;border-radius:10px;border:0;background:var
 <small>Push-to-talk calls between two of these devices. Both need it on. It is not encrypted, and you need a licence for the frequency.</small>
 <label for="vmhz">Voice channel (MHz)</label><input type="number" id="vmhz" min="420" max="450" step="0.001" list="vch" inputmode="decimal"><datalist id="vch"><option>433.200</option><option>433.300</option><option>433.400</option><option>433.600</option></datalist>
 <div class="row"><div><label for="vsf">Spreading factor</label><select id="vsf"><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
-<div><label for="vrate">Speech (bit/s)</label><select id="vrate"><option value="1600">1600</option><option value="2400">2400</option><option value="2401">2400 EC</option><option value="3200">3200</option></select></div></div>
+<div><label for="vrate">Speech (bit/s)</label><select id="vrate"><option value="1600">1600</option><option value="2400">2400</option><option value="2401">2400 EC</option>)HTML"
+#ifdef NEURAL_VOICE
+  "<option value=\"2402\">2400 neural</option><option value=\"2403\">2400 neural EC</option>"   // without these the list came up empty and nothing could be saved
+#endif
+  R"HTML(<option value="3200">3200</option></select></div></div>
 <small>SF7 keeps up with every speech rate; SF8 only with 1600. A pair that cannot keep up is corrected when saved.</small>
 <div class="row"><div><label for="vdbm">Voice power (dBm)</label><input type="number" id="vdbm" min="2" max="22"></div>
 <div><label for="vgain">Microphone gain (dB)</label><input type="number" id="vgain" min="12" max="30"></div></div>

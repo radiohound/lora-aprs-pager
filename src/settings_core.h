@@ -285,7 +285,7 @@ inline bool settingsParse(const SettingsGet &get, PagerSettings &out, std::strin
 #ifdef NEURAL_VOICE
       && n.voiceRate != vl::RATE_NEURAL && n.voiceRate != vl::RATE_NEURAL_EC
 #endif
-      )) { err = "Voice speech rate: 1600, 2400, 2401 (2400 EC) or 3200"; return false; } }
+      )) { err = "Voice speech rate: 1600, 2400, 2401 (2400 EC), 3200, or on radios with neural voice 2402 or 2403 (neural EC)"; return false; } }
     if (get("vgain", v) && !toInt(v, 12, 30, n.voiceGain)) { err = "Voice microphone gain: 12 to 30 dB"; return false; }
     if (get("vring", v)) { if (!toInt(v, 0, 1, vb)) { err = "Voice ring: 0 or 1"; return false; } n.voiceRing = vb; }
     if (get("vauto", v)) { if (!toInt(v, 0, 1, vb)) { err = "Answer by itself: 0 or 1"; return false; } n.voiceAuto = vb; }
