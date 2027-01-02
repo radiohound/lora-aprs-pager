@@ -2161,36 +2161,8 @@ static void psTablesInit() {
   Serial.printf("tables in PSRAM: stations %s, motion record %s, voice ring %s\n", esp_ptr_external_ram(stationsP) ? "yes" : "NO", esp_ptr_external_ram(motionLogP) ? "yes" : "NO", esp_ptr_external_ram(vsRingP) ? "yes" : "NO");
 }
 #define HP(tag) Serial.printf("heap %-12s free %u largest %u\n", tag, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL))
-#ifdef MEMTRACE   // TEMPORARY, never committed
-#include <esp_heap_trace.h>
-#include <esp_memory_utils.h>
-static const int MT_RECS = 2000;
-static void memTraceStart() { static heap_trace_record_t *r = (heap_trace_record_t *)ps_malloc(MT_RECS * sizeof(heap_trace_record_t));
-  Serial.printf("MT init %d start %d\n", (int)heap_trace_init_standalone(r, MT_RECS), (int)heap_trace_start(HEAP_TRACE_LEAKS)); }
-static void memTraceDump(const char *why) {
-  heap_trace_stop();
-  const int n = heap_trace_get_count(); uint32_t total = 0; int inside = 0;
-  Serial.printf("MT BEGIN %s free %u records %d\n", why, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), n);
-  for (int i = 0; i < n; i++) {
-    heap_trace_record_t r;
-    if (heap_trace_get(i, &r) != ESP_OK || !r.address || !esp_ptr_internal(r.address)) continue;
-    total += r.size; inside++;
-    Serial.printf("MT %u %08x", (unsigned)r.size, (unsigned)(uintptr_t)r.address);
-    for (int k = 0; k < CONFIG_HEAP_TRACING_STACK_DEPTH && r.alloced_by[k]; k++) Serial.printf(" %08x", (unsigned)(uintptr_t)r.alloced_by[k]);
-    Serial.println();
-    if (!(i & 31)) delay(20);
-  }
-  static TaskStatus_t t[40]; const int nt = uxTaskGetSystemState(t, 40, nullptr);
-  for (int i = 0; i < nt; i++) Serial.printf("MT TASK %s base %08x unused %u internal %d\n", t[i].pcTaskName, (unsigned)(uintptr_t)t[i].pxStackBase, (unsigned)t[i].usStackHighWaterMark, (int)esp_ptr_internal(t[i].pxStackBase));
-  Serial.printf("MT END total %u in %d\n", (unsigned)total, inside);
-  heap_trace_resume();
-}
-#endif
 void setup() {
   Serial.begin(115200); delay(500);
-#ifdef MEMTRACE
-  memTraceStart();
-#endif
   HP("start"); psTablesInit(); HP("pstables");
   plogInit();
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
@@ -4258,23 +4230,6 @@ static void uiDemoMessages(bool on) {
 }
 #endif
 void loop() {
-#ifdef MEMTRACE
-  { // a dump 40 s after the start, and again whenever the free memory has changed by 8 KB and stayed changed
-    static uint32_t dumped = 0, changedAt = 0; static unsigned last = 0;
-    const unsigned f = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-    if (millis() > 40000) {
-      if (abs((int)f - (int)last) > 8000) { if (!changedAt) changedAt = millis(); }
-      else changedAt = 0;
-      if (!dumped || (changedAt && millis() - changedAt > 6000 && millis() - dumped > 15000)) { dumped = millis(); changedAt = 0; last = f; memTraceDump("state"); }
-    }
-  }
-#endif
-  { // TEMPORARY memory report, never committed
-    static uint32_t at = 0;
-    if (millis() - at > 3000) { at = millis();
-      Serial.printf("HEAP internal free %u largest %u lowest %u psram %u screen %d\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-                    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)ESP.getFreePsram(), (int)screenState); }
-  }
   esp_task_wdt_reset(); pstage(5);
   rstHistAlive();
 #ifdef GAUGE_LOG
