@@ -1,8 +1,8 @@
 # LoRa Voice (experimental)
 
-Push-to-talk **voice over LoRa**, one to one, between a **T-Deck Plus** and a **T-LoRa Pager** running this firmware. You select a station,
-press **V**, the other device rings, and when it is answered you hold **SPACE** to talk and let go to listen. It works like a small walkie-talkie:
-only one side talks at a time.
+Push-to-talk **voice over LoRa** on the **T-Deck Plus** and the **T-LoRa Pager** running this firmware: call one station, or call **CQ** to anyone
+listening. To call one station, select it, press **V** and choose **Call a station**; the other device rings, and when it is answered you hold **SPACE**
+to talk and let go to listen. It works like a small walkie-talkie: only one side talks at a time.
 
 The pages below describe the pager and T-Deck on their own. A phone can also talk through a radio: see [With a phone](#with-a-phone).
 
@@ -17,7 +17,8 @@ The pages below describe the pager and T-Deck on their own. A phone can also tal
 |---|---|
 | ![Pager monitoring: a call to us](screenshots/voice-monitor-pager.png) | ![T-Deck Plus monitoring: a call to us](screenshots/voice-monitor-tdeck.png) |
 
-*These pictures are drawn from the screen layouts with sample call signs, distances and positions; they are not photographs or screen captures.*
+*These pictures are drawn from earlier screen layouts with sample call signs, distances and positions; they are not photographs or screen captures.
+Since v0.1.0-alpha.18 the screen is not redrawn while voice is on the air, so the live distance and bearing shown in them do not appear.*
 
 ## Before you use it
 
@@ -26,9 +27,9 @@ The pages below describe the pager and T-Deck on their own. A phone can also tal
   rules (some license-free 433 MHz bands do not allow voice, or limit power and duty cycle). Check what applies where you are before you transmit.
   The firmware sends **your call sign at the start and at the end of every transmission**, which is what station identification asks for, but it
   does not make a transmission legal.
-* **It is not encrypted.** Anyone with a receiver set to the same radio settings and a Codec2 decoder can listen.
+* **It is not encrypted.** Anyone with a receiver set to the same radio settings and a Codec2 or neural decoder can listen.
 * **Fit the antenna** before you transmit, as with everything else here.
-* **It is off by default.** Turn it on, **on both devices**: **Menu, LoRa Voice (experimental)..., Voice calls**.
+* **It is off by default.** Turn it on, **on both devices**: **Menu, Settings, LoRa Voice (experimental)..., Voice calls**.
 * **Both devices must hear each other on the normal APRS channel first**, because the call is set up there (see [How it works](#how-it-works)).
 
 ## With a phone
@@ -47,7 +48,7 @@ running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi).
   does not need to be on.
 * **The radio's call sign must match yours.** While voice is on, the radio is on the voice channel and does not hear or send APRS.
 * **Speech:** Codec2 at 1600, 2400, 2400 EC or 3200, or a **neural voice** (with or without error correction) that sounds more natural at the
-  same small size. SF7 or SF8.
+  same small size. SF7 or SF8 (neural: SF7 or lower).
 * **Auto** (the default) uses 2400 EC until everyone heard in the last 5 minutes can play neural speech, then neural with error correction.
   You can also choose the codec yourself.
 * **Neural speech** is heard by a phone, a Raspberry Pi, or a pager or T-Deck with neural voice (from v0.1.0-alpha.18).
@@ -56,7 +57,7 @@ The protocol is in [ble-protocol.md](ble-protocol.md).
 
 ## Settings
 
-**Menu, LoRa Voice (experimental)...** The defaults work for a first call; change nothing unless you have a reason.
+**Menu, Settings, LoRa Voice (experimental)...** The defaults work for a first call; change nothing unless you have a reason.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -64,16 +65,16 @@ The protocol is in [ble-protocol.md](ble-protocol.md).
 | **Voice channel** | 433.200 MHz | The frequency both devices move to during a call: 433.200, 433.300, 433.400 or 433.600. The caller's choice is used. |
 | **Spreading factor** | SF7 | 5 to 8. A higher number reaches further but each packet takes longer on the air, and the voice has to be sent in step with real time, so only some combinations with the speech rate work: see the table below. |
 | **Voice power** | 22 dBm | Transmit power for voice: 2, 5, 10, 14, 17, 20 or 22 dBm. Replies (the signal report) always go out at 10 dBm. |
-| **Speech** | 3200 bit/s | The Codec2 speech rate: 1600, 2400, **2400 EC** or 3200. A higher rate sounds better; **2400 EC** is the 2400 sound with error correction (see [2400 EC](#2400-ec-error-correction)); at SF7 only; 1600 is the only one that fits at SF8, which reaches further (for long-distance trials), and it keeps up with real time only just. A saved 1200 from alpha.12 becomes 1600. **2400 neural** and **2400 neural EC** are the [neural voice](#neural-voice). |
+| **Speech** | 3200 bit/s | The Codec2 speech rate: 1600, 2400, **2400 EC** or 3200. A higher rate sounds better; **2400 EC** is the 2400 sound with error correction (see [2400 EC](#2400-ec-error-correction)); at SF7 or lower; 1600 is the only one that fits at SF8, which reaches further (for long-distance trials), and it keeps up with real time only just. A saved 1200 from alpha.12 becomes 1600. **2400 neural** and **2400 neural EC** are the [neural voice](#neural-voice). |
 | **Microphone gain** | 18 dB | 12, 18, 24 or 30 dB. Lower it if the meter pins at the top while you talk. |
 | **Ring on a call** | on | A sound and a buzz when a call comes in. |
 | **Answer by itself** | off | See [Answering by itself](#answering-by-itself). |
 | **Backup copy of speech** | off | Each packet also carries the previous packet's speech again at low quality (Codec2 700C, 14 bytes), so one lost packet is filled in from the next. See [Backup copy](#backup-copy). Only works when it fits: it is switched off by itself at SF8. **Experimental: measured too slow for the processor, leave it off.** |
-| **Monitor voice channel** (a menu row, not a setting) | | Listen to the voice channel for anybody's calls. See [Monitoring](#monitoring). Shown only when Voice calls is on. |
+| **Monitor voice channel** (on the main menu, not a setting) | | Listen to the voice channel for anybody's calls. See [Monitoring](#monitoring). Shown only when Voice calls is on. |
 
 ### Which spreading factor goes with which speech rate
 
-Each packet carries 160 ms of speech, so it has to be on the air for **less than 160 ms** or the sender falls behind real time and the sound breaks up.
+A Codec2 packet carries 160 ms of speech (2400 EC and neural EC: 120 ms), so it has to be on the air for **less than 160 ms** or the sender falls behind real time and the sound breaks up.
 The program allows a packet at most 150 ms. Time on the air per packet (125 kHz, measured by calculation, not on the radio):
 
 | Spreading factor | 1600 bit/s (35 bytes) | 2400 bit/s (51 bytes) | 3200 bit/s (67 bytes) | Range |
@@ -109,7 +110,7 @@ leaves a gap that is hard to hear. It is meant for weak signals, where a few pac
 * **Concealment of lost packets.** Every packet carries every other 20 ms of two neighbouring 120 ms blocks, so a lost packet takes away alternate pieces of sound, not a whole
   stretch. The receiver fills a single missing 20 ms piece from the pieces before and after it (keeping the pitch and loudness), repeats the last sound quietly over two, and plays
   silence over three or more. This is a guess, not a correction.
-* **What it costs.** Packets are 53 bytes, 120 ms of speech each, about 103 ms on the air at SF7, so it works at **SF7 only**; at SF8 and up a call that asks for it is
+* **What it costs.** Packets are 53 bytes, 120 ms of speech each, about 103 ms on the air at SF7, so it works at **SF7 or lower**; at SF8 and up a call that asks for it is
   corrected to 1600 bit/s as described above. There is no backup copy in this mode (error correction takes its place). The speech is delayed by one extra block (120 ms).
 * **Both devices need a version with 2400 EC** and both must choose it. A device without it refuses the call with "VOICE NO params"; nothing is sent that it could mistake for speech.
 * **Measured** (December 2026, pager sending to a T-Deck Plus, indoors and around the house, SF7, 2 dBm built-in antennas): at an average signal of -62 to -99 dBm, 14
@@ -181,8 +182,6 @@ sent on the APRS channel, nobody rings and no report comes back: you are heard b
 * **Hold to talk, let go to stop.** There is no toggle.
 * **The screen holds still while voice is on the air**, apart from the TX or RX tag: drawing it would break up the speech.
 * **A transmission lasts 30 seconds at most**, then it stops by itself. Let go and press again to carry on.
-* **While the other station talks** the screen shows who it is, who it is calling, **how far away it is and in which direction**, its position and how it
-  heard you (see [Slow data](#slow-data-who-where-and-how-well)).
 * **After you let go**, the other device sends back a short **report**: how many packets it heard, the signal strength and a **margin** in dB (how
   far above the weakest signal it could still have decoded). You see it at the bottom of your screen, for example
   *"K6ATV-6 heard 45 of 45, margin +68 dB"*. A margin below about 10 dB means you are near the edge.
@@ -193,23 +192,26 @@ sent on the APRS channel, nobody rings and no report comes back: you are heard b
 
 ### Reading the screen
 
+The screen is drawn between transmissions. While you talk or hear the other station, only the **TX** or **RX** tag changes.
+
 * **The tag at the top left:** **STBY** (waiting), **RX** (hearing the other station), **TX** (you are talking). Your call sign is next to it, then a
   **GPS tag** (green with the number of satellites when your position is live and goes out with your voice; grey **GPS -** when you have no position), and
-  the other station's call sign at the top right (with a tick when the slow data confirms it is the station you called).
+  the other station's call sign at the top right.
 * **The big number** is the voice frequency. The chips below it are the radio settings: **LoRa**, the spreading factor and the speech rate.
-* **The meter** is the signal strength of the packets being heard in dBm, or your **microphone level** while you talk.
-* **The graph** below it shows one point per packet: the signal strength while hearing, or the microphone level while talking.
-* **The line under the graph** says what is happening: *"is talking: 35 packets"*, *"TALKING 0:04 / 0:30"*, or the report of your last transmission.
+* **The meter and the graph** show the signal strength of what was last heard, or your microphone level for what you last said.
+* **The line under the graph** says *"Hold SPACE to talk"*, a note, or the report on your last transmission.
 
 ## Slow data: who, where and how well
 
-Every voice packet carries **2 extra bytes**. Together, over a cycle of 10 packets (1.6 s), they send a 20-byte block: **your call sign** (3 packets), **the call sign you
+Every **Codec2** voice packet carries **2 extra bytes**. Together, over a cycle of 10 packets (1.6 s), they send a 20-byte block: **your call sign** (3 packets), **the call sign you
 are talking to** (3), **your position** (3: latitude and longitude, about 1 to 2 m) and **how you heard the other side's last transmission** (1: signal and noise). The
 call signs are packed (base 40, up to 9 characters with the SSID). The first packet of a cycle is `seq % 10 = 0`, so no index byte is needed.
 
-* The other screen shows the call sign after about 0.5 s, the position after about 1.4 s, then the **distance and bearing** (needs a position on both sides) and
-  *heard you -97 dBm +6 dB*. A lost packet only delays an item to the next cycle; a position is used only when all three of its packets are from the same cycle.
+* The other device has the call sign after about 0.5 s and the position after about 1.4 s. Since v0.1.0-alpha.18 the screen is not redrawn while voice is on the
+  air, so the distance, bearing and *heard you* figures are not shown live. A lost packet only delays an item to the next cycle; a position is used only when all three
+  of its packets are from the same cycle.
 * **A third station** on the channel with the same settings is recognised by its call sign and its speech is **ignored**, so it cannot talk over your call.
+* **Neural voice has no slow data:** no position or addressee is received with it, and another station using neural voice on the same channel is **not** filtered out.
 * **The last packet of a transmission is one byte longer** (an end marker, 0x04), so the receiver knows at once that the speech is over; the old end packet and the
   1.5 s timeout stay as the fallback.
 * **Position:** the GPS is read while you listen and **thrown away while you transmit** (the radio spoils it), so what goes out is the **last live position** from just
@@ -219,10 +221,9 @@ call signs are packed (base 40, up to 9 characters with the SSID). The first pac
 
 ## Monitoring
 
-**Menu, LoRa Voice (experimental)..., Monitor voice channel** (a row that appears when Voice calls is on) turns the device into a **listening post**: it sits on the voice
-channel and **plays every call it hears, whoever it is between**, in Codec2 or neural voice. The screen shows the **talker's call sign, the call sign it is addressed to** (*TO YOU* in green when it is
-yours, *not for you* otherwise), the distance and bearing from you, the signal, and when nothing is happening, the last station heard and the kind of voice it used. The tags show **MON**, your GPS state
-and **RX** (solid while a transmission comes in). **Backspace** stops.
+**Menu, Monitor voice channel** (a row on the main menu that appears when Voice calls is on) turns the device into a **listening post**: it sits on the voice
+channel and **plays every call it hears, whoever it is between**, in Codec2 or neural voice. Between transmissions the screen shows the last station heard, who it was calling (Codec2 only), how long
+ago and the kind of voice it used; while a transmission comes in, only the **RX** tag changes. The tags show **MON**, your GPS state and **RX**. **Backspace** stops.
 
 * **It never transmits** while monitoring: no hello, no report, no push-to-talk. A monitor cannot disturb a call.
 * The talker and the addressee come from the [slow data](#slow-data-who-where-and-how-well); a sender without it (alpha.12) shows as *unknown*.
@@ -231,11 +232,10 @@ and **RX** (solid while a transmission comes in). **Backspace** stops.
 
 ## Answering by itself
 
-For a device that sits unattended (a base station, say a T-Deck on a roof antenna), **Menu, LoRa Voice (experimental)..., Answer by itself** makes
+For a device that sits unattended (a base station, say a T-Deck on a roof antenna), **Menu, Settings, LoRa Voice (experimental)..., Answer by itself** makes
 it accept a call without anyone pressing a key. To keep strangers out, **it answers only the call signs on its list**. With no list set, that is
 **only your own call sign** (any SSID: a device called `K6ATV-4` answers `K6ATV-6` but nobody else). It answers **at most 6 calls an hour**. A list of
-other call signs can be stored in the settings (the key is `vallow`, up to 62 characters, separated by commas) but there is no menu row or setup
-page field for it yet.
+other call signs (up to 62 characters, separated by commas) is set on the phone setup page, under **Answer by itself for**; there is no menu row for it.
 
 ## How it works
 
@@ -244,7 +244,7 @@ page field for it yet.
   other directly**; a call does not go through digipeaters. Other stations just see a few short text messages that they cannot do anything with.
 * **Then both radios move to the voice channel** (433.200 MHz, 125 kHz bandwidth, SF7 and 3200 bit/s by default) and the voice is sent there. The devices say
   hello to each other until each has heard the other.
-* **Voice packets** carry 160 ms of speech each (**Codec2** at 2400 bit/s: 51 bytes, about 103 ms on the air at SF7; at 1600 bit/s: 35 bytes, about 144 ms at SF8), plus the
+* **Voice packets** in Codec2 carry 160 ms of speech each (at 2400 bit/s: 51 bytes, about 103 ms on the air at SF7; at 1600 bit/s: 35 bytes, about 144 ms at SF8; 2400 EC and neural EC packets carry 120 ms), plus the
   [2 slow-data bytes](#slow-data-who-where-and-how-well). The receiver keeps a small buffer and plays what it has; a lost packet is a short gap of silence (in 2400 EC the receiver repairs or fills it, see [2400 EC](#2400-ec-error-correction)).
 * **When the call ends**, a goodbye is sent (three times, in case one is missed) and both radios go back to the APRS channel and their normal
   settings.
@@ -256,11 +256,11 @@ page field for it yet.
   15 ms late against a 40 ms limit). The pager heard the other side's **position** from the first cycle, and a third device without an antenna
   decoded it too while monitoring at -124 dBm (36 of 62 packets). A call screen with the talker, distance, bearing and signal worked on both devices.
 * **Bench and house:** both devices in the same house, 0 lost packets over long transmissions in both directions. Voice delay is about the same as
-  commercial digital voice radios; speech is clear but **robotic**, as with any 2400 bit/s codec.
+  commercial digital voice radios; speech is clear but **robotic**, as with Codec2 at 2400 bit/s.
 * **Outdoors, short range:** about **116 metres** to a device indoors behind a window, with the built-in antennas at 2 dBm, no loss.
 * **Not tested yet:** **range between pagers and T-Decks** with proper antennas or at 10 dBm (the earlier default) (the [range test below](#range-test-2975-km-185-miles) used Raspberry Pi stations), long calls, battery life during a call, other T-Deck or pager units,
   anything near other users of the same frequency.
-* **Known limitations:** calls are one to one (a monitor can listen to any call but only listens); only between these two device types; SF8 with 1600 bit/s is the longest reach that keeps up with real time, with very little margin; the T-Deck's
+* **Known limitations:** a call is one to one; CQ reaches anyone listening, and a monitor only listens; SF8 with 1600 bit/s is the longest reach that keeps up with real time, with very little margin; the T-Deck's
   keyboard and the processor run at full speed during a call, so a call costs battery (not measured).
 
 ## Range test: 29.75 km (18.5 miles)

@@ -67,15 +67,14 @@ for LoRa HATs and SX1302 concentrators that also speaks LoRa Voice with this fir
 - **Heard stations.** Decodes LoRa APRS positions (plain, compressed, objects, Mic-E), draws each with its APRS symbol, and keeps a list with
   signal, distance, bearing and path. Four views on the **L** key.
 - **Beacon.** Sends your position with the symbol and comment you choose, including compressed beacons with course, speed and altitude, smart
-  beaconing and turn beacons. It listens first and skips the beacon if the channel is busy. Auto-beacon is off at every power-on.
+  beaconing and turn beacons. It listens first and skips the beacon if the channel is busy. Auto-beacon is off at every power-on on the pager; the T-Deck remembers it if you switched it on.
 - **Messaging.** Conversations per call sign, acknowledgements and retries, quick replies, emoticons shown as pictures. [Messaging design](docs/messaging.md)
 - **It can talk.** Messages can be read aloud (PicoTTS) and the device says why when it cannot do something. While a connected LAPRS app is reading messages
   aloud itself, the pager or T-Deck stays quiet.
 - **LoRa Voice (experimental).** Push-to-talk voice between a T-Deck Plus and a pager, over 433.200 MHz: a call to one station, or a **CQ** call to anyone
   listening. The voice is Codec2, or a more natural-sounding **neural voice** at 2400 bit/s ([neural-voice-codec](https://github.com/radiohound/neural-voice-codec)); with a phone, also
-  [from other radios](docs/voice.md#with-a-phone). The call screen shows who is
-  talking, how far away they are and in which direction (their position travels with the voice). A **monitor** mode listens to the channel and plays any call, showing who
-  is talking to whom. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md). **Listen:** [LoRa Voice encoded sample](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav) (the pager, 3200 bit/s), [the pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav)
+  [from other radios](docs/voice.md#with-a-phone). The screen holds still while voice is on the
+  air. A **monitor** mode listens to the channel and plays any call, and afterwards shows who was last heard. Off by default, not encrypted, and it needs a licence for the frequency you choose. [How to use it and what we measured](docs/voice.md). **Listen:** [LoRa Voice encoded sample](https://radiohound.github.io/lora-aprs-pager/audio/lora-voice-call.wav) (the pager, 3200 bit/s), [the pager's text to speech sample](https://radiohound.github.io/lora-aprs-pager/audio/pager-speech.wav)
 - **Digipeater (experimental).** Repeats other stations' plain LoRa APRS packets (fill-in or wide), off at every power-on, with a 3.5 s wait, cancelled when a higher
   digipeater repeats first, and an option for moving stations only. [How it works](docs/digipeater.md)
 - **Bluetooth LE TNC (experimental).** A phone APRS app sees every packet the pager or T-Deck Plus hears, and can have its own messages sent through it:
@@ -116,8 +115,9 @@ on the T3. It is for **licensed amateur radio operators only**:
 - Use your own call sign. The device will not transmit until you save one (it ships as `N0CALL`).
 - 433.775 MHz is the default; the frequency can be changed (420 to 450 MHz), and LoRa Voice uses 433.200 MHz. Check that your licence and your
   country's band plan allow what you set, on that frequency and at that power.
-- It beacons your **GPS position publicly**: anyone on the network can see where you are. Auto-beacon is off at every power-on unless you switch
-  it on (one exception: after a crash restart it is switched back on if it was on, at most three times in a row).
+- It beacons your **GPS position publicly**: anyone on the network can see where you are. Auto-beacon is off at power-on unless you set it
+  to start then. The **T-Deck** also remembers it when you switch it on, and beacons again after a restart. After a **crash restart** (not a power-on or
+  the RST button) it is switched back on if it was on, at most three times in a row.
 - A numbered message sent to you is **acknowledged automatically**, which transmits.
 - Messages are plain text. **Encryption is not allowed on amateur radio**, so none is offered.
 - You are responsible for your transmissions: check your local rules before use.

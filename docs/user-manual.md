@@ -125,7 +125,7 @@ a **north arrow** with a red tip when the map is turned (heading-up); and a **re
 
 A **beacon** sends your position with your symbol and comment. It listens first and **skips the beacon if the channel is busy**.
 
-* **Auto-beaconing is off at power-on** unless you switch on **Auto-beacon at start-up**. You can also send a beacon by hand from the menu (it needs a GPS fix and a saved call sign).
+* **Auto-beaconing is off at power-on** unless you switch on **Auto-beacon at start-up**. The T-Deck also remembers it when you switch it on with T or the menu, and starts beaconing after a restart. You can also send a beacon by hand from the menu (it needs a GPS fix and a saved call sign).
 * **Where:** Menu, Settings, **Beacons**: *Auto-beacon at start-up*, *While moving, every*, *Standing still, every*, *Moved means*, *Smart beaconing*, *Transmit power*.
   Defaults: moving, about once a minute after 200 m; standing still, every 10 minutes.
 * **Beacon contents** (Menu, Settings, Beacons, Beacon contents...): *Position format* (plain or compressed), *Send altitude*, *Comment, every Nth beacon*, *Status at most every*.

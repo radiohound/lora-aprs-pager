@@ -127,7 +127,7 @@ What each version added is in the **[version history](version-history.md)**.
 - **Repeaters that hear you.** When a digipeater repeats one of your packets and the path shows which one, the pager says so and lists it with
   its signal and when it was heard. It has no map position until the pager hears the digipeater's own position.
 - **Beacon.** Sends your position with your chosen symbol and comment. Listens first (channel activity detection) and skips the beacon if
-  the channel is busy. Auto-beaconing is **off at power-on** unless you switch that on in setup; moving it beacons about once a minute
+  the channel is busy. Auto-beaconing is **off at power-on** unless you switch that on in setup (the T-Deck also remembers it when you switch it on with T or the menu); moving it beacons about once a minute
   after 200 m, standing still every 10 minutes (all settable).
 - **Messaging** (design in [docs/messaging.md](messaging.md)). Conversations per call sign with unread badges, threads, compose with
   quick replies on the knob, acks and retries (30 s, then doubling, six tries), one open message per addressee, delete with undo,
@@ -135,14 +135,14 @@ What each version added is in the **[version history](version-history.md)**.
   Messages are kept in the pager's flash.
 - **LoRa Voice (experimental; in release v0.1.0-alpha.10 and later; position, distance and the monitor from alpha.13).** **Push-to-talk voice between a T-Deck Plus and a pager.** For a call to one station, select it, press
   **V** and choose **Call a station**: the other device rings, and when it answers you **hold SPACE to talk** and let go to listen, like a small walkie-talkie. The call is set up
-  with ordinary APRS messages and then both radios move to **433.200 MHz** (SF7 by default; SF8 with 1600 bit/s for long-distance trials), where the speech is sent with the **Codec2** coder at 1600, 2400 or 3200 bit/s, or as a
+  with ordinary APRS messages and then both radios move to **433.200 MHz** (SF7 by default; SF8 with 1600 bit/s for long-distance trials), where the speech is sent with the **Codec2** coder at 1600, 2400, 2400 EC or 3200 bit/s, or as a
   [neural voice](voice.md#neural-voice) at 2400 bit/s; **CQ call** in the same box talks to anyone listening, with no messages;
   APRS is paused for the length of the call. After each transmission the other side reports back how many packets it heard and how much margin
   there was. Your call sign goes out at the start and end of every transmission. **It is off by default, not encrypted, and needs a licence for the
   frequency you choose.** Measured so far: no lost packets in the house and about 116 m outdoors to a device behind a window; longer range and
-  battery use are untested. Every voice packet also carries **2 bytes of slow data** (call signs, your position, how you heard the other side), so the call
-  screen shows who is talking, the distance and the bearing, and a third station on the channel is ignored. A **monitor** (Menu, LoRa Voice, Monitor voice channel)
-  listens to the voice channel, plays any call and shows who is talking to whom; it never transmits. A phone can also [talk through a radio](voice.md#with-a-phone). [How to use it, what it costs and what we measured](voice.md).
+  battery use are untested. Codec2 voice packets also carry **2 bytes of slow data** (call signs, your position, how you heard the other side), so a third
+  station using Codec2 on the channel is ignored; the screen holds still while voice is on the air. A **monitor** (Menu, Monitor voice channel)
+  listens to the voice channel, plays any call and afterwards shows who was last heard; it never transmits. A phone can also [talk through a radio](voice.md#with-a-phone). [How to use it, what it costs and what we measured](voice.md).
 
   | Pager, in a call | T-Deck Plus, in a call |
   |---|---|
@@ -380,9 +380,9 @@ once**; undo is possible for 10 s), `Backspace` = back, `M` = back to the map. T
 This firmware **transmits** on 433.775 MHz (the LoRa APRS frequency) by default, at up to 22 dBm. It is for **licensed amateur radio operators only**:
 - Use your own call sign. The pager will not transmit until you save one (it ships as `N0CALL`).
 - 433.775 MHz is the default; the frequency can be changed (420 to 450 MHz, see **Radio channel**), and LoRa Voice uses 433.200 MHz. Check that your licence and your country's band plan allow what you set, on that frequency and at that power.
-- It beacons your **GPS position publicly**: anyone on the network can see where you are. Auto-beacon is off at every power-on unless you switch
-  it on. One exception: after a **crash restart** (not a power-on or the RST button) it is switched back on if it was on, at most three times in
-  a row.
+- It beacons your **GPS position publicly**: anyone on the network can see where you are. Auto-beacon is off at power-on unless you set it
+  to start then. The **T-Deck** also remembers it when you switch it on, and beacons again after a restart. After a **crash restart** (not a power-on or
+  the RST button) it is switched back on if it was on, at most three times in a row.
 - A numbered message sent to you is **acknowledged automatically**, which transmits.
 - Messages are plain text. **Encryption is not allowed on amateur radio**, so none is offered.
 - You are responsible for your transmissions: check your local rules before use.
@@ -475,7 +475,7 @@ does). It has been used with a vector map card; raster tiles have not been tried
 the trackball down, tap reset, let go), then, with `esptool.py` (it comes with PlatformIO):
 
     esptool.py --chip esp32s3 --port <port> read_flash 0 0x1000000 tdeck-backup.bin
-    pio run -e tdeck_app -t upload --upload-port <port>
+    pio run -e tdeck_release_sdk -t upload --upload-port <port>
 
 That backup holds your old settings, passwords included: keep it to yourself. Tap reset after flashing if the screen stays dark. The SD card is
 laid out as for the pager ([SD card](#sd-card)). `pio run -e tdeck_test` builds a separate hardware test (screen, card, keyboard, trackball,
@@ -505,13 +505,13 @@ or Edge, and keeps the saved settings when updating. The rest of this section is
 You need [PlatformIO](https://platformio.org/install) (the CLI or the VS Code extension), a LilyGO [T-LoRa Pager](https://lilygo.cc/) (433 MHz, SX1262) and a USB-C cable.
 Defaults you may want to change: the clock shows **US Pacific time** (set your own offset on the phone setup page) and the map starts centred on the San Francisco Bay Area until it has a GPS fix.
 
-    pio run -e app                          # the application
-    pio run -e app -t upload --upload-port <PORT>
+    pio run -e app_release_sdk                          # the application, as released
+    pio run -e app_release_sdk -t upload --upload-port <PORT>
 
-PlatformIO environments: `app` is the application, `pager` is the milestone-1 bring-up test,
+PlatformIO environments: `app_release_sdk` is the released application (with Bluetooth and neural voice), `app` is the same without them, `pager` is the milestone-1 bring-up test,
 `bench` / `bench_tdeck` are the read-only tile benchmarks (see [docs/benchmarks.md](benchmarks.md)); `battest`, `powertest`, `leaktest` and
 `gyropower` are test and measurement builds (`battest` **really switches the pager off**; see [docs/power-tests.md](power-tests.md)), and `notx` is
-the application with **transmitting compiled out**, for a pager with no LoRa antenna. All but `app`, and `src/bench/`, are development builds you do not
+the application with **transmitting compiled out**, for a pager with no LoRa antenna. All but `app_release_sdk` and `app`, and `src/bench/`, are development builds you do not
 need to use the pager.
 
 **Before the first flash, back up the factory firmware** (the LilyGO menu is replaced by this application):
@@ -653,6 +653,8 @@ Computing). The voice data files carry no notice of their own and are distribute
 arduino-codec2 library (https://github.com/pschatzmann/arduino-codec2), **unchanged and pinned** to commit `08dcf502d20d5a8311103978dc2a01e75d34bf78`
 in `platformio.ini`; change that line to build with another version. The LGPL licence text is in the library's repository. The rest of this project
 stays MIT. More in [docs/voice.md](voice.md#licence-and-credits).
+
+**Neural voice:** the NeuralVoice library from [neural-voice-codec](https://github.com/radiohound/neural-voice-codec) (BSD 3-clause), built on Opus's FARGAN (BSD); its licence files come inside the library.
 
 **T-Deck keyboard firmware:** `src/tdeck_keyboard` is based on LilyGO's keyboard example, MIT licence ([notice](LilyGO-keyboard-LICENSE.txt)).
 
