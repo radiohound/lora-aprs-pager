@@ -93,7 +93,7 @@ to a lower spreading factor. A call request with such a combination from another
 [neural-voice-codec](https://github.com/radiohound/neural-voice-codec) library.
 
 * The caller's choice is used for a call, and both devices need firmware with neural voice.
-* A CQ call hears the same kind of voice it speaks: set it to neural to talk with neural stations, to Codec2 to talk with Codec2 stations.
+* A monitor and a CQ call play whatever they hear. A CQ call talks in the voice set under **Speech**.
 * Talking in neural voice from a **pager** has not yet been tried on the air.
 
 ### 2400 EC (error correction)
@@ -220,14 +220,14 @@ call signs are packed (base 40, up to 9 characters with the SSID). The first pac
 ## Monitoring
 
 **Menu, LoRa Voice (experimental)..., Monitor voice channel** (a row that appears when Voice calls is on) turns the device into a **listening post**: it sits on the voice
-channel and **plays the neural voice it hears, whoever it is between**. It does not play Codec2 voice. The screen shows the **talker's call sign, the call sign it is addressed to** (*TO YOU* in green when it is
+channel and **plays every call it hears, whoever it is between**, in Codec2 or neural voice. The screen shows the **talker's call sign, the call sign it is addressed to** (*TO YOU* in green when it is
 yours, *not for you* otherwise), the distance and bearing from you, the signal, and when nothing is happening, the last station heard. The tags show **MON**, your GPS state
 and **RX** (solid while a transmission comes in). **Backspace** stops.
 
 * **It never transmits** while monitoring: no hello, no report, no push-to-talk. A monitor cannot disturb a call.
 * The talker and the addressee come from the [slow data](#slow-data-who-where-and-how-well); a sender without it (alpha.12) shows as *unknown*.
 * **To talk back** leave the monitor and start a normal call from the list.
-* It listens on the voice channel and spreading factor set in the Voice menu; plain or error-corrected neural voice is taken from each sender.
+* It listens on the voice channel and spreading factor set in the Voice menu; the kind of voice and the speech rate are taken from each sender's announcement. If it misses the first packet of a transmission whose kind of voice differs from the last one, it does not hear that transmission.
 
 ## Answering by itself
 

@@ -158,10 +158,16 @@ static void vsHandleEc(const uint8_t *p, int len, float rssi, float snr, bool cr
 #ifdef NEURAL_VOICE
 static void nrxStart(); static void nrxStop(); static bool nrxPacket(const uint8_t *p, int n, bool crcGood); static bool nrxBusy();   // app/neural/neural.h
 static void nrxSignal(float rssi, float snr); static void nrxPoll(); static void ntxTransmit();
-static bool vsNeural = false;                                             // this session hears neural voice (a neural call, or the monitor)
+static bool vsNeural = false;                                             // which decoder is loaded: neural voice's, or Codec2's
+static void vsFamily(bool neural);                                        // load the other one (there is no room for both)
 #endif
 static void vsHandle(const uint8_t *p, int len, float rssi, float snr) {
 #ifdef NEURAL_VOICE
+  // A monitor or a CQ plays whatever it hears: the opening packet of a transmission says which voice is coming, and comes well before the speech.
+  if (vsMonitor && !vsReceiving && !nrxBusy() && len >= 6 && len < 20 && (p[0] >> 4) == vl::K_CFG && p[5] <= vl::MODE_NEURAL_EC && p[3] >= 5 && p[3] <= 12) {
+    vsFamily(vl::isNeural(p[5]));
+    if (vsNeural) { vsRxMode = p[5]; vsUi.dataVer++; }
+  }
   if (vsNeural && nrxPacket(p, len, true)) {
     nrxSignal(rssi, snr);
     if ((p[0] >> 4) == 1 && len > 6) { const int cl = min(len - 6, 11); memcpy(vsUi.peerCall, p + 6, cl); vsUi.peerCall[cl] = 0; vsUi.peerCallOk = true; vsUi.dataVer++; }
@@ -310,6 +316,25 @@ static void vsPlayTaskFn(void *) {
     vsPlayFinished = true;
   }
 }
+static void vsPlayStart() {                           // Codec2's playback task
+  if (vsTask) return;
+  vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; const BaseType_t ok = xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0);
+  Serial.printf("voice: playback task %s (largest free internal block %u KB, free internal %u KB)\n", ok == pdPASS ? "started" : "COULD NOT BE STARTED: no sound", (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024));
+  if (ok != pdPASS) { vsTask = nullptr; vSemaphoreDelete(vsGo); vsGo = nullptr; }
+}
+static void vsPlayEnd() {                             // the task is idle between transmissions: free its stack
+  if (!vsTask) return;
+  vsPlayStop = true; while (!vsPlayFinished) delay(2); vTaskDelete(vsTask); vsTask = nullptr; vSemaphoreDelete(vsGo); vsGo = nullptr;
+}
+#ifdef NEURAL_VOICE
+static void vsFamily(bool neural) {
+  if (neural == vsNeural) return;
+  const uint32_t t0 = millis();
+  if (neural) { vsPlayEnd(); vsNeural = true; nrxStart(); }
+  else { nrxStop(); vsNeural = false; vsPlayStart(); }
+  Serial.printf("voice: now playing %s voice (changed in %lu ms)\n", neural ? "neural" : "Codec2", (unsigned long)(millis() - t0));
+}
+#endif
 #endif
 static void vsSendReport(int got, int n, float rs, float rmin, float ss) {
   bool heard[vl::MAX_PACKETS]; for (int i = 0; i < n && i < vl::MAX_PACKETS; i++) heard[i] = vsSlots[i].got;
@@ -536,11 +561,10 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
 #ifdef VS_SPLIT_AUDIO
   if (!spkI2cLock) spkI2cLock = xSemaphoreCreateMutex();
 #ifdef NEURAL_VOICE
-  vsNeural = (vsMonitor && !vsCq) || vl::isNeural(vsMode);       // a CQ hears the kind of voice it speaks
+  vsNeural = vl::isNeural(vsMode);       // the setting's kind to begin with; a monitor or CQ changes with what it hears
   if (vsNeural) nrxStart(); else
 #endif
-  if (!vsTask) { vsGo = xSemaphoreCreateBinary(); vsPlayFinished = true; const BaseType_t ok = xTaskCreatePinnedToCore(vsPlayTaskFn, "vsplay", 32 * 1024, nullptr, 3, &vsTask, 0);
-    Serial.printf("voice: playback task %s (largest free internal block %u KB, free internal %u KB)\n", ok == pdPASS ? "started" : "COULD NOT BE STARTED: no sound", (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024)); if (ok != pdPASS) vsTask = nullptr; }
+  vsPlayStart();
 #endif
   vsUi = VsUi(); vsReceiving = false; vsFlag = false;
   vsR->setPacketReceivedAction(vsIsr); vsR->setPacketSentAction(vsIsr); vsR->startReceive();
@@ -562,6 +586,7 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
       else if (millis() - vsLastPkt > 3000) { vsReceiving = false; vsMode_(0); vsR->startReceive(); }
     } else if ((!vsMonitor || vsCq) && vs.pttHeld()) {
 #ifdef NEURAL_VOICE
+      if (vsCq) vsFamily(vl::isNeural(vsMode));                                // talking is in the setting's voice, whatever was heard last
       if (vsNeural) ntxTransmit(); else
 #endif
       vsTransmit();
@@ -573,6 +598,6 @@ static void vsRun(SX1262 *radio, const VsHw &hw, const char *me, const char *pee
   if (vsNeural) nrxStop();
 #endif
 #ifdef VS_SPLIT_AUDIO
-  if (vsTask) { vsPlayStop = true; while (!vsPlayFinished) delay(2); vTaskDelete(vsTask); vsTask = nullptr; vSemaphoreDelete(vsGo); vsGo = nullptr; }     // the task is idle here: free its stack
+  vsPlayEnd();
 #endif
 }

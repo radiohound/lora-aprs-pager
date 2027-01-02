@@ -142,7 +142,7 @@ What each version added is in the **[version history](version-history.md)**.
   frequency you choose.** Measured so far: no lost packets in the house and about 116 m outdoors to a device behind a window; longer range and
   battery use are untested. Every voice packet also carries **2 bytes of slow data** (call signs, your position, how you heard the other side), so the call
   screen shows who is talking, the distance and the bearing, and a third station on the channel is ignored. A **monitor** (Menu, LoRa Voice, Monitor voice channel)
-  listens to the voice channel, plays neural voice it hears and shows who is talking to whom; it never transmits. A phone can also [talk through a radio](voice.md#with-a-phone). [How to use it, what it costs and what we measured](voice.md).
+  listens to the voice channel, plays any call and shows who is talking to whom; it never transmits. A phone can also [talk through a radio](voice.md#with-a-phone). [How to use it, what it costs and what we measured](voice.md).
 
   | Pager, in a call | T-Deck Plus, in a call |
   |---|---|
