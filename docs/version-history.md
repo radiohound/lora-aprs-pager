@@ -2,6 +2,16 @@
 
 Newest first. All releases are testing releases; what has and has not been tried is said in the [full feature list](full-readme.md#what-it-does). Downloads and full notes are on the [Releases page](https://github.com/radiohound/lora-aprs-pager/releases).
 
+### v0.1.0-alpha.18 (2027-01-01): neural voice, CQ calls, and quiet while the phone reads
+
+- 2027-01-01 **Neural voice, pager and T-Deck:** talk and listen in a more natural-sounding voice at 2400 bit/s, plain or error-corrected, from the
+  [neural-voice-codec](https://github.com/radiohound/neural-voice-codec) library ([how](voice.md#neural-voice))
+- 2027-01-01 **CQ call:** **V** now offers a CQ to anyone on the voice channel, or a call to the selected station
+- 2027-01-01 **Monitor and CQ** play whatever they hear, Codec2 or neural, and the last heard line says which
+- 2027-01-01 **End call** on the T-Deck's screen needs a half-second hold, so a brush does not end a call
+- 2027-01-01 **Fix:** the screen is no longer redrawn while voice is on the air, which made a phone's speech stutter
+- 2027-01-01 **Read aloud:** while a connected phone app reads new messages itself, the radio stays quiet
+
 ### v0.1.0-alpha.17 (2026-12-27): voice calls with the phone app, and Bluetooth before the call sign is set
 
 - 2026-12-27 **Fix, pager and T-Deck:** a phone's next transmission is no longer lost when its opening was missed or when the radio was waiting for a

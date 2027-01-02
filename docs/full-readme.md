@@ -525,9 +525,9 @@ press RST alone to start the new firmware.
 **Flashing a release file instead of building** (see the Releases page). Put the pager in download mode first, then, with `esptool` installed:
 
     # first install, a start from scratch, or an update from alpha.13 or earlier: the complete image. This ERASES the saved settings (call sign and so on)
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.17-tlora-pager-sx1262.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x0 lora-aprs-pager-v0.1.0-alpha.18-tlora-pager-sx1262.bin
     # update a pager that already runs alpha.14 or later and keep its settings: only the application
-    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.17-tlora-pager-sx1262-app-only.bin
+    esptool.py --chip esp32s3 --port <PORT> write_flash 0x10000 lora-aprs-pager-v0.1.0-alpha.18-tlora-pager-sx1262-app-only.bin
 
 **Alpha.14 changed the bootloader** (the project's own ESP-IDF settings, needed for Bluetooth that sleeps), so an application-only flash from an older release is
 not enough. The web installer writes all the parts and keeps your settings; by hand, write the complete image (above, settings erased) or all three images:
