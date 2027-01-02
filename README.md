@@ -227,6 +227,9 @@ PlatformIO: `pio run -e t3 -t upload`. Attach a 433 MHz antenna before it transm
 **LAPRS** is an iPhone app for LoRa APRS. It connects over Bluetooth to a pager, T-Deck Plus, T-Beam or T3 running this firmware, or to a
 Raspberry Pi running [lora-aprs-pi](https://github.com/radiohound/lora-aprs-pi). It is **under development** and cannot be downloaded yet.
 
+**iPhone app testers:** the app isn't open to outside testers yet. If you'd like to try it when it is, contact me (K6ATV, via
+[QRZ.com](https://www.qrz.com/db/K6ATV)).
+
 - **Map:** the stations heard, with their APRS symbols, and red dots showing where you were heard. Works without cell service with maps you
   download by area or state, down to street level; uses Apple Maps when there is a connection.
 - **Stations:** a list with distance and direction, and filters for weather, moving and fixed stations.
