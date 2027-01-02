@@ -1,55 +1,55 @@
 {
-  "tag": "v0.1.0-alpha.17",
-  "date": "2026-12-27",
+  "tag": "v0.1.0-alpha.18",
+  "date": "2027-01-01",
   "files": {
     "full": {
-      "name": "lora-aprs-pager-v0.1.0-alpha.17-tlora-pager-sx1262.bin",
-      "sha256": "f4dd0cbfbca9573777f4a7d54e42234245d6c5e027c79145ff9bb01c8891a350"
+      "name": "lora-aprs-pager-v0.1.0-alpha.18-tlora-pager-sx1262.bin",
+      "sha256": "4fa0c5a9bce8ba793303d091fba5fcc15da8f60d44dc976cdf78fe39c800a351"
     },
     "app": {
-      "name": "lora-aprs-pager-v0.1.0-alpha.17-tlora-pager-sx1262-app-only.bin",
-      "sha256": "aaeb1aed4f3488a6ef51ede850b7f284d20f35e9b179abceee6e4406bdb1f616"
+      "name": "lora-aprs-pager-v0.1.0-alpha.18-tlora-pager-sx1262-app-only.bin",
+      "sha256": "4f326feb518264a78d3e1826457300577c79f5402436e9fe34cf78571ac59b3f"
     }
   },
   "tdeck": {
-    "tag": "v0.1.0-alpha.17",
-    "date": "2026-12-27",
+    "tag": "v0.1.0-alpha.18",
+    "date": "2027-01-01",
     "files": {
       "full": {
-        "name": "lora-aprs-pager-v0.1.0-alpha.17-tdeck-plus-sx1262.bin",
-        "sha256": "0b4aa27d1cb6db87c1b2bfaffaf96c14bc8432359a351f5a69097964d6091642"
+        "name": "lora-aprs-pager-v0.1.0-alpha.18-tdeck-plus-sx1262.bin",
+        "sha256": "f39d2f3c64a62a34c09e7bfe09920303df0faf0e8020b943ef35145483bd6680"
       },
       "app": {
-        "name": "lora-aprs-pager-v0.1.0-alpha.17-tdeck-plus-sx1262-app-only.bin",
-        "sha256": "ba2e4a29cb5d415e0fcc2d2ff13b9be824c140a777eb5134bccf69247cc860f7"
+        "name": "lora-aprs-pager-v0.1.0-alpha.18-tdeck-plus-sx1262-app-only.bin",
+        "sha256": "a1909117c035c36bd1321decca2b05878b1e727b719dbcf0a0d29f4538181ae6"
       }
     }
   },
   "tbeam": {
-    "tag": "v0.1.0-alpha.17",
-    "date": "2026-12-27",
+    "tag": "v0.1.0-alpha.18",
+    "date": "2027-01-01",
     "files": {
       "full": {
-        "name": "lora-aprs-pager-v0.1.0-alpha.17-tbeam-1w-sx1262.bin",
-        "sha256": "bbb0a92c72ac3d17ca98945436d28da87f987cf70700bc31f2864c20bc4f95db"
+        "name": "lora-aprs-pager-v0.1.0-alpha.18-tbeam-1w-sx1262.bin",
+        "sha256": "a5d151552bc8e129308e647bc2a66b750dfa2c1b90190b4915bb934cab941a5d"
       },
       "app": {
-        "name": "lora-aprs-pager-v0.1.0-alpha.17-tbeam-1w-sx1262-app-only.bin",
-        "sha256": "d6f7937ba8ea9014161e91070b46bd8797547f84bfe5b3274715be543acd7190"
+        "name": "lora-aprs-pager-v0.1.0-alpha.18-tbeam-1w-sx1262-app-only.bin",
+        "sha256": "12bfb2796bc506bfb0759bf93c39b2225b0134f79b18fa40b37719c8769341fc"
       }
     }
   },
   "t3": {
-    "tag": "v0.1.0-alpha.17",
-    "date": "2026-12-27",
+    "tag": "v0.1.0-alpha.18",
+    "date": "2027-01-01",
     "files": {
       "full": {
-        "name": "lora-aprs-pager-v0.1.0-alpha.17-t3-v161-sx1278.bin",
-        "sha256": "731dce885f543dccabe222a6f5fe98ae9fe002d869a619064ca67cc25760acac"
+        "name": "lora-aprs-pager-v0.1.0-alpha.18-t3-v161-sx1278.bin",
+        "sha256": "574ee012a44ba9eb85e60a50a67555dd1794f188a5a878de1876278fb0c46ce4"
       },
       "app": {
-        "name": "lora-aprs-pager-v0.1.0-alpha.17-t3-v161-sx1278-app-only.bin",
-        "sha256": "f82dbf401b1382c22f0293b6476121c7f2db3b7e7d8840ae3e685e8e71888da9"
+        "name": "lora-aprs-pager-v0.1.0-alpha.18-t3-v161-sx1278-app-only.bin",
+        "sha256": "f4e4ed3033f679313c23ac2241b4398084975526268ccb6e68d88f276f7db3cb"
       }
     }
   }
