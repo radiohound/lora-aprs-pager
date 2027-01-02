@@ -1772,7 +1772,7 @@ static void vcTags(lgfx::LovyanGFX &D) {
 }
 // The talker's call sign at the top right, with a tick once the slow data says it really is the station we called.
 static void vcTopRight(lgfx::LovyanGFX &D, int W, bool dp) {
-  if (vmMonOn) { D.setFont(&fonts::Font2); D.setTextDatum(lgfx::top_right); D.setTextColor(D.color565(175, 140, 255), TFT_BLACK); D.fillRect(W - 4 - 130, 3, 130, 20, TFT_BLACK); D.drawString(vsCq ? "CQ" : "MONITORING", W - 4, 4); return; }
+  if (vmMonOn) { D.setFont(&fonts::Font2); D.setTextDatum(lgfx::top_right); D.setTextColor(D.color565(175, 140, 255), TFT_BLACK); const char *m = vsCq ? "CQ" : "MONITORING"; const int mw = (int)D.textWidth(m); D.fillRect(W - 4 - mw, 3, mw, 20, TFT_BLACK); D.drawString(m, W - 4, 4); return; }   // only its own width: a wider strip cut the RX tag off on the T-Deck
   const uint16_t CY = D.color565(80, 210, 230), GN = D.color565(50, 190, 90), RD = D.color565(215, 40, 40);
   const bool third = dp && vsUi.thirdAt && millis() - vsUi.thirdAt < 3000; const bool ok = dp && vsUi.peerCallOk && !third;
   const std::string peerS = vcCall.peer(); const char *who = third ? vsUi.thirdCall : peerS.c_str(); const uint16_t c = third ? RD : CY;       // (the string must outlive the pointer)

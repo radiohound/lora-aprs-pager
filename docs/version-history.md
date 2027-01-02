@@ -10,6 +10,7 @@ Newest first. All releases are testing releases; what has and has not been tried
 - 2027-01-01 **Monitor and CQ** play whatever they hear, Codec2 or neural, and the last heard line says which
 - 2027-01-01 **End call** on the T-Deck's screen needs a half-second hold, so a brush does not end a call
 - 2027-01-01 **Fix:** the screen is no longer redrawn while voice is on the air, which made a phone's speech stutter
+- 2027-01-01 **Fix, T-Deck:** the RX box on the monitor screen is no longer cut off
 - 2027-01-01 **Read aloud:** while a connected phone app reads new messages itself, the radio stays quiet
 
 ### v0.1.0-alpha.17 (2026-12-27): voice calls with the phone app, and Bluetooth before the call sign is set
